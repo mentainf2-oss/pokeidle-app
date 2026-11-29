@@ -2630,7 +2630,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 5.91 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 5.92 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2659,7 +2659,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      5.91
+// @version      5.92
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2689,7 +2689,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '5.91';
+  const VERSAO_APP = '5.92';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2727,7 +2727,7 @@ contextBridge.executeInMainWorld({
     // giro rápido da vitrine (no evento de XP upar é barato: vender mais rápido, com menos lucro por pokémon)
     // estudo contínuo do mercado: o que vale, o que vende rápido e o que deu lucro decide o que comprar
     estudoAtivo: true, estudoVendasDiaMin: 3, estudoHorasLenta: 36,
-    xpShareAuto: true, vagasCasaFixas: 2, rotacaoVitrineH: 48, venderShinyCapturado: true, venderCapturas: true, venderCapturaMin: 15000000, casasAuto: true, evoluirAuto: true,     // 5.79: giro da vitrine (sem favorito há 48 h)
+    xpShareAuto: true, vagasCasaFixas: 2, rotacaoVitrineH: 48, venderShinyCapturado: true, venderCapturas: true, venderCapturaMin: 15000000, girarGemas: true, gemasMargem: 0.02, girarGemasH: 12, casasAuto: true, evoluirAuto: true,     // 5.79: giro da vitrine (sem favorito há 48 h)
                              // 5.72: 2 vagas da vitrine sempre guardadas para o que sai das casas
                                                 // 5.72: o app move o XP Share (+5% de XP) para quem sobe numa casa
     maxPorEspecie: 3, maxPorEspecieShiny: 1, snipeDiasVendaMax: 3, snipeDiasVendaMaxShiny: 6,   // 5.71: giro de verdade antes de comprar
@@ -2957,8 +2957,8 @@ contextBridge.executeInMainWorld({
     if (!M.ws || M.ws.readyState !== 1) return false;
     if (/^(market|csv)\./.test(o.t || '')) { M.reqs.push(Date.now()); M.reqTotal++; }
     // 📗 trava final (5.66): editar preço de um pokémon anotado no livro nunca abaixo do que ele custou (com a comissão)
-    if (o.t === 'market.editar' && o.preco > 0) { try { const a = (M.meus || []).find((x) => String(x.id) === String(o.id)); const lv = a && a.tipo === 'pokemon' ? livroAberto(a.pokemonId) : null; const cv = lv ? livroConv(lv.custo, lv.moeda, o.moeda) : null;
-      if (cv > 0) { const minimo = Math.ceil(cv / (1 - COMISSAO) * (1 + (CFG.lucroMinLivro ?? 0.08))); if (o.preco < minimo) { log(`📗 trava do livro: ${lv.nome} foi comprado por ${curtoM(lv.custo, lv.moeda)} — preço ${curtoM(o.preco, o.moeda)} → ${curtoM(minimo, o.moeda)}`, 'venda'); o = { ...o, preco: minimo }; } } } catch {} }
+    if (o.t === 'market.editar' && o.preco > 0) { try { const a = (M.meus || []).find((x) => String(x.id) === String(o.id)); const lv = a && a.tipo === 'pokemon' && !compraDeIrma(a.pokemonId) ? livroAberto(a.pokemonId) : null; const cv = lv ? livroConv(lv.custo, lv.moeda, o.moeda) : null;
+      if (cv > 0) { const minimo = Math.ceil(cv / (1 - COMISSAO) * (1 + (o.moeda === 'orb' && lv.moeda === 'orb' && gemaParada(a.pokemonId) ? (CFG.gemasMargem ?? 0.02) : (CFG.lucroMinLivro ?? 0.08)))); if (o.preco < minimo) { log(`📗 trava do livro: ${lv.nome} foi comprado por ${curtoM(lv.custo, lv.moeda)} — preço ${curtoM(o.preco, o.moeda)} → ${curtoM(minimo, o.moeda)}`, 'venda'); o = { ...o, preco: minimo }; } } } catch {} }
     M.enviandoNosso = true; try { M.ws.send(JSON.stringify(o)); } finally { M.enviandoNosso = false; } return true;
   };
   // espera a vez: intervalo mínimo entre pedidos, teto por minuto e pausa quando o servidor pede calma
@@ -3363,7 +3363,7 @@ contextBridge.executeInMainWorld({
     const comprando = CFG.mod.compras || CFG.mod.sniperIt || CFG.mod.sniperPk || CFG.tokenAutoCompra;
     if (!forcar && Date.now() - (E.real?.em || 0) < (comprando ? 10 : 30) * 60_000) return;
     const [vendas, compras] = [await lerHistoricoProprio('market.historico'), await lerHistoricoProprio('market.historicoCompras')];
-    const norm = (l, lado) => ({ id: l.id, em: l.em, desc: l.descricao, pokemonId: l.pokemonId ?? l.ficha?.id ?? null, itemId: l.itemId ?? null, qtd: Number(String(l.descricao || '').match(/^(\d+)×/)?.[1]) || l.qtd || 1, tipo: (l.pokemonId != null || l.ficha) ? 'pokemon' : l.itemId != null ? 'item' : (l.tipo === 'pokemon' ? 'pokemon' : 'item'), transacao: l.tipo, moeda: l.moeda, bruto: l.bruto ?? l.preco ?? 0, liquido: lado === 'venda' ? l.liquido ?? liquidoVenda(l.bruto ?? l.preco ?? 0, l.moeda, (l.pokemonId != null || l.ficha) ? 'pokemon' : 'item') : null });
+    const norm = (l, lado) => ({ id: l.id, em: l.em, desc: l.descricao, vendedor: l.vendedor ?? null, comprador: l.comprador ?? null, pokemonId: l.pokemonId ?? l.ficha?.id ?? null, itemId: l.itemId ?? null, qtd: Number(String(l.descricao || '').match(/^(\d+)×/)?.[1]) || l.qtd || 1, tipo: (l.pokemonId != null || l.ficha) ? 'pokemon' : l.itemId != null ? 'item' : (l.tipo === 'pokemon' ? 'pokemon' : 'item'), transacao: l.tipo, moeda: l.moeda, bruto: l.bruto ?? l.preco ?? 0, liquido: lado === 'venda' ? l.liquido ?? liquidoVenda(l.bruto ?? l.preco ?? 0, l.moeda, (l.pokemonId != null || l.ficha) ? 'pokemon' : 'item') : null });
     E.real = { em: Date.now(), vendas: vendas.map((l) => norm(l, 'venda')), compras: compras.map((l) => norm(l, 'compra')) };
     persistir();
     try { livroDoHistorico(); } catch {}
@@ -5060,15 +5060,16 @@ contextBridge.executeInMainWorld({
   // ✨ vitrine cheia com shiny na fila: retira o anúncio comum de menor valor (há 30 min ou mais) para o shiny entrar.
   // O retirado volta para a fila e é reanunciado depois dos 30 min que o jogo pede. No máximo uma troca a cada 10 min.
   async function abrirVagaParaShiny() {
-    const sh = (E.filaVenda || []).find((x) => x.shiny && !((x.naoAntes || 0) > Date.now())); if (!sh) return false;
+    const sh = (E.filaVenda || []).find((x) => !((x.naoAntes || 0) > Date.now()) && (x.shiny || (x.moedaCompra === 'orb' && x.custo >= (CFG.gemasVagaMin ?? 200) && gemaParada(x.pokemonId)))); if (!sh) return false;
     if (Date.now() - (M.vagaShinyEm || 0) < 10 * 60_000) return false;
     const cb = cambioImplicito()?.taxa || 0, emG = (a) => (a.moeda === 'orb' ? a.preco : cb ? a.preco / cb : Infinity);
-    const valorSh = (() => { try { return precoGemas(sh.nome, sh.nv, true, sh.pot, sh.nota, sh.iv)?.prc?.justo || 0; } catch { return 0; } })();
-    const cands = M.meus.filter((a) => a.tipo === 'pokemon' && !a.ficha?.shiny && Date.now() - desdeQuando(a) > 30 * 60_000).sort((a, z) => emG(a) - emG(z));
+    const valorSh = sh.shiny ? (() => { try { return precoGemas(sh.nome, sh.nv, true, sh.pot, sh.nota, sh.iv)?.prc?.justo || 0; } catch { return 0; } })() : sh.custo || 0;
+    // 💎 5.92: para um comprado em Gemas parado, só sai anúncio comum parado há 24 h+ que não seja ele mesmo Gemas paradas
+    const cands = M.meus.filter((a) => a.tipo === 'pokemon' && !a.ficha?.shiny && Date.now() - desdeQuando(a) > (sh.shiny ? 30 * 60_000 : 24 * 3600_000) && (sh.shiny || !(a.moeda === 'orb' && gemaParada(a.pokemonId)))).sort((a, z) => emG(a) - emG(z));
     const a = cands[0]; if (!a || (valorSh && emG(a) >= valorSh)) return false;
     M.vagaShinyEm = Date.now();
     const c = custoDoAnuncio(a), f = a.ficha || {};
-    log(`${sim()}✨ vitrine cheia: retirei ${f.nome || 'pokémon'} Nv ${fmt(f.level || 0)} (${a.moeda === 'orb' ? fmt(a.preco) + ' 🔮' : curto(a.preco)}) para anunciar o shiny ${sh.nome} Nv ${fmt(sh.nv || 0)}${valorSh ? ` (~${fmt(Math.round(valorSh))} 🔮)` : ''} — o retirado volta em 30 min`, 'venda');
+    log(`${sim()}✨ vitrine cheia: retirei ${f.nome || 'pokémon'} Nv ${fmt(f.level || 0)} (${a.moeda === 'orb' ? fmt(a.preco) + ' 🔮' : curto(a.preco)}) para anunciar ${sh.shiny ? 'o shiny' : `💎 (comprado em Gemas, parado)`} ${sh.nome} Nv ${fmt(sh.nv || 0)}${valorSh ? ` (~${fmt(Math.round(valorSh))} 🔮)` : ''} — o retirado volta em 30 min`, 'venda');
     E.filaVenda.push({ pokemonId: a.pokemonId, nome: f.nome || 'pokémon', nv: f.level, nota: f.nota, pot: f.potencia, iv: f.ivTotal, shiny: false, custo: c?.custo || 0, moeda: a.moeda, moedaCompra: a.moeda, naoAntes: Date.now() + 31 * 60_000 });
     persistir();
     if (!CFG.simulacao) { enviar({ t: 'market.cancelar', id: a.id }); M.meusEm = 0; await dormir(1500); await atualizarMeus(0); }
@@ -5093,7 +5094,9 @@ contextBridge.executeInMainWorld({
     const vgF = vagasPk(); let livresTot = vgF.livres - casasProntasEm(0.5), livres = vgF.livres - Math.max(casasProntasEm(0.5), vgF.reserva);   // casa pronta tem prioridade; 5.72: 2 vagas ficam para o que vem das casas
     const daCasa = (x) => !!x.deCasa || Object.values(E.postos).some((p) => p?.naFila && String(p.pokemonId) === String(x.pokemonId));
     // ordem: shiny primeiro (são os que valem mais — pedido do jogador), depois o maior lucro; retirado há pouco vai para o fim
-    E.filaVenda.sort((a, z) => (a.naoAntes || 0) > Date.now() ? 1 : (z.naoAntes || 0) > Date.now() ? -1 : (!!z.shiny - !!a.shiny) || (z.lucro || 0) - (a.lucro || 0));
+    // 5.92: depois dos shiny, o que foi comprado em Gemas e está parado (mais Gemas presas primeiro)
+    const gq = (x) => (x.moedaCompra === 'orb' && gemaParada(x.pokemonId) ? x.custo || 1 : 0);
+    E.filaVenda.sort((a, z) => (a.naoAntes || 0) > Date.now() ? 1 : (z.naoAntes || 0) > Date.now() ? -1 : (!!z.shiny - !!a.shiny) || gq(z) - gq(a) || (z.lucro || 0) - (a.lucro || 0));
     if (livres <= 0 && await abrirVagaParaShiny()) livres = Math.max(1, vagasPk().livres);   // a vaga aberta é do shiny (passa na frente da casa pronta)
     while (livresTot > 0 && E.filaVenda.length) {
       if ((E.filaVenda[0].naoAntes || 0) > Date.now()) break;                   // retirado há pouco: o jogo pede 30 min para anunciar de novo
@@ -5128,6 +5131,7 @@ contextBridge.executeInMainWorld({
   function custoDoAnuncio(a) {
     const cb = cambioImplicito()?.taxa || 0, conv = (v, de) => (de === a.moeda ? v : !cb ? null : de === 'gold' ? v / cb : v * cb);
     if (a.tipo === 'pokemon') {
+      if (compraDeIrma(a.pokemonId)) return null;                     // 👥 5.92: transferência entre contas suas não é custo
       { const lv = livroAberto(a.pokemonId); if (lv) { const v = conv(lv.custo, lv.moeda); if (v != null) return { custo: v, fonte: 'livro' }; } }   // 📗 o livro manda
       const pn = compraPorNome(a.ficha?.nome, a.ficha?.level, (a.criadoEm || Date.now()) + 60_000);
       const reg0 = E.anunciosPk?.[a.pokemonId];
@@ -5213,7 +5217,7 @@ contextBridge.executeInMainWorld({
     if (Date.now() - (M.aprRevEm || 0) < 30 * 60_000) return; M.aprRevEm = Date.now();
     const ag = Date.now(), por = {};
     for (const x of LIVRO) {
-      if (!x.venda || ag - x.venda.em > 21 * 86400_000 || !(x.custo > 0)) continue;
+      if (!x.venda || ag - x.venda.em > 21 * 86400_000 || !(x.custo > 0) || x.origem === 'histórico' && compraDeIrma(x.pid)) continue;   // 👥 transferência entre contas não ensina margem
       const c = livroConv(x.custo, x.moeda, x.venda.moeda); if (!(c > 0) || x.venda.recebe == null) continue;
       const k = `${x.shiny ? 1 : 0}|${norm2(x.nome)}`, o = (por[k] ||= { nome: x.nome, shiny: !!x.shiny, n: 0, marg: 0, h: 0 });
       o.n++; o.marg += (x.venda.recebe - c) / c; o.h += Math.max(0, (x.venda.em - x.em) / 3600_000);
@@ -5250,6 +5254,39 @@ contextBridge.executeInMainWorld({
     persistir();
     enviar({ t: 'market.cancelar', id: a.id }); M.meusEm = 0;
   }
+  /* 💎 GIRAR AS GEMAS (5.92, pedido do jogador: "muitas gemas paradas na HRNF — venda no menor preço sem prejuízo, mas gire mais rápido").
+   * Pokémon comprado em Gemas há mais de girarGemasH (12 h) e ainda não vendido: o piso vira custo + comissão + 2% (não 15%), segue o
+   * menor anúncio parecido até esse piso, passa na frente da fila e pode tirar da vitrine um anúncio comum parado para entrar. */
+  /* 👥 COMPRA DE CONTA IRMÃ (5.92, pedido do jogador: "venda entre as minhas contas é só passar recurso — o Abomasnow por 2.500 Gemas
+   * não é o preço dele, revenda no preço justo"). O que custou não vale como custo: anuncia pelo preço justo do mercado (como pokémon
+   * de custo desconhecido) e o livro não trava o preço no valor da transferência. Reconhece pelo vendedor no histórico de compras ou,
+   * se o histórico não disser, pela tabela de vendas do jogo (mesmo preço, ±3 min, comprador = esta conta, vendedor = conta irmã). */
+  function compraDeIrma(pokemonId) {
+    if (pokemonId == null || !(M.irmas?.nicks?.size || M.irmas?.ids?.size)) return false;
+    const k = String(pokemonId), cc = (M._irmaCache ||= {})[k];
+    if (cc && Date.now() - cc.em < 10 * 60_000) return cc.v;
+    let v = false;
+    const c = (E.real?.compras || []).find((x) => x.pokemonId != null && String(x.pokemonId) === k);
+    const lv = livroAberto(k);
+    const em = c?.em ?? lv?.em, preco = c?.bruto ?? lv?.custo, moeda = c?.moeda ?? lv?.moeda;
+    if (c && c.vendedor) v = ehIrma({ vendedor: c.vendedor });
+    else if (em && preco) {
+      const eu = String(M.nick || '').toLowerCase();
+      v = !!eu && [...(M.baseOrb || []), ...(M.base || [])].some((s2) => s2.moeda === moeda && Number(s2.preco) === Number(preco) && Math.abs(s2.em - em) < 3 * 60_000 && String(s2.comprador || '').toLowerCase() === eu && ehIrma({ vendedor: s2.vendedor }));
+    }
+    M._irmaCache[k] = { v, em: Date.now() };
+    return v;
+  }
+  function gemaParada(pokemonId) {
+    if (!CFG.girarGemas || pokemonId == null || compraDeIrma(pokemonId)) return null;
+    const id = String(pokemonId), lim = (CFG.girarGemasH ?? 12) * 3600_000, ag = Date.now();
+    const lv = livroAberto(id); if (lv) return lv.moeda === 'orb' && lv.custo > 0 && ag - lv.em > lim ? { custo: lv.custo, em: lv.em } : null;
+    const o = E.ops.find((x) => x.tipo === 'compra' && x.pokemonId != null && String(x.pokemonId) === id);
+    if (o) return o.moeda === 'orb' && ag - o.em > lim ? { custo: o.unit ?? o.preco, em: o.em } : null;
+    const c = (E.real?.compras || []).find((x) => x.tipo === 'pokemon' && x.pokemonId != null && String(x.pokemonId) === id);
+    return c && c.moeda === 'orb' && c.bruto > 0 && ag - c.em > lim ? { custo: c.bruto, em: c.em } : null;
+  }
+  const pisoGemaParada = (custo) => precoParaLiquido(custo * (1 + (CFG.gemasMargem ?? 0.02)) + ((cambioImplicito()?.taxa || 0) ? PENSAO_DIA * CFG.vendaDias / cambioImplicito().taxa : 0), 'orb', 'pokemon');
   function compradoEmGemas(pokemonId, nome, nv) {
     const id = pokemonId != null ? String(pokemonId) : null;
     if (id) {
@@ -5304,22 +5341,26 @@ contextBridge.executeInMainWorld({
       if (await trocarParaCoins(a, ag)) continue;
       let alvo = alvoRapidoAnuncio(a); if (!alvo) continue;
       const favSegura = favoritosSeguram(a, ag);
-      if (a.tipo === 'pokemon' && a.ficha && CFG.vendaRapida && !alvo.shiny && (alvo.h ?? 99) >= 24) {   // 5.67: só segue o concorrente depois de 24 h
+      const gpA = a.tipo === 'pokemon' && a.moeda === 'orb' ? gemaParada(a.pokemonId) : null;   // 💎 5.92: comprado em Gemas e parado
+      if (a.tipo === 'pokemon' && a.ficha && (gpA || (CFG.vendaRapida && !alvo.shiny && (alvo.h ?? 99) >= 24))) {   // 5.67: só segue o concorrente depois de 24 h
         const cc = await menorConcorrentePk(a.ficha.nome, a.ficha.level, a.ficha.nota, a.ficha.potencia, a.moeda, a.ficha.shiny);
-        if (cc?.preco && degrauAbaixo(cc.preco, a.moeda) < alvo.preco && degrauAbaixo(cc.preco, a.moeda) >= Math.round((alvo.rapido || alvo.preco) * 0.85)) alvo = { ...alvo, preco: degrauAbaixo(cc.preco, a.moeda), ref: `${alvo.ref}; abaixo do menor anúncio parecido (${curtoM(cc.preco, a.moeda)}, Nv ${cc.nv}, ${cc.n} à venda)` };
+        if (cc?.preco && degrauAbaixo(cc.preco, a.moeda) < alvo.preco && (gpA || degrauAbaixo(cc.preco, a.moeda) >= Math.round((alvo.rapido || alvo.preco) * 0.85))) alvo = { ...alvo, preco: degrauAbaixo(cc.preco, a.moeda), ref: `${alvo.ref}; abaixo do menor anúncio parecido (${curtoM(cc.preco, a.moeda)}, Nv ${cc.nv}, ${cc.n} à venda)` };
       }
       const c = custoDoAnuncio(a), tipoV = a.tipo === 'pokemon' ? 'pokemon' : 'item';
       // lucro de pelo menos 3% sobre o custo; pokémon de custo desconhecido (pode ter sido comprado) não desce abaixo de 95% do preço justo
       const giro = emGiro() && a.tipo === 'pokemon';
       // custo 0 ("é seu") conta como desconhecido: pode ter sido comprado à mão (o Shedinja de 800 🔮 desceu a 648 achando que era de graça)
       const semCusto = !c || (a.tipo === 'pokemon' && !(c.custo > 0));
-      const piso = !semCusto ? precoParaLiquido(a.tipo === 'pokemon' ? liquidoMinimo(a.pokemonId, c.custo, a.moeda, 1.15) : c.custo * 1.03, a.moeda, tipoV) : a.tipo === 'pokemon' && alvo.justo ? Math.round(alvo.justo * (giro ? 0.75 : 0.9)) : alvo.preco;
+      let piso = !semCusto ? precoParaLiquido(a.tipo === 'pokemon' ? liquidoMinimo(a.pokemonId, c.custo, a.moeda, 1.15) : c.custo * 1.03, a.moeda, tipoV) : a.tipo === 'pokemon' && alvo.justo ? Math.round(alvo.justo * (giro ? 0.75 : 0.9)) : alvo.preco;
+      // 👥 5.92: veio de outra conta sua — preço justo nas primeiras 24 h, depois até 90% do justo (o valor da transferência não conta)
+      if (a.tipo === 'pokemon' && semCusto && alvo.justo && compraDeIrma(a.pokemonId)) piso = Math.round(alvo.justo * (ag - desdeQuando(a) > 24 * 3600_000 ? 0.9 : 1));
+      if (gpA) { piso = pisoGemaParada(gpA.custo); if (alvo.shiny) alvo = { ...alvo, shiny: false }; }   // custo pelo livro/compra em Gemas: + comissão + 2%
       // acima do preço rápido: baixa até ele (nunca abaixo do piso); bem abaixo dele: sobe até ele (está deixando dinheiro na mesa)
       const desce = Math.max(alvo.preco, piso), sobe = !semCusto ? Math.max(alvo.preco, piso) : Math.max(alvo.preco, a.tipo === 'pokemon' ? piso : 0);
       let novo = a.preco > desce ? desce : a.preco < sobe * 0.97 ? sobe : a.preco;
       if (favSegura && novo < a.preco) { avisoRaro('fav' + a.id, `❤️ ${a.ficha?.nome || E.nomesItens?.[a.itemId] || 'anúncio'}: ${favSegura} favorito(s) — seguro o preço (quem favorita quer comprar)`, 180); continue; }
       // giro: já está no preço rápido e não vendeu em 30+ min → desce mais um degrau, até o piso (sempre com lucro)
-      if (giro && !favSegura && !alvo.shiny && novo >= a.preco * 0.97 && ag - desdeQuando(a) > 24 * 3600_000) { const passo = Math.max(piso, Math.round(a.preco * (1 - CFG.giroPasso)), 1); if (passo < a.preco) novo = passo; }   // só desce
+      if ((giro || gpA) && !favSegura && !alvo.shiny && novo >= a.preco * 0.97 && ag - desdeQuando(a) > (gpA ? 12 : 24) * 3600_000) { const passo = Math.max(piso, Math.round(a.preco * (1 - CFG.giroPasso)), 1); if (passo < a.preco) novo = passo; }   // só desce
       if (Math.abs(novo - a.preco) / a.preco < 0.03 || (a.moeda === 'orb' && Math.abs(novo - a.preco) < 1)) continue;
       const nome = a.tipo === 'pokemon' && a.ficha ? `${a.ficha.nome} Nv ${a.ficha.level}` : E.nomesItens[a.itemId] || a.ficha?.nome || 'item ' + a.itemId;
       log(`${sim()}${novo < a.preco ? 'BAIXAR' : 'SUBIR'} ${nome}: ${curtoM(a.preco, a.moeda)} → ${curtoM(novo, a.moeda)} (vender rápido: ${alvo.ref}; ${c ? `custo ~${curtoM(Math.round(c.custo), a.moeda)} pelo ${c.fonte}` : a.tipo === 'pokemon' ? `custo desconhecido: não desce de ${giro ? 75 : 90}% do justo` : 'custo desconhecido: não desce do preço rápido'})`, 'venda');
@@ -5483,6 +5524,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (!(custo > 0) && !E.ops.some((x) => x.tipo === 'compra' && String(x.pokemonId) === String(pokemonId))) {   // comprado à mão? o histórico diz pelo nome
       const pn = compraPorNome(nome, nv); if (pn) { custo = pn.bruto; moedaCompra = pn.moeda; }
     }
+    const deIrma = compraDeIrma(pokemonId);   // 👥 5.92: veio de outra conta sua — o valor da transferência não é custo
+    if (deIrma) { custo = 0; moedaCompra = 'gold'; }
     let ref = null, porque = '';
     const esc2 = moedaVendaPokemon({ nome, nv, nota, pot, iv, shiny, ficha });
     if (moedaForcada && esc2.opc?.length) { const o = esc2.opc.find((x) => x.moeda === moedaForcada); if (o) esc2.melhor = o; }
@@ -5490,7 +5533,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     else if (alvo) ref = { preco: alvo / CFG.vendaFatorMediana, n: 0, como: 'sniper' };
     if (shiny) moeda = 'orb';                                      // shiny só se vende em Gemas
     // 5.65: comprado em Gemas só se revende em Gemas (pedido do jogador) — com a referência de preço em Gemas
-    const emGemas = moedaCompra === 'orb' || compradoEmGemas(pokemonId, nome, nv);
+    const emGemas = !deIrma && (moedaCompra === 'orb' || compradoEmGemas(pokemonId, nome, nv));
     if (emGemas) {
       const o = (esc2.opc || []).find((x) => x.moeda === 'orb');
       if (o) { ref = o.ref; porque = ' (comprado em Gemas: revende em Gemas)'; }
@@ -5513,19 +5556,23 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     // custo desconhecido ou zero (pokémon seu, adotado ou da coleção): não entra abaixo de 90% do justo (75% no giro), igual ao reajuste
     const justoRef = moeda === 'orb' ? (ref?.prc?.justo ?? ref?.preco) : ref?.preco;
     if (!(custo > 0) && justoRef) piso = Math.max(piso, Math.round(justoRef * (emGiro() ? 0.75 : 0.9)));
+    const gp = moeda === 'orb' && moedaCompra === 'orb' && custo > 0 ? gemaParada(pokemonId) : null;   // 💎 5.92: comprado em Gemas e parado
+    if (gp) piso = pisoGemaParada(custo);
     // vitrine quase cheia: em Gemas usa o "Vender rápido" do precificador, para girar a vaga
     // vender rápido: em Gemas o "vender rápido" do precificador; em Coins o preço de mercado × fatorRapido; nunca abaixo do piso (custo)
-    const rapido = CFG.vendaRapida || (moeda === 'orb' && ref.rapido && vagasPk().livres <= 1);
-    const girado = Date.now() - (E.primeiroAnuncio?.[String(pokemonId)] || Date.now()) > 12 * 3600_000;   // 5.79: voltou do giro da vitrine: segue a escada
+    const rapido = !!gp || CFG.vendaRapida || (moeda === 'orb' && ref.rapido && vagasPk().livres <= 1);
+    const girado = !!gp || Date.now() - (E.primeiroAnuncio?.[String(pokemonId)] || Date.now()) > 12 * 3600_000;   // 5.79: voltou do giro da vitrine: segue a escada
     const justoSh = girado ? null : moeda === 'orb' ? (ref?.prc?.justo ?? ref?.justo ?? null) : (ref?.como !== 'sniper' ? ref?.preco ?? null : null);   // 5.67: todo pokémon entra no preço justo (antes só shiny)
     const alvoV = justoSh ? justoSh : rapido ? (moeda === 'orb' && ref.rapido ? ref.rapido * fatorGemasAgora() : ref.preco * fatorRapidoAgora()) : ref.preco * CFG.vendaFatorMediana;
     let alvoC = alvoV;
     if (rapido) { const cc = await menorConcorrentePk(ficha?.nome || String(nome).replace(/ Nv .*$/, ''), Math.round(nv), nota, pot, moeda, shiny); if (cc?.preco && degrauAbaixo(cc.preco, moeda) < alvoC) { alvoC = degrauAbaixo(cc.preco, moeda); porque += ` — abaixo do menor parecido (${curtoM(cc.preco, moeda)})`; } }
-    if (justoSh && ref.rapido) alvoC = Math.max(alvoC, ref.rapido);   // shiny: o concorrente nunca puxa abaixo do preço rápido
+    if (justoSh && ref.rapido && !gp) alvoC = Math.max(alvoC, ref.rapido);   // shiny: o concorrente nunca puxa abaixo do preço rápido
     let preco = Math.max(Math.round(alvoC), piso, 1);
-    { const lv = livroAberto(pokemonId), cv = lv ? livroConv(lv.custo, lv.moeda, moeda) : null;    // 📗 trava: nunca abaixo do custo de compra (já com a comissão)
-      if (cv > 0) { const minimo = Math.ceil(cv / (1 - COMISSAO) * (1 + (CFG.lucroMinLivro ?? 0.08))); if (preco < minimo) { porque += ` — subi ao mínimo do livro (comprado por ${curtoM(lv.custo, lv.moeda)})`; preco = minimo; } } }
-    if (justoSh) porque += shiny ? ' — shiny no preço justo' : ' — preço justo nas primeiras 12 h';
+    if (deIrma) porque += ' — 👥 veio de outra conta sua: preço justo do mercado, não o da transferência';
+    { const lv = deIrma ? null : livroAberto(pokemonId), cv = lv ? livroConv(lv.custo, lv.moeda, moeda) : null;    // 📗 trava: nunca abaixo do custo de compra (já com a comissão)
+      if (cv > 0) { const minimo = Math.ceil(cv / (1 - COMISSAO) * (1 + (gp ? (CFG.gemasMargem ?? 0.02) : (CFG.lucroMinLivro ?? 0.08)))); if (preco < minimo) { porque += ` — subi ao mínimo do livro (comprado por ${curtoM(lv.custo, lv.moeda)})`; preco = minimo; } } }
+    if (gp) porque += ` — 💎 comprado por ${fmt(Math.round(gp.custo))} 🔮 há ${Math.round((Date.now() - gp.em) / 3600_000)} h: menor preço sem prejuízo (piso ${fmt(piso)} 🔮) para girar as Gemas`;
+    else if (justoSh) porque += shiny ? ' — shiny no preço justo' : ' — preço justo nas primeiras 12 h';
     else if (rapido) porque += emGiro() ? ' — giro rápido' : ' — vender rápido';
     if (ref.prc) porque += ` [precificador: ${ref.prc.rapido}/${ref.prc.justo}/${ref.prc.esperar} 🔮]`;
     if (CFG.simulacao) { if (!M.simVistos.has('v' + pokemonId)) { M.simVistos.add('v' + pokemonId); M.simListados.set('p' + pokemonId, Date.now()); log(`[SIM] VENDER ${nome} Nv ~${nv} por ${curtoM(preco, moeda)}${porque}`, 'venda'); } return true; }
@@ -7896,7 +7943,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
