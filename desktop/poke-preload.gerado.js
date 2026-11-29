@@ -2630,7 +2630,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 5.90 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 5.91 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2659,7 +2659,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      5.90
+// @version      5.91
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2689,7 +2689,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '5.90';
+  const VERSAO_APP = '5.91';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4742,7 +4742,8 @@ contextBridge.executeInMainWorld({
         if (ok && !CFG.simulacao) { E.postos[key] = null; persistir(); }
         if (ok || !CFG.casaNaoParar) continue;
         // vitrine cheia: a casa não fica parada. O pronto vai para a fila de venda (anuncia quando abrir vaga) e entra outro no lugar.
-        if ((E.filaVenda || []).length >= CFG.filaMax) { avisoRaro('filaCheia', `🪟 fila de venda cheia (${CFG.filaMax}): as casas seguem upando o que já têm`, 30); continue; }
+        // 5.91: pedido do jogador — upar quem já chegou no alvo agrega pouco; o pronto vai para a fila e a casa recebe um novo (trava só em 30)
+        if ((E.filaVenda || []).length >= (CFG.filaProntosMax ?? 30)) { avisoRaro('filaCheia', `🪟 fila de venda com ${(E.filaVenda || []).length} pokémon: as casas seguem com o que têm até a fila andar`, 30); continue; }
         (E.filaVenda = E.filaVenda || []).some((x) => x.pokemonId === p.pokemonId) || E.filaVenda.push({ pokemonId: p.pokemonId, nome: p.nome, nv, nota: p.nota, pot: p.pot, iv: p.iv, shiny: !!(p.shiny || fichaP?.shiny), custo: p.custo || custoConhecido(p.pokemonId) || 0, moedaCompra: p.custo ? p.moedaCompra || 'gold' : 'gold', ficha: fichaP ? { ...fichaP, level: nv } : null, lucro: 0, em: Date.now(), daCasa: true });
         p.naFila = true; persistir();
         log(`${sim()}🏠 casa ${cid}: ${p.nome} Nv ${nv} pronto e a vitrine está cheia → fila de venda; entra outro para não perder XP`, 'ok');
@@ -4809,23 +4810,7 @@ contextBridge.executeInMainWorld({
     if (!cands.length) {
       // 5.86: casa não fica vazia — sobe uma pré-evolução da coleção que vira nota 3,5+ evoluindo (a mais perto de evoluir)
       const pre = (M.pokemons || []).filter((p) => p.slot == null && !ocupados.has(String(p.id)) && !p.heldItemId && !(CFG.evitarOutland && ehOutland(p))).map((p) => ({ p, pe: preEvoBoa(p) })).filter((x) => x.pe).sort((a, z) => (a.pe.nivel - a.p.level) - (z.pe.nivel - z.p.level) || z.pe.nova - a.pe.nova);
-      if (!pre.length) {
-        // 5.90: casa vazia com a vitrine cheia — a HRNF tinha 3 casas vazias e 18 pokémon parados na fila de venda.
-        // Quem espera vaga há 1 h+ e está abaixo do alvo sobe na casa enquanto espera (vende no alvo, valendo mais).
-        const ocup2 = new Set([...Object.values(E.postos).filter(Boolean).map((x) => x.pokemonId), ...M.meus.map((a) => a.pokemonId), ...Object.keys(E.anunciosPk || {}), M.activeId, ...Object.values(M.simCasa)].filter((x) => x != null).map(String));
-        const ivf = (p) => Object.values(p.ivs || {}).reduce((x, y) => x + y, 0);
-        const daFila = (E.filaVenda || []).filter((x) => !x.daCasa && Date.now() - (x.em || 0) > 3600_000 && !ocup2.has(String(x.pokemonId))).map((x) => ({ x, p: pkDe(x.pokemonId) }))
-          .filter(({ p }) => p && p.slot == null && !p.heldItemId && (p.level || 0) < alvo && !(CFG.evitarOutland && ehOutland(p)))
-          .map(({ x, p }) => { const fim = precoMercado(p.nome, alvo, p.nota, p.potencia, ivf(p)), ag = precoMercado(p.nome, Math.max(50, p.level), p.nota, p.potencia, ivf(p)); return { x, p, fim, ganho: (fim?.preco || 0) - (ag?.preco || 0) }; })
-          .filter((c) => c.ganho > 0).sort((a, z) => z.ganho - a.ganho);
-        if (!daFila.length) return false;
-        const { x: fx, p, fim, ganho } = daFila[0];
-        log(`${sim()}🏠 casa ${cid}: colocando ${p.nome} Nv ${p.level} da fila de venda (vitrine cheia) — sobe até o Nv ${alvo}${fim ? ` e vale ~${curto(fim.preco)} (+${curto(ganho)})` : ''} enquanto espera vaga`, 'ok');
-        registrarNoPosto({ pokemonId: p.id, nome: p.nome, nv: p.level, xp: p.xp, nota: p.nota, pot: p.potencia, iv: ivf(p), ficha: fichaMin(p), shiny: p.shiny, preco: fx.custo || custoConhecido(p.id), moeda: fx.moedaCompra || 'gold', casaKey: key });
-        E.filaVenda = E.filaVenda.filter((y) => String(y.pokemonId) !== String(p.id)); persistir();
-        if (CFG.simulacao) M.simCasa[key] = p.id;
-        return true;
-      }
+      if (!pre.length) return false;   // 5.91: não põe na casa quem já foi upado e espera vaga — a casa compra um novo
       const { p, pe } = pre[0], ivt = Object.values(p.ivs || {}).reduce((x, y) => x + y, 0);
       log(`${sim()}🏠 casa ${cid}: colocando ${p.nome} Nv ${p.level} da sua coleção — sobe até o Nv ${pe.nivel}, evolui para ${pe.para} (nota ${Number(p.nota).toFixed(2)} → ${pe.nova.toFixed(2)}) e segue até o Nv ${alvo} para vender`, 'ok');
       registrarNoPosto({ pokemonId: p.id, nome: p.nome, nv: p.level, xp: p.xp, nota: p.nota, pot: p.potencia, iv: ivt, ficha: fichaMin(p), preco: custoConhecido(p.id), casaKey: key });
@@ -4842,7 +4827,7 @@ contextBridge.executeInMainWorld({
   }
   async function comprarParaUpar(key, cid) {
     const ag = Date.now();
-    if (estoqueCheio()) return avisoRaro('casaEstoque', `🏠 casa ${cid}: não compro para upar — já há ${(E.filaVenda || []).length} pokémon esperando venda (máx. ${CFG.filaMax}); a casa pega da coleção`, 60);
+    // 5.91: pedido do jogador — vitrine cheia não impede comprar para upar: a casa leva horas e a fila anda nesse meio-tempo
     E.casaBusca = E.casaBusca || {};
     if (ag - (E.casaBusca[cid] || 0) < CFG.casaBuscaMin * 60_000) return;          // uma busca por casa a cada X min
     E.casaBusca[cid] = ag; persistir();
