@@ -1104,10 +1104,10 @@ function openPokeDrawer() {
   pn.onchange = async () => { S.poke = await call('poke:painel', pn.value); };
   card.append(rowOpt('Painel do Idleterino', 'Faixa: um resumo em cima de cada conta, fora do jogo. Estoque: quanto ainda tem na mochila, no GASTOS do modo Economia.', pn));
   const om = el('select');
-  for (const [v, l] of [[0, 'Desligado'], [700, 'Passou de 700 MB'], [900, 'Passou de 900 MB'], [1200, 'Passou de 1,2 GB'], [1500, 'Passou de 1,5 GB']]) { const op = el('option', null, l); op.value = v; om.append(op); }
+  for (const [v, l] of [[0, 'Desligado'], [700, 'Cresceu 700 MB'], [900, 'Cresceu 900 MB'], [1200, 'Cresceu 1,2 GB'], [1500, 'Cresceu 1,5 GB']]) { const op = el('option', null, l); op.value = v; om.append(op); }
   om.value = String(s.optimizeMb ?? 900);
   om.onchange = async () => { S.poke = await call('poke:optimizeMb', Number(om.value)); };
-  card.append(rowOpt('Otimizar ao pesar', 'A conta que fica na tela vai juntando memória enquanto o jogo se desenha (~800 MB por hora no Economia). Passou do limite e você não mexe nela há 2 min: o app reabre a conta sozinho (pisca uns segundos, a hunt continua).', om));
+  card.append(rowOpt('Otimizar ao pesar', 'A conta que fica na tela vai juntando memória enquanto o jogo se desenha (~800 MB por hora no Economia). Cresceu mais que isso desde que abriu (o PokeIdle App já abre com uns 800 MB de dados) e você não mexe nela há 2 min: o app reabre a conta sozinho (pisca uns segundos, a hunt continua). No máximo 1 vez a cada 45 min por conta.', om));
   card.append(rowOpt('Otimizar sozinho', 'Com horas aberta, a página do jogo vai acumulando memória e CPU (mesmo no modo Economia). O app fecha e abre cada conta num processo novo de tempos em tempos, uma por vez. Não perde o login nem a contagem da sessão. Acontece sempre no tempo escolhido.', o, true));
   $('#drawer').hidden = false;
 }

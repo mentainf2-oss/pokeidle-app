@@ -321,6 +321,7 @@ module.exports = function createPokeIdle(ctx) {
   // ---------- Otimizar: fecha e abre a conta num processo novo ----------
   // Libera a memória que a página acumula com horas aberta. O login e o placar da sessão ficam (estão
   // salvos na conta). "Otimizar sozinho" faz isso no tempo escolhido, sempre (a tela fica aberta e "mexendo" o tempo todo).
+  const memBase = new Map();      // conta -> memória 5 min depois de abrir (base do Otimizar ao pesar)
   const stuckSince = new Map(), lastReopen = new Map(), lastInput = new Map(), openedAt = new Map(), travadas = new Set(), fora = new Map();
   const optLog = new Map(); // id -> [{ t, mb, motivo }]
   function memOf(id) {
@@ -358,15 +359,23 @@ module.exports = function createPokeIdle(ctx) {
     // 🧠 POR MEMÓRIA (28/11/2026): a conta que fica NA TELA cresce ~13 MB/min no Economia (o painel, o chat e as capturas
     // do jogo mudam o tempo todo e a memória do Chromium fragmenta; coleta de lixo não devolve, medido). Passou do limite
     // e ninguém mexe nela há 2 min: reabre (zera). Uma por vez, e no máximo 1 vez a cada 10 min por conta.
+    // PokeIdle App (29/11/2026, "a HRNF recarrega toda hora"): o nosso script guarda o banco de vendas e o precificador na
+    // página, então a conta já abre com ~800 MB — com o limite fixo de 900 MB a HRNF reabria a cada 10 min. Agora o limite é
+    // o quanto a conta CRESCEU desde que abriu (medido 5 min depois de abrir), e no máximo 1 vez a cada 45 min por conta.
     const lim = Number(config.optimizeMb) || 0;
     if (lim) {
       for (const a of config.accounts) {
         if (!views.has(a.id)) continue;
         const mb = memOf(a.id);
-        if (!mb || mb < lim) continue;
+        if (!mb) continue;
+        const desde = Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0);
+        if (Date.now() - desde < 5 * 60 * 1000) continue;
+        const b = memBase.get(a.id);
+        if (!b || b.desde !== desde) { memBase.set(a.id, { desde, mb }); continue; }
+        if (mb - b.mb < lim) continue;
         if (Date.now() - (lastInput.get(a.id) || 0) < 2 * 60 * 1000) continue;
-        if (Date.now() - Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) < 10 * 60 * 1000) continue;
-        reopen(a.id, `passou de ${lim} MB`);
+        if (Date.now() - desde < 45 * 60 * 1000) continue;
+        reopen(a.id, `cresceu ${mb - b.mb} MB desde que abriu (${b.mb} → ${mb} MB)`);
         return;
       }
     }
