@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 5.97 | 29/11/2026 | ⏰ Prazo do giro das Gemas estendido até segunda 30/11 às 22:00. No Mercado › Esperando venda, "coleção" agora diz onde o pokémon está de verdade: time, em campo, segurando item, esperando casa, pendente, fora da conta — e, no giro das Gemas, por que ainda não foi à venda. |
 | 5.96 | 29/11/2026 | 💎 Gemas paradas só descem (a Mawile subiu de 212 para 262 e voltou descendo) e o degrau de 6% respeita 2 h entre um e outro (descia a cada ~30 min: o Mega Beedrill foi de 6.629 a 5.176 em 2 h). Sniper abaixo do Nv 500 conta as compras que ainda não chegaram à fila da casa (a HrnFarm comprou 4 Snorlax Nv 100 no mesmo minuto para 3 casas). |
 | 5.95 | 29/11/2026 | Fila de venda: entrada sem nome pega o nome da coleção; se o pokémon nem está mais na conta, sai da fila (a DragonLore e a HrnFarm repetiam "espécie desconhecida" de pokémon que já tinham saído). Idleterino 0.3.61 conferido (só mudou o Trader, que não usamos). |
 | 5.94 | 29/11/2026 | 💎 A trava do livro usa a mesma comissão por faixa do piso das Gemas paradas (o Mega Venusaur de 700 🔮 entrava a 840 em vez de 811). |

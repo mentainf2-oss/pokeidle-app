@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      5.96
+// @version      5.97
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '5.96';
+  const VERSAO_APP = '5.97';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2350,7 +2350,8 @@
    *  - comprado À MÃO (histórico) com nível perto do limite da conta é farmador seu: fica;
    *  - ✨ capturado (sem compra) parado há 24 h+, fora do time e sem ser o seu farmador, também vai (CFG.venderShinyCapturado). */
   function recuperarFila() {
-    if (!CFG.mig593) { CFG.mig593 = true; CFG.gemasPrazo = Date.UTC(2026, 10, 30, 1, 0); salvarCfg(); log('⏰ girar as Gemas: até domingo 29/11 às 22:00 todo pokémon comprado em Gemas vai para a venda, sem prejuízo', 'ok'); }
+    if (!CFG.mig597) { CFG.mig597 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 11, 1, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: prazo estendido até segunda 30/11 às 22:00', 'ok'); }
+    if (!CFG.mig593) { CFG.mig593 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 10, 30, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: até domingo 29/11 às 22:00 todo pokémon comprado em Gemas vai para a venda, sem prejuízo', 'ok'); }
     if (Date.now() - (M._recFilaEm || 0) < 10 * 60_000 || !(M.pokemons || []).length) return;
     M._recFilaEm = Date.now();
     const ag = Date.now();
@@ -2400,9 +2401,12 @@
       ocupados.add(k); n++; if (nomes.length < 6) nomes.push(`${p.shiny ? '✨' : ''}${p.nome} Nv ${p.level}`);
     }
     // ⏰ 5.93: até o prazo das Gemas, todo comprado em Gemas solto na coleção vai para a venda como está (mesmo farmador alto ou abaixo do Nv 500)
+    M.gemaMotivo = {};
     if (prazoGemas()) for (const p of M.pokemons) {
       const k = String(p.id), lv = livroAberto(k);
-      if (!lv || lv.moeda !== 'orb' || !(lv.custo > 0) || p.slot != null || p.heldItemId || p.starter || ocupados.has(k) || ag - lv.em < 60 * 60_000) continue;
+      if (!lv || lv.moeda !== 'orb' || !(lv.custo > 0)) continue;
+      const mot = p.slot != null ? 'time' : p.heldItemId ? 'segurando item' : p.starter ? 'inicial' : String(M.activeId) === k ? 'em campo' : ocupados.has(k) ? null : ag - lv.em < 60 * 60_000 ? 'comprado há menos de 1 h' : '';
+      if (mot !== '') { if (mot) M.gemaMotivo[k] = mot; continue; }
       E.filaCasa = (E.filaCasa || []).filter((x) => String(x.pokemonId) !== k);
       (E.filaVenda = E.filaVenda || []).push({ pokemonId: p.id, nome: p.nome, nv: p.level, nota: p.nota, pot: p.potencia, iv: Object.values(p.ivs || {}).reduce((a, b) => a + b, 0), shiny: !!p.shiny, custo: lv.custo, moedaCompra: 'orb', ficha: fichaMin(p), lucro: 0, em: ag, recuperado: true, esperouCasa: true });
       ocupados.add(k); n++; if (nomes.length < 6) nomes.push(`💎${p.shiny ? '✨' : ''}${p.nome} Nv ${p.level}`);
@@ -2612,6 +2616,18 @@
   /* 💎 GIRAR AS GEMAS (5.92, pedido do jogador: "muitas gemas paradas na HRNF — venda no menor preço sem prejuízo, mas gire mais rápido").
    * Pokémon comprado em Gemas há mais de girarGemasH (12 h) e ainda não vendido: o piso vira custo + comissão + 2% (não 15%), segue o
    * menor anúncio parecido até esse piso, passa na frente da fila e pode tirar da vitrine um anúncio comum parado para entrar. */
+  // 5.97: onde está o pokémon do livro que não está em casa/vitrine/fila — "coleção" escondia time, item segurado, fila de casa e fora da conta
+  function ondeNaConta(pid) {
+    if (!(M.pokemons || []).length) return 'coleção';
+    const k = String(pid), p = pkDe(pid);
+    if (!p) return 'fora da conta';
+    if (p.slot != null) return 'time';
+    if (String(M.activeId) === k) return 'em campo';
+    if (p.heldItemId) return 'segurando item';
+    if ((E.filaCasa || []).some((x) => String(x.pokemonId) === k)) return 'esperando casa';
+    if (Object.values(E.pendentes || {}).some((x) => String(x.pokemonId) === k)) return 'pendente';
+    return M.gemaMotivo?.[k] ? `coleção (${M.gemaMotivo[k]})` : 'coleção';
+  }
   /* 👥 COMPRA DE CONTA IRMÃ (5.92, pedido do jogador: "venda entre as minhas contas é só passar recurso — o Abomasnow por 2.500 Gemas
    * não é o preço dele, revenda no preço justo"). O que custou não vale como custo: anuncia pelo preço justo do mercado (como pokémon
    * de custo desconhecido) e o livro não trava o preço no valor da transferência. Reconhece pelo vendedor no histórico de compras ou,
@@ -5287,7 +5303,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     parecerHoje: () => JSON.parse(JSON.stringify(compilarParecer(hoje(), true))),
     decisoes: (cat) => DEC.filter((x) => !cat || x.cat === cat).slice(0, 300),
     livro: () => { const casa = new Set(Object.values(E.postos || {}).filter(Boolean).map((p) => String(p.pokemonId))), vit = new Set((M.meus || []).filter((a) => a.tipo === 'pokemon').map((a) => String(a.pokemonId))), fila = new Set((E.filaVenda || []).map((x) => String(x.pokemonId)));
-      return LIVRO.slice(0, 3000).map((x) => (x.venda ? x : { ...x, onde: casa.has(String(x.pid)) ? 'casa' : vit.has(String(x.pid)) ? 'vitrine' : fila.has(String(x.pid)) ? 'fila de venda' : 'coleção' })); },
+      return LIVRO.slice(0, 3000).map((x) => (x.venda ? x : { ...x, onde: casa.has(String(x.pid)) ? 'casa' : vit.has(String(x.pid)) ? 'vitrine' : fila.has(String(x.pid)) ? 'fila de venda' : ondeNaConta(x.pid) })); },
     estudoEspecies: () => ({ total: Object.keys(E.estudoEsp || {}).length, itens: Object.values(E.estudoEsp || {}) }),
     relatorioBoss: () => { if (!M.relBossRodando) relatorioBoss().catch((e) => log('relatório do boss: ' + e.message, 'erro')); return { iniciado: true }; },
     relatorioBossUltimo: () => ({ ultimo: E.relBoss || null, rodando: M.relBossRodando ? M.relBossProg : null }),
