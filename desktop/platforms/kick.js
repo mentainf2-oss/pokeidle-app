@@ -627,7 +627,9 @@ async function checkPlayers() {
       };
     })()`), PLAYER_CHECK_MS).catch((err) => {
       // Página congelada não responde nunca: fecha, e a próxima rodada abre de novo (ou põe outra live).
-      if (err.message === 'timeout' && watchers.get(slug) === win) stopWatcher(slug);
+      // As lives da Kick dividem um processo (process-per-site): derruba o processo travado, senão a live nova
+      // entraria nele de novo. As outras lives dele caem e voltam sozinhas na próxima rodada.
+      if (err.message === 'timeout' && watchers.get(slug) === win) { try { win.webContents.forcefullyCrashRenderer(); } catch {} stopWatcher(slug); }
       return null;
     });
     if (!info) continue;

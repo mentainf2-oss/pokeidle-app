@@ -95,7 +95,7 @@ const READ_SCRIPT = `(() => {
 
 module.exports = function createPokeIdle(ctx) {
   const configPath = () => path.join(app.getPath('userData'), 'pokeidle.json');
-  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: false, autoFreezeMin: 0, optimizeEvery: 0 };
+  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: false, autoFreezeMin: 0, optimizeEvery: 0, optimizeMb: 900 };
   let config = { ...DEFAULT };
   // Lê o arquivo DENTRO do mesmo objeto: quem recebeu `config` antes do start() (o Trader) continua apontando para ele.
   // (Antes trocava o objeto, e o Trader ficava gravando num objeto que nunca ia para o disco: tudo voltava ao abrir.)
@@ -214,7 +214,7 @@ module.exports = function createPokeIdle(ctx) {
     v.setBackgroundColor('#090a0f');
     followUA(v.webContents);
     v.webContents.setAudioMuted(!!a.muted);
-    v.webContents.on('did-finish-load', () => { applyZoom(a.id); applyMode(a.id); setTimeout(() => readOne(a.id), 4000); });
+    v.webContents.on('did-finish-load', () => { applyZoom(a.id); applyMode(a.id); setTimeout(() => readOne(a.id), 4000); setTimeout(() => mandarPainelCfg(a.id), 2000); });
     // Ctrl + rodinha do mouse dentro do jogo também muda o zoom (e fica salvo na conta).
     v.webContents.on('zoom-changed', (_e, dir) => { setZoom(a.id, (account(a.id) || {}).zoom + (dir === 'in' ? 0.1 : -0.1)); send('status', snapshot()); });
     // Caiu ou não carregou: tenta de novo sozinho (a conta precisa ficar conectada).
@@ -340,6 +340,8 @@ module.exports = function createPokeIdle(ctx) {
     try { if (mainWin && !mainWin.isDestroyed() && mainWin.contentView.children.includes(old)) mainWin.contentView.removeChildView(old); } catch {}
     views.delete(id);
     travadas.delete(id); stuckSince.delete(id); fora.delete(id);
+    // Com o process-per-site (main.js), a página nova entraria no MESMO processo da antiga (travado ou cheio): encerra ele antes.
+    try { old.webContents.forcefullyCrashRenderer(); } catch {}
     try { old.webContents.close(); } catch {}
     createView(a);
     layout();
@@ -353,6 +355,21 @@ module.exports = function createPokeIdle(ctx) {
   }
   const ocupada = (id) => isShown(id) && mainWin && !mainWin.isDestroyed() && mainWin.isFocused() && Date.now() - (lastInput.get(id) || 0) < 2 * 60 * 1000;
   function autoOptimize() {
+    // 🧠 POR MEMÓRIA (28/11/2026): a conta que fica NA TELA cresce ~13 MB/min no Economia (o painel, o chat e as capturas
+    // do jogo mudam o tempo todo e a memória do Chromium fragmenta; coleta de lixo não devolve, medido). Passou do limite
+    // e ninguém mexe nela há 2 min: reabre (zera). Uma por vez, e no máximo 1 vez a cada 10 min por conta.
+    const lim = Number(config.optimizeMb) || 0;
+    if (lim) {
+      for (const a of config.accounts) {
+        if (!views.has(a.id)) continue;
+        const mb = memOf(a.id);
+        if (!mb || mb < lim) continue;
+        if (Date.now() - (lastInput.get(a.id) || 0) < 2 * 60 * 1000) continue;
+        if (Date.now() - Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) < 10 * 60 * 1000) continue;
+        reopen(a.id, `passou de ${lim} MB`);
+        return;
+      }
+    }
     const every = (config.optimizeEvery || 0) * 60 * 1000;
     if (!every) return;
     // Uma conta por vez (por minuto), para não derrubar todas juntas.
@@ -508,7 +525,7 @@ module.exports = function createPokeIdle(ctx) {
       for (const e of entries) usados[e.nome || e.speciesId] = (usados[e.nome || e.speciesId] || 0) + 1;
       const nomes = [...new Set([...candidatos.filter((x) => !x.lend).slice(0, 20).map((x) => x.nome), ...Object.entries(usados).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([n]) => n)])].filter((n) => typeof n === 'string');
       const precos = await v.webContents.executeJavaScript(`window.__idleterinoMercado.precos(${JSON.stringify(nomes)})`).catch(() => null);
-      pvpMeta = { at: Date.now(), linhas, perfis: d.perfis, info: d.info, tabelaTipos: d.tabelaTipos, arqs, porNick, ref, candidatos, precos: precos && !precos.erro ? precos : {} };
+      pvpMeta = { at: Date.now(), linhas, perfis: d.perfis, info: d.info, tabelaTipos: d.tabelaTipos, passivas: d.passivas || null, arqs, porNick, ref, candidatos, precos: precos && !precos.erro ? precos : {} };
       fs.writeFileSync(pvpPath(), JSON.stringify(pvpMeta));
       // tendência
       const hist = readJson(histPath(), []);
@@ -560,6 +577,13 @@ module.exports = function createPokeIdle(ctx) {
     }
     saveConfig();
   }
+  // 📍 As formações que os adversários usaram de verdade nas partidas de TODAS as suas contas (o replay traz as casas).
+  function formacoesReais() {
+    const todas = readJson(partidasPath(), {}) || {};
+    const out = [];
+    for (const lista of Object.values(todas)) for (const p of lista || []) { const e = p && p.ele; if (e && Array.isArray(e.pks) && e.pks.some((k) => k.casa != null)) out.push({ nick: e.nick, em: p.em, venci: !!p.venci, pks: e.pks.map((k) => ({ nome: k.nome, casa: k.casa })) }); }
+    return out.sort((a, b) => (b.em || 0) - (a.em || 0)).slice(0, 300);
+  }
   // Dados ao vivo da conta (os pokémon dela, o PvP dela) + o meta salvo.
   async function pvpGet(accId) {
     const id = account(accId) ? accId : mainAccId();
@@ -572,7 +596,7 @@ module.exports = function createPokeIdle(ctx) {
       if (pvpRunning && mv && !mv.webContents.isDestroyed()) prog = await mv.webContents.executeJavaScript('window.__idleterinoMercado.pvpEstado()').catch(() => null);
     }
     if (v && !v.webContents.isDestroyed()) await guardarPartidas(id, v).catch(() => {});
-    return { meta: pvpMeta, hist: readJson(histPath(), []), me: (readJson(mePath(), {})[id] || []), partidas: (readJson(partidasPath(), {}) || {})[id] || [], watch: config.pvpWatch || [], watchHist: config.pvpWatchHist || {}, running: pvpRunning, prog, accountId: id, live: live && !live.erro ? { meus: live.meus, info: live.info, euPvp: live.euPvp, nick: live.nick, nivel: live.nivel, tabelaTipos: live.tabelaTipos, meuTime: live.meuTime || null } : null };
+    return { meta: pvpMeta, hist: readJson(histPath(), []), me: (readJson(mePath(), {})[id] || []), partidas: (readJson(partidasPath(), {}) || {})[id] || [], formacoes: formacoesReais(), watch: config.pvpWatch || [], watchHist: config.pvpWatchHist || {}, running: pvpRunning, prog, accountId: id, live: live && !live.erro ? { meus: live.meus, info: live.info, euPvp: live.euPvp, nick: live.nick, nivel: live.nivel, tabelaTipos: live.tabelaTipos, meuTime: live.meuTime || null, passivas: live.passivas || null } : null };
   }
 
   // Mercado no Início: as mesmas consultas dos botões do mercado do jogo, pela conexão da própria
@@ -633,7 +657,7 @@ module.exports = function createPokeIdle(ctx) {
       max: MAX_ACCOUNTS, selected: config.selected,
       mainId: account(config.mainId) ? config.mainId : (config.accounts[0] ? config.accounts[0].id : null), autoBackgroundUltra: config.autoBackgroundUltra, autoFreezeMin: config.autoFreezeMin,
       pokeCount: config.accounts.filter((a) => isPokeIdle(urlOf(a))).length, maxWindows: MAX_WINDOWS, defaultUrl: GAME,
-      optimizeEvery: config.optimizeEvery || 0,
+      optimizeEvery: config.optimizeEvery || 0, optimizeMb: Number(config.optimizeMb) || 0, painel: painelDe(), resumos: Object.fromEntries(resumos),
       voteMs: VOTE_MS, marketAt: lastMarket, hunts: huntLevels, pvpAt: pvpMeta ? pvpMeta.at : 0, pvpRunning,
       accounts: config.accounts.map((a) => ({ ...a, horas: ctx.horasOf ? ctx.horasOf(a.id) : null, memMB: memOf(a.id), optLog: optLog.get(a.id) || [], optNext: config.optimizeEvery ? Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) + config.optimizeEvery * 60000 : null, vote: (config.votes || {})[a.id] || null, url: urlOf(a), isPoke: isPokeIdle(urlOf(a)), host: hostOf(urlOf(a)), effectiveMode: effectiveMode(a), zoom: a.zoom || 1, info: info.get(a.id) || null, frozen: frozen.has(a.id), frozenImg: frozen.get(a.id) || null })),
     };
@@ -726,6 +750,7 @@ module.exports = function createPokeIdle(ctx) {
     for (const a of config.accounts) { if (views.has(a.id)) { reopen(a.id, 'manual'); await new Promise((r) => setTimeout(r, 1500)); } }
     return snapshot();
   });
+  ipcMain.handle('poke:optimizeMb', (_e, mb) => { config.optimizeMb = [0, 700, 900, 1200, 1500].includes(Number(mb)) ? Number(mb) : 0; saveConfig(); return snapshot(); });
   ipcMain.handle('poke:optimizeEvery', (_e, min) => { config.optimizeEvery = [0, 30, 60, 120, 300].includes(Number(min)) ? Number(min) : 0; saveConfig(); return snapshot(); });
   ipcMain.handle('poke:pvp:get', (_e, accId) => pvpGet(accId));
   ipcMain.handle('poke:radar:get', () => radarGet());
@@ -735,10 +760,39 @@ module.exports = function createPokeIdle(ctx) {
   ipcMain.handle('poke:anuncio:abrir', async (_e, id) => { const r = await api.abrirAnuncio(id).catch(() => ({ erro: 'Não deu para abrir o anúncio.' })); return r; });
   // Aba PvE: as contas leem os dados do próprio jogo (próximas hunts, evoluções).
   ipcMain.handle('poke:pve', async (_e, accId, o, arg) => {
-    if (!['nivel', 'proximas', 'evolucoes', 'meus', 'buscar', 'mercado', 'casas', 'shiny', 'boss', 'outland', 'prey', 'bestiario'].includes(o)) return null;
+    if (!['nivel', 'proximas', 'evolucoes', 'meus', 'buscar', 'mercado', 'casas', 'shiny', 'boss', 'outland', 'prey', 'bestiario', 'topxp', 'previsao'].includes(o)) return null;
     const v = views.get(accId) || views.get(mainAccId());
     if (!v || v.webContents.isDestroyed()) return { erro: 'Conta do PokeIdle fechada.' };
     return v.webContents.executeJavaScript(`window.__idleterinoMercado && window.__idleterinoMercado.pve ? window.__idleterinoMercado.pve(${JSON.stringify(o)}, ${JSON.stringify(arg == null ? null : arg)}) : null`).catch(() => null);
+  });
+  // 🖼️ Retratos dos pokémon (a imagem do próprio jogo, de frente e centralizada) pela conta principal.
+  ipcMain.handle('poke:retratos', async (_e, ids, px) => {
+    const lista = (Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 80);
+    const tryIds = [mainAccId(), ...[...views.keys()]].filter(Boolean);
+    for (const id of tryIds) {
+      const v = views.get(id);
+      if (!v || v.webContents.isDestroyed()) continue;
+      const r = await v.webContents.executeJavaScript(`window.__idleterinoMercado && window.__idleterinoMercado.retratos ? window.__idleterinoMercado.retratos(${JSON.stringify(lista)}, ${Number(px) || 96}) : null`).catch(() => null);
+      if (r) return r;
+    }
+    return {};
+  });
+  // 📊 Tipos, alcance e status de espécies (para o Planejador montar o time de uma comp do Tracker).
+  ipcMain.handle('poke:pvp:info', async (_e, accId, ids) => {
+    const id = account(accId) ? accId : mainAccId();
+    const v = id && views.get(id);
+    const lista = (Array.isArray(ids) ? ids : []).map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 10);
+    if (!v || v.webContents.isDestroyed() || !lista.length) return {};
+    const r = await v.webContents.executeJavaScript(`window.__idleterinoMercado ? window.__idleterinoMercado.pvpLer(${JSON.stringify(lista)}) : null`).catch(() => null);
+    return (r && r.info) || {};
+  });
+  // 👥 Time de outro jogador (perfil público, pela conta escolhida).
+  ipcMain.handle('poke:pvp:perfil', async (_e, accId, nick) => {
+    const id = account(accId) ? accId : mainAccId();
+    const v = id && views.get(id);
+    if (!v || v.webContents.isDestroyed()) return { erro: 'Abra a conta do PokeIdle no app.' };
+    if (typeof nick !== 'string' || nick.length > 32) return { erro: 'Nick inválido.' };
+    return v.webContents.executeJavaScript(`window.__idleterinoMercado && window.__idleterinoMercado.pvpPerfil ? window.__idleterinoMercado.pvpPerfil(${JSON.stringify(nick)}) : { erro: 'Atualize a página do jogo.' }`).catch(() => ({ erro: 'Não deu para consultar agora.' }));
   });
   ipcMain.handle('poke:pvp:duel', async (_e, accId, a, b) => {
     const id = account(accId) ? accId : mainAccId();
@@ -806,6 +860,96 @@ module.exports = function createPokeIdle(ctx) {
       try { fs.writeFileSync(trackerPath(), JSON.stringify(trackerCache)); } catch {}
       return out;
     } catch { return c || null; }
+  }
+
+  // ---------- 📊 COMPS DO TOP (27/11/2026, o jeito dos sites de TFT: MetaTFT / TFT Academy) ----------
+  // Partidas REAIS do top 50 (Tracker público do jogo: ladder + partidas de cada um). Cada time vira uma "comp" (times que
+  // dividem 3+ pokémon); para cada comp: jogos, vitórias, taxa de vitória (corrigida pela amostra), quantos jogadores usam,
+  // PR médio, tendência (últimas 48 h × antes), o pokémon que carrega (mais dano) e quem sobrevive. CONFRONTOS: quando os
+  // dois lados da partida são do top 50, a mesma partida aparece na lista dos dois (mesmo "em") — dá a comp contra comp sem
+  // nenhuma consulta a mais. Leitura gentil: 51 consultas, uma a cada 0,5 s, no máximo 1× a cada 6 h (ou no botão).
+  const compsPath = () => path.join(app.getPath('userData'), 'pvp-comps.json');
+  let compsCache = null, compsLendo = null;
+  ipcMain.handle('poke:pvp:comps', (_e, forcar) => compsLer(!!forcar));
+  async function compsLer(forcar) {
+    if (!compsCache) compsCache = readJson(compsPath(), null);
+    // v2 (28/11/2026): a página do ladder começa em 0 — a 1 é do 51º ao 100º (a leitura antiga não era o top 50).
+    if (compsCache && compsCache.v !== 2) compsCache = null;
+    if (compsCache && !forcar && Date.now() - compsCache.em < 6 * 3600 * 1000) return compsCache;
+    if (compsLendo) return compsLendo;
+    compsLendo = (async () => {
+      const api = async (rota, q) => { const u = new URL(`https://pokeidle.io/tracker/api/${rota}`); for (const [k, v] of Object.entries(q || {})) u.searchParams.set(k, String(v)); const r = await fetch(u, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(`tracker ${rota} ${r.status}`); return r.json(); };
+      const espera = (ms) => new Promise((res) => setTimeout(res, ms));
+      const lad = await api('ladder', { pagina: 0, limite: 50 });
+      const top = (lad.linhas || []).slice(0, 50).map((l, i) => ({ nick: l.nick, pr: Number(l.pontos ?? l.pr) || 0, pos: Number(l.pos ?? l.posicao) || i + 1 }));
+      const jogos = []; // { nick, em, venci, pr, pks:[{id,nome,nivel,dano,abates,caiu}], op }
+      for (const t of top) {
+        try {
+          const j = await api('partidas', { nick: t.nick });
+          for (const p of (j.partidas || []).slice(0, 25)) {
+            const pks = ((p.eu && p.eu.pks) || []).map((k) => ({ id: Number(k.id), nome: k.nome, nivel: Number(k.nivel) || 0, dano: Number(k.dano) || 0, abates: Number(k.abates) || 0, caiu: !!k.caiu }));
+            if (pks.length < 3) continue;
+            jogos.push({ nick: t.nick, em: p.em, venci: !!p.venci, pr: Number(p.antes) || t.pr, pks, op: p.oponente && p.oponente.nick ? String(p.oponente.nick) : null, dur: Number(p.duracaoMs) || 0 });
+          }
+        } catch {}
+        await espera(500);
+      }
+      // Agrupar em comps: núcleo = os 3 que mais aparecem juntos; time entra na comp com quem divide 3+ pokémon.
+      const comps = [];
+      const ids = (g) => g.pks.map((k) => k.id);
+      for (const g of jogos.slice().sort((a, b) => String(a.em).localeCompare(String(b.em)))) {
+        const s = new Set(ids(g));
+        let c = comps.find((x) => x.core.filter((id) => s.has(id)).length >= 3);
+        if (!c) { c = { core: ids(g).slice(0, 5), conta: new Map(), jogos: [] }; comps.push(c); }
+        c.jogos.push(g); for (const id of s) c.conta.set(id, (c.conta.get(id) || 0) + 1);
+        c.core = [...c.conta.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([id]) => id);
+      }
+      const nomeDe = new Map(); for (const g of jogos) for (const k of g.pks) nomeDe.set(k.id, k.nome);
+      const agora = Date.now(), H48 = 48 * 3600 * 1000;
+      const wilson = (v, n) => { if (!n) return 0; const z = 1.28, ph = v / n; return (ph + z * z / (2 * n) - z * Math.sqrt((ph * (1 - ph) + z * z / (4 * n)) / n)) / (1 + z * z / n); };
+      const compDe = new Map(); // jogo -> comp
+      const out = comps.filter((c) => c.jogos.length >= 3).map((c, i) => {
+        const n = c.jogos.length, v = c.jogos.filter((g) => g.venci).length;
+        const rec = c.jogos.filter((g) => agora - Date.parse(g.em) < H48), ant = c.jogos.filter((g) => agora - Date.parse(g.em) >= H48);
+        const wrR = rec.length ? rec.filter((g) => g.venci).length / rec.length : null, wrA = ant.length ? ant.filter((g) => g.venci).length / ant.length : null;
+        // Quem carrega: a média da fatia do dano do time e o quanto termina de pé, por pokémon do núcleo.
+        const mvp = c.core.map((id) => { let fat = 0, pe = 0, k = 0, ab = 0; for (const g of c.jogos) { const x = g.pks.find((p) => p.id === id); if (!x) continue; const tot = g.pks.reduce((s, p) => s + p.dano, 0) || 1; fat += x.dano / tot; pe += x.caiu ? 0 : 1; ab += x.abates; k++; } return { id, nome: nomeDe.get(id) || `#${id}`, uso: c.conta.get(id), dano: k ? Math.round((fat / k) * 100) : 0, pe: k ? Math.round((pe / k) * 100) : 0, abates: k ? Math.round((ab / k) * 10) / 10 : 0 }; });
+        const obj = { id: i + 1, core: c.core, nomes: c.core.map((id) => nomeDe.get(id) || `#${id}`), jogos: n, vitorias: v, wr: Math.round((v / n) * 1000) / 10, wrAjust: Math.round(wilson(v, n) * 1000) / 10,
+          jogadores: [...new Set(c.jogos.map((g) => g.nick))], pr: Math.round(c.jogos.reduce((s, g) => s + g.pr, 0) / n), nivel: Math.round(c.jogos.reduce((s, g) => s + g.pks.reduce((a, p) => a + p.nivel, 0) / g.pks.length, 0) / n),
+          tendencia: { usoRec: rec.length, usoAnt: ant.length, wrRec: wrR == null ? null : Math.round(wrR * 100), wrAnt: wrA == null ? null : Math.round(wrA * 100) },
+          mvp: mvp.sort((a, b) => b.dano - a.dano), duracao: Math.round(c.jogos.reduce((s, g) => s + g.dur, 0) / n / 1000) };
+        for (const g of c.jogos) compDe.set(g, obj.id);
+        return obj;
+      });
+      // Confrontos: a mesma partida na lista dos dois lados (mesmo "em" e os nicks cruzados).
+      const porEm = new Map(); for (const g of jogos) { const k = `${g.em}`; (porEm.get(k) || porEm.set(k, []).get(k)).push(g); }
+      const mt = new Map(); // "a|b" -> { v, n }
+      for (const lista of porEm.values()) {
+        for (const g of lista) {
+          const o = lista.find((x) => x !== g && x.nick.toLowerCase() === String(g.op || '').toLowerCase());
+          const a = compDe.get(g), b = o && compDe.get(o);
+          if (!a || !b || a === b) continue;
+          const k = `${a}|${b}`; const m = mt.get(k) || { v: 0, n: 0 }; m.n++; if (g.venci) m.v++; mt.set(k, m);
+        }
+      }
+      for (const c of out) {
+        const vs = [];
+        for (const [k, m] of mt) { const [a, b] = k.split('|').map(Number); if (a === c.id && m.n >= 2) vs.push({ contra: b, n: m.n, wr: Math.round((m.v / m.n) * 100) }); }
+        c.confrontos = vs.sort((x, y) => y.n - x.n);
+      }
+      // Tier como nos sites de TFT: só comp de verdade (2+ jogadores do top usando e 15+ jogos) entra na tier list, pela
+      // vitória corrigida pela amostra (S = os ~15% melhores). Time de UM jogador só com vitória alta vira "⚡ anti-meta"
+      // (o caso do Soshimaru): aparece à parte, porque ninguém mais joga assim.
+      const ord = out.filter((c) => c.jogadores.length >= 2 && c.jogos >= 15).sort((a, b) => b.wrAjust - a.wrAjust);
+      ord.forEach((c, i) => { const q = i / Math.max(1, ord.length); c.tier = q < 0.15 ? 'S' : q < 0.4 ? 'A' : q < 0.7 ? 'B' : 'C'; });
+      for (const c of out) if (!c.tier) c.tier = c.jogadores.length === 1 && c.jogos >= 10 && c.wr >= 55 ? 'X' : 'N';
+      out.sort((a, b) => ('SABCXN'.indexOf(a.tier) - 'SABCXN'.indexOf(b.tier)) || b.wrAjust - a.wrAjust);
+      const res = { v: 2, em: Date.now(), temporada: lad.temporada || null, jogadores: top.length, partidas: jogos.length, confrontos: [...mt.values()].reduce((s, m) => s + m.n, 0), comps: out.slice(0, 40) };
+      compsCache = res;
+      try { fs.writeFileSync(compsPath(), JSON.stringify(res)); } catch {}
+      return res;
+    })().catch((e) => ({ erro: String(e && e.message || e), ...(compsCache || {}) })).finally(() => { setTimeout(() => { compsLendo = null; }, 0); });
+    return compsLendo;
   }
 
   // ---------- Tier list do Idleterino (PvP e PvE) ----------
@@ -955,6 +1099,42 @@ module.exports = function createPokeIdle(ctx) {
     pvpCollect(true).catch(() => {});
     return { ok: true, running: true };
   });
+  // ---------- 📋 PAINEL DO IDLETERINO FORA DO ULTRA (27/11/2026) ----------
+  // A escolha: 'duas' (padrão), 'faixa' (em cima de cada conta, na tela do app), 'estoque' (no GASTOS do Economia do
+  // jogo) ou 'nenhum'. A faixa lê um resumo pequeno de cada conta a cada 8 s, só com a tela do PokeIdle aberta.
+  const RESUMO_MS = 8 * 1000;
+  const PAINEIS = ['duas', 'faixa', 'estoque', 'nenhum'];
+  const painelDe = () => (PAINEIS.includes(config.painel) ? config.painel : 'duas');
+  const comFaixa = () => ['duas', 'faixa'].includes(painelDe());
+  const comEstoque = () => ['duas', 'estoque'].includes(painelDe());
+  const resumos = new Map(); // id -> resumo da conta
+  function mandarPainelCfg(id) {
+    const v = views.get(id);
+    if (!v || v.webContents.isDestroyed()) return;
+    v.webContents.executeJavaScript(`window.__idleterinoMercado && window.__idleterinoMercado.painelCfg ? window.__idleterinoMercado.painelCfg(${JSON.stringify({ estoque: comEstoque() })}) : null`).catch(() => {});
+  }
+  let lendoResumos = false;
+  async function lerResumos() {
+    if (!visible || !comFaixa() || lendoResumos) return;
+    lendoResumos = true;
+    try {
+      const out = {};
+      for (const [id, v] of views) {
+        const a = account(id);
+        if (!a || !isPokeIdle(urlOf(a)) || v.webContents.isDestroyed() || v.webContents.isLoading()) continue;
+        const r = await v.webContents.executeJavaScript('window.__idleterinoMercado && window.__idleterinoMercado.resumo ? window.__idleterinoMercado.resumo() : null').catch(() => null);
+        if (r) { resumos.set(id, { ...r, at: Date.now() }); out[id] = resumos.get(id); }
+      }
+      if (Object.keys(out).length) send('resumo', out);
+    } finally { lendoResumos = false; }
+  }
+  ipcMain.handle('poke:painel', (_e, p) => {
+    if (PAINEIS.includes(p)) { config.painel = p; saveConfig(); }
+    for (const id of views.keys()) mandarPainelCfg(id);
+    if (comFaixa()) setTimeout(() => lerResumos().catch(() => {}), 300);
+    return snapshot();
+  });
+
   ipcMain.handle('poke:view', (_e, isVisible, rect, tileRects) => {
     const before = config.accounts.map((a) => isShown(a.id)).join();
     visible = !!isVisible;
@@ -965,6 +1145,8 @@ module.exports = function createPokeIdle(ctx) {
       for (const [id, r] of Object.entries(tileRects)) if (account(id) && r && r.width > 0 && r.height > 0) tiles[id] = toRect(r);
     }
     layout();
+    // Abriu a tela do PokeIdle: a faixa ganha números logo (sem esperar os 8 s).
+    if (visible && comFaixa() && (!resumos.size || [...resumos.values()].some((r) => Date.now() - r.at > RESUMO_MS))) setTimeout(() => lerResumos().catch(() => {}), 200);
     // Quem entrou ou saiu da tela troca de modo (se "ULTRA automático no fundo" estiver ligado).
     if (config.autoBackgroundUltra && before !== config.accounts.map((a) => isShown(a.id)).join()) for (const a of config.accounts) applyMode(a.id);
     return true;
@@ -990,6 +1172,7 @@ module.exports = function createPokeIdle(ctx) {
     for (const a of config.accounts) createView(a);
     timers.push(setInterval(readAll, READ_MS));
     timers.push(setInterval(autoOptimize, 60 * 1000));
+    timers.push(setInterval(() => lerResumos().catch(() => {}), RESUMO_MS));
     iniciado = true;
     ligarTick();
     setTimeout(askMarket, 60 * 1000);
@@ -1070,6 +1253,8 @@ module.exports = function createPokeIdle(ctx) {
       const i = info.get(acc.id) || {};
       return r.ok ? { ok: true, nick: i.nick && i.nick !== '—' ? i.nick : acc.name } : { erro: 'O jogo ainda está carregando. Clique no link de novo em instantes.' };
     },
+    // ⏱️ Desempenho (Ajustes): o processo de cada conta do PokeIdle, com o nome e o modo.
+    processos: () => [...views].map(([id, v]) => { try { const a = account(id) || {}; const i = info.get(id) || {}; return { pid: v.webContents.getOSProcessId(), nome: i.nick && i.nick !== '—' ? i.nick : a.name, modo: a.mode || null }; } catch { return null; } }).filter(Boolean),
     setOptimizeEvery: (min) => { config.optimizeEvery = [0, 30, 60, 120, 300].includes(Number(min)) ? Number(min) : 0; saveConfig(); send('status', snapshot()); },
   };
   return api;

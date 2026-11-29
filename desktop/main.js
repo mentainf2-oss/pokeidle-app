@@ -1,7 +1,7 @@
 // Idleterino — a casca do app: janela, bandeja, atualização, iniciar com o sistema e o registro de
 // quais sites cada sessão pode abrir. Twitch e Kick moram em platforms/ (cada um com seu login,
 // sua configuração e seus canais de IPC "twitch:..." e "kick:..."). O PokeIdle mora em pokeidle.js.
-const { app, BrowserWindow, ipcMain, session, shell, Tray, Menu, Notification, nativeImage, powerMonitor, dialog, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, session, shell, Tray, Menu, Notification, nativeImage, powerMonitor, dialog, clipboard, webContents, screen } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
@@ -14,6 +14,10 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-background-media-suspend');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,BackgroundVideoTrackOptimization,IntensiveWakeUpThrottling');
 app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=1');
+// 🧹 (28/11/2026) Páginas do MESMO site na MESMA sessão dividem um processo só: as lives da Twitch (e a página leve da
+// Twitch) viram 1 processo, as da Kick outro. Cada processo a menos poupa ~40–60 MB. Medido com 7 janelas de live:
+// 7 processos → 2 e 240 MB a menos. As contas do PokeIdle têm sessão própria cada uma: continuam separadas.
+app.commandLine.appendSwitch('process-per-site');
 
 // Pasta de dados alternativa (testes sem mexer na instalação de verdade).
 if (process.env.IDLETERINO_DATA) app.setPath('userData', process.env.IDLETERINO_DATA);
@@ -76,6 +80,80 @@ function loadConfig() {
   saveConfig();
 }
 function saveConfig() { fs.writeFileSync(configPath(), JSON.stringify(config, null, 2)); }
+
+// ---------- 🖥️ Tamanho da janela (o dono, 28/11/2026: "uma opção de resolução quando abrir o app e com ele aberto, da
+// forma que quiser, com base no seu monitor") ----------
+// config.janela = { abrir: 'ultimo' | 'max' | 'tamanho' | 'padrao', w, h, ultimo: { x, y, w, h, max } }.
+const JANELA_PADRAO = [1440, 900], JANELA_MIN = [980, 620], JANELA_MIN_PEQ = [800, 500];
+const JANELA_TAMANHOS = [[1280, 720], [1366, 768], [1440, 900], [1600, 900], [1920, 1080], [2560, 1440], [3440, 1440], [3840, 2160]];
+const janelaCfg = () => ({ abrir: 'ultimo', ...(config.janela || {}) });
+const minDe = (w, h) => (w < JANELA_MIN[0] || h < JANELA_MIN[1] ? JANELA_MIN_PEQ : JANELA_MIN);
+// Cabe no monitor (área útil, sem a barra de tarefas) e fica centralizada nele.
+function caberNo(display, w, h) {
+  const a = display.workArea;
+  const W = Math.max(JANELA_MIN_PEQ[0], Math.min(Math.round(w), a.width)), H = Math.max(JANELA_MIN_PEQ[1], Math.min(Math.round(h), a.height));
+  return { width: W, height: H, x: a.x + Math.round((a.width - W) / 2), y: a.y + Math.round((a.height - H) / 2) };
+}
+function janelaInicial() {
+  const c = janelaCfg();
+  const prim = screen.getPrimaryDisplay();
+  if (c.abrir === 'max') return { bounds: caberNo(prim, JANELA_PADRAO[0], JANELA_PADRAO[1]), max: true, min: JANELA_MIN };
+  if (c.abrir === 'tamanho' && c.w > 0 && c.h > 0) return { bounds: caberNo(prim, c.w, c.h), max: false, min: minDe(c.w, c.h) };
+  if (c.abrir === 'ultimo' && c.ultimo && c.ultimo.w > 0) {
+    // Volta onde estava, se aquele monitor ainda existir (senão, no principal).
+    const d = screen.getDisplayMatching({ x: c.ultimo.x, y: c.ultimo.y, width: c.ultimo.w, height: c.ultimo.h });
+    const dentro = d && c.ultimo.x >= d.bounds.x - 50 && c.ultimo.y >= d.bounds.y - 50 && c.ultimo.x < d.bounds.x + d.bounds.width - 100;
+    const b = dentro ? { x: c.ultimo.x, y: c.ultimo.y, width: Math.min(c.ultimo.w, d.workArea.width), height: Math.min(c.ultimo.h, d.workArea.height) } : caberNo(prim, c.ultimo.w, c.ultimo.h);
+    return { bounds: b, max: !!c.ultimo.max, min: minDe(b.width, b.height) };
+  }
+  return { bounds: caberNo(prim, JANELA_PADRAO[0], JANELA_PADRAO[1]), max: false, min: JANELA_MIN };
+}
+// Guarda como a janela está (tamanho, posição, maximizada) para o "do jeito que fechou".
+function vigiarJanela(win) {
+  let t = null;
+  const guardar = () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+      const max = win.isMaximized(); const b = max ? win.getNormalBounds() : win.getBounds();
+      config.janela = { ...janelaCfg(), ultimo: { x: b.x, y: b.y, w: b.width, h: b.height, max } };
+      saveConfig();
+    }, 800);
+  };
+  for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) win.on(ev, guardar);
+}
+function janelaEstado() {
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  const d = win ? screen.getDisplayMatching(win.getBounds()) : screen.getPrimaryDisplay();
+  const b = win ? win.getBounds() : null;
+  return { cfg: janelaCfg(), monitor: { w: d.workArea.width, h: d.workArea.height, total: [d.size.width, d.size.height], escala: d.scaleFactor, fisico: [Math.round(d.size.width * d.scaleFactor), Math.round(d.size.height * d.scaleFactor)] },
+    atual: b ? { w: b.width, h: b.height, max: win.isMaximized(), cheia: win.isFullScreen() } : null,
+    tamanhos: JANELA_TAMANHOS.filter(([w, h]) => w <= d.workArea.width && h <= d.workArea.height), padrao: JANELA_PADRAO, minimo: JANELA_MIN_PEQ };
+}
+ipcMain.handle('app:janela', (_e, o) => {
+  const win = mainWin && !mainWin.isDestroyed() ? mainWin : null;
+  if (o && typeof o === 'object') {
+    const c = janelaCfg();
+    if (['ultimo', 'max', 'tamanho', 'padrao'].includes(o.abrir)) c.abrir = o.abrir;
+    if (Number(o.w) > 0 && Number(o.h) > 0) { c.w = Math.max(JANELA_MIN_PEQ[0], Math.min(10000, Math.round(Number(o.w)))); c.h = Math.max(JANELA_MIN_PEQ[1], Math.min(10000, Math.round(Number(o.h)))); }
+    config.janela = c; saveConfig();
+    if (win && o.aplicar) {
+      if (win.isFullScreen()) win.setFullScreen(false);
+      if (o.aplicar === 'max') win.maximize();
+      else if (o.aplicar === 'cheia') win.setFullScreen(true);
+      else {
+        const pct = Number(o.pct) > 0 ? Math.min(1, Number(o.pct)) : 0;
+        const d = screen.getDisplayMatching(win.getBounds());
+        const w = pct ? d.workArea.width * pct : c.w, h = pct ? d.workArea.height * pct : c.h;
+        if (win.isMaximized()) win.unmaximize();
+        const nb = caberNo(d, w, h);
+        const m = minDe(nb.width, nb.height); win.setMinimumSize(m[0], m[1]);
+        win.setBounds(nb);
+      }
+    }
+  }
+  return janelaEstado();
+});
 
 // ---------- Quais sites cada sessão pode abrir ----------
 // Cada módulo registra a sua partição e a sua regra. A janela do app (sessão padrão) só abre os
@@ -375,6 +453,104 @@ ipcMain.handle('app:video', (_e, o) => {
 ipcMain.handle('app:introDone', () => { config.lastSeenVersion = app.getVersion(); firstRun = false; saveConfig(); return appState(); });
 ipcMain.handle('app:quit', quitApp);
 ipcMain.handle('app:checkUpdate', async () => (procurarAgora ? procurarAgora() : { status: 'dev' }));
+// ⏱️ DESEMPENHO (27/11/2026): quanto cada parte do app gasta agora — cada conta do PokeIdle, cada live da Twitch e da
+// Kick, a tela do app, o processo de vídeo (GPU) e o resto. Só lê (app.getAppMetrics); a CPU é desde a última leitura.
+ipcMain.handle('app:desempenho', () => {
+  try {
+    const met = app.getAppMetrics();
+    const porPid = new Map(met.map((m) => [m.pid, m]));
+    const rot = new Map();
+    try { for (const p of (poke.processos ? poke.processos() : [])) rot.set(p.pid, { grupo: 'pokeidle', nome: `PokeIdle · ${p.nome}${p.modo ? ` (${p.modo})` : ''}` }); } catch {}
+    const porProc = new Map(); // pid -> quantas páginas moram nele (lives do mesmo site dividem o processo)
+    for (const wc of webContents.getAllWebContents()) { try { const p = wc.getOSProcessId(); if (p) porProc.set(p, (porProc.get(p) || 0) + 1); } catch {} }
+    for (const wc of webContents.getAllWebContents()) {
+      let pid = 0; try { pid = wc.getOSProcessId(); } catch {}
+      if (!pid || rot.has(pid)) continue;
+      const nPag = porProc.get(pid) || 1;
+      const url = String(wc.getURL() || ''); let host = ''; try { host = new URL(url).hostname; } catch {}
+      if (mainWin && !mainWin.isDestroyed() && wc === mainWin.webContents) rot.set(pid, { grupo: 'app', nome: 'Tela do Idleterino' });
+      else if (/twitch\.tv$/.test(host)) rot.set(pid, { grupo: 'twitch', nome: nPag > 1 ? `Twitch · ${nPag} páginas juntas` : `Twitch · ${url.split('/')[3] || 'página'}` });
+      else if (/kick\.com$/.test(host)) rot.set(pid, { grupo: 'kick', nome: nPag > 1 ? `Kick · ${nPag} páginas juntas` : `Kick · ${url.split('/')[3] || 'página'}` });
+      else rot.set(pid, { grupo: 'outro', nome: host || wc.getTitle() || 'página' });
+    }
+    const lista = met.map((m) => {
+      const r = rot.get(m.pid) || (m.type === 'GPU' ? { grupo: 'video', nome: 'Vídeo (GPU)' } : m.type === 'Browser' ? { grupo: 'app', nome: 'Núcleo do app' } : { grupo: 'outro', nome: m.serviceName || m.type });
+      return { ...r, pid: m.pid, mb: Math.round((m.memory.workingSetSize || 0) / 1024), cpu: Math.round((m.cpu.percentCPUUsage || 0) * 10) / 10 };
+    }).sort((a, b) => b.mb - a.mb);
+    const grupos = {};
+    for (const x of lista) { const g = grupos[x.grupo] || (grupos[x.grupo] = { mb: 0, cpu: 0, n: 0 }); g.mb += x.mb; g.cpu += x.cpu; g.n++; }
+    return { lista, grupos, total: { mb: lista.reduce((s, x) => s + x.mb, 0), cpu: Math.round(lista.reduce((s, x) => s + x.cpu, 0) * 10) / 10 }, nucleos: require('os').cpus().length, ramGb: Math.round((require('os').totalmem() / 1073741824) * 10) / 10 };
+  } catch (e) { return { erro: String(e && e.message || e) }; }
+});
+// 🧹 ALÍVIO DE MEMÓRIA (28/11/2026): de tempos em tempos cada página do app (contas do PokeIdle, lives, janelas
+// ocultas) recebe o mesmo aviso que o Windows manda quando a memória acaba — o Chromium joga fora o que dá para
+// refazer (imagens já decodificadas, caches de desenho, sobras do JavaScript). Medido numa conta do PokeIdle: a página
+// caiu de 526 para 377 MB e o processo de vídeo de 386 para 287 MB, e ficou lá. Não recarrega nada nem mexe no jogo.
+// Não mexe no que está aparecendo na tela (a janela do app aberta e a conta mostrada nela) com o aviso — só no fundo.
+// 🗑️ CONTA NA TELA (28/11/2026, "volta a 1 GB minutos depois de otimizar"): medido — só a conta DESENHADA cresce
+// (~13 MB/min no Economia: o painel, o chat e as capturas do jogo mudam o tempo todo e a memória do Blink fragmenta,
+// 450 MB reservados para ~50 MB vivos). Coleta de lixo e aviso de memória NÃO devolvem isso; tirar a conta da tela
+// devolve ~120 MB e ela para de crescer. Só reabrir a página zera. Por isso a coleta da tela é só no botão.
+const criadoEm = new WeakMap();
+app.on('web-contents-created', (_e, wc) => criadoEm.set(wc, Date.now()));
+async function comDepurador(wc, fn) {
+  const dbg = wc.debugger;
+  const jaLigado = dbg.isAttached();
+  if (!jaLigado) dbg.attach('1.3');
+  try { await fn(dbg); } finally { if (!jaLigado) { try { dbg.detach(); } catch {} } }
+}
+// soTela: só a coleta de lixo no que está na tela. Sem soTela: aviso + coleta no que está no fundo.
+async function aliviarMemoria(soTela = false) {
+  const naTela = new Set();
+  if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()) {
+    naTela.add(mainWin.webContents.id);
+    try { for (const v of mainWin.contentView.children) if (v.webContents) naTela.add(v.webContents.id); } catch {}
+  }
+  const feitos = new Set();
+  for (const wc of webContents.getAllWebContents()) {
+    try {
+      if (wc.isDestroyed() || wc.getType() === 'remote') continue;
+      if (wc.isLoading()) continue;
+      // Página recém-aberta: o Twitch/Kick ainda vão ligar o depurador deles nela (160p, chat) — não atrapalha.
+      if (Date.now() - (criadoEm.get(wc) || 0) < 2 * 60 * 1000) continue;
+      const janela = BrowserWindow.fromWebContents(wc);
+      const vista = naTela.has(wc.id) || (janela && janela.isFocused() && janela.isVisible());
+      if (vista !== soTela) continue;
+      const pid = wc.getOSProcessId();
+      if (!pid || feitos.has(pid)) continue;
+      feitos.add(pid);
+      await comDepurador(wc, async (dbg) => {
+        if (!soTela) await dbg.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
+        await dbg.sendCommand('HeapProfiler.collectGarbage').catch(() => {});
+      });
+    } catch {}
+  }
+}
+setInterval(() => { aliviarMemoria().catch(() => {}); }, Number(process.env.IDLETERINO_ALIVIO_MS) || 5 * 60 * 1000);
+ipcMain.handle('app:aliviar', () => aliviarMemoria().then(() => aliviarMemoria(true)).then(() => true, () => false));
+// 📸 Imagem que a tela do app desenhou (o cartão do posicionamento do Planejador) → área de transferência, para colar
+// no Discord. Só PNG em data URL, até 12 MB.
+ipcMain.handle('app:copiarImagem', (_e, url) => {
+  try {
+    if (typeof url !== 'string' || !url.startsWith('data:image/png;base64,') || url.length > 12 * 1024 * 1024) return { ok: false };
+    const img = nativeImage.createFromDataURL(url);
+    if (img.isEmpty()) return { ok: false };
+    clipboard.writeImage(img);
+    return { ok: true };
+  } catch { return { ok: false }; }
+});
+// 📸 Copiar um pedaço da tela do app (ex.: o tabuleiro do Planejador) para colar no Discord. Só a janela do próprio app.
+ipcMain.handle('app:copiarPrint', async (e, r) => {
+  try {
+    const n = (v) => Math.max(0, Math.round(Number(v) || 0));
+    const rect = { x: n(r && r.x), y: n(r && r.y), width: n(r && r.width), height: n(r && r.height) };
+    if (rect.width < 20 || rect.height < 20 || rect.width > 4000 || rect.height > 4000) return { ok: false };
+    const img = await e.sender.capturePage(rect);
+    if (!img || img.isEmpty()) return { ok: false };
+    clipboard.writeImage(img);
+    return { ok: true };
+  } catch { return { ok: false }; }
+});
 // Tela cheia da janela (modo foco do PokeIdle): F11 em qualquer tela do app ou o botão da faixa.
 function toggleFullscreen() { if (mainWin && !mainWin.isDestroyed()) mainWin.setFullScreen(!mainWin.isFullScreen()); }
 ipcMain.handle('app:fullscreen', () => { toggleFullscreen(); return appState(); });
@@ -514,11 +690,14 @@ app.whenReady().then(() => {
   // Kick com a identificação original do app, como no Kickterino: é assim que o login com Google
   // funciona (sem o "Electron" o Google recusa). A Twitch continua sem ele, como no Twitchterino.
   session.fromPartition('persist:kick').setUserAgent(ORIGINAL_UA);
+  const ji = janelaInicial();
   mainWin = new BrowserWindow({
-    width: 1440, height: 900, minWidth: 980, minHeight: 620, backgroundColor: '#0a0b10', title: 'PokeIdle App',
+    ...ji.bounds, minWidth: ji.min[0], minHeight: ji.min[1], backgroundColor: '#0a0b10', title: 'PokeIdle App',
     show: !process.argv.includes('--hidden'), icon: ICON, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
+  if (ji.max) mainWin.maximize();
+  vigiarJanela(mainWin);
   mainWin.setMenuBarVisibility(false);
   for (const ev of ['enter-full-screen', 'leave-full-screen']) mainWin.on(ev, () => send('app:state', appState()));
   mainWin.loadFile(path.join(__dirname, 'renderer', 'index.html'));

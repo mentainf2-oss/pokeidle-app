@@ -1,2 +1,11 @@
 node_modules/
 dist/
+*.log
+.claude/
+dist-linux/
+segredo.js
+dist-teste/
+dist-local/
+# design: as folhas de imagem do jogo usadas só no KV local
+design/img/
+design/sprites.js

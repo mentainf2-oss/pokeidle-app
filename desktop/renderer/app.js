@@ -544,6 +544,65 @@ async function renderSettings() {
   { const bts = el('div'); bts.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
     bts.append(button('Procurar atualização', null, procurarAtualizacao), button('Sair do app', null, () => call('app:quit')));
     box.append(rowOpt('Versão', `Idleterino ${a.version}`, bts)); }
+  // 🖥️ TAMANHO DA JANELA (28/11/2026): como o app abre e o tamanho agora, pelos tamanhos que cabem no seu monitor.
+  {
+    const jn = await call('app:janela').catch(() => null);
+    if (my !== settingsPintura) return;
+    if (jn) {
+      const card = el('div', 'card');
+      const mon = jn.monitor;
+      card.append(el('h3', null, '🖥️ Tamanho da janela'),
+        el('p', 'sub', `Seu monitor: ${mon.fisico[0]}×${mon.fisico[1]}${mon.escala !== 1 ? ` (escala do Windows ${Math.round(mon.escala * 100)}%, o app enxerga ${mon.total[0]}×${mon.total[1]})` : ''} · área livre ${mon.w}×${mon.h}.${jn.atual ? ` Agora: ${jn.atual.cheia ? 'tela cheia' : jn.atual.max ? 'maximizada' : `${jn.atual.w}×${jn.atual.h}`}.` : ''}`));
+      const set = async (o) => { await call('app:janela', o).catch(() => null); renderSettings(); };
+      // Ao abrir o app.
+      const ab = el('select');
+      for (const [v, t] of [['ultimo', 'Do jeito que fechou (tamanho e lugar)'], ['max', 'Maximizada'], ['tamanho', 'No tamanho escolhido abaixo'], ['padrao', `Padrão (${jn.padrao[0]}×${jn.padrao[1]})`]]) { const op = el('option', null, t); op.value = v; ab.append(op); }
+      ab.value = jn.cfg.abrir || 'ultimo';
+      ab.onchange = () => set({ abrir: ab.value });
+      card.append(rowOpt('Ao abrir o app', 'Como a janela aparece toda vez que o Idleterino abre.', ab));
+      // Tamanho: os que cabem no monitor ou um à mão.
+      const ts = el('select');
+      const opT = el('option', null, 'Escolher…'); opT.value = ''; ts.append(opT);
+      for (const [w, h] of jn.tamanhos) { const op = el('option', null, `${w}×${h}`); op.value = `${w}x${h}`; ts.append(op); }
+      for (const p of [0.75, 0.9]) { const op = el('option', null, `${Math.round(p * 100)}% da tela (${Math.round(mon.w * p)}×${Math.round(mon.h * p)})`); op.value = `pct${p}`; ts.append(op); }
+      const iw = el('input'); iw.type = 'number'; iw.min = String(jn.minimo[0]); iw.max = String(mon.w); iw.style.width = '80px'; iw.value = String(jn.cfg.w || (jn.atual ? jn.atual.w : jn.padrao[0]));
+      const ih = el('input'); ih.type = 'number'; ih.min = String(jn.minimo[1]); ih.max = String(mon.h); ih.style.width = '80px'; ih.value = String(jn.cfg.h || (jn.atual ? jn.atual.h : jn.padrao[1]));
+      ts.onchange = () => {
+        const v = ts.value; if (!v) return;
+        if (v.startsWith('pct')) { const p = Number(v.slice(3)); iw.value = String(Math.round(mon.w * p)); ih.value = String(Math.round(mon.h * p)); }
+        else { const [w, h] = v.split('x'); iw.value = w; ih.value = h; }
+      };
+      const ctl = el('div', 'actions'); ctl.style.cssText = 'gap:8px;flex-wrap:wrap;align-items:center';
+      ctl.append(ts, iw, el('span', 'sub', '×'), ih,
+        button('Aplicar agora', 'primary', () => set({ w: Number(iw.value), h: Number(ih.value), aplicar: 'tamanho' })),
+        button('Maximizar', null, () => set({ aplicar: 'max' })),
+        button('Tela cheia (F11)', null, () => set({ aplicar: 'cheia' })));
+      card.append(rowOpt('Tamanho', `Escolha um dos que cabem no seu monitor ou digite largura × altura (mínimo ${jn.minimo[0]}×${jn.minimo[1]}). "Aplicar agora" muda na hora e guarda para o "No tamanho escolhido".`, ctl));
+      box.append(card);
+    }
+  }
+  // ⏱️ DESEMPENHO (27/11/2026): quanto cada conta, cada live e o vídeo gastam AGORA — para achar o que pesa.
+  const dsp = el('div', 'card');
+  const dspOut = el('div');
+  const medir = async () => {
+    dspOut.replaceChildren(el('p', 'sub', 'Medindo por 10 segundos…'));
+    await call('app:desempenho').catch(() => null); // 1ª leitura zera a conta da CPU
+    await new Promise((r) => setTimeout(r, 10000));
+    const r = await call('app:desempenho').catch(() => null);
+    if (!r || r.erro) { dspOut.replaceChildren(el('p', 'sub', `Não deu para medir${r && r.erro ? `: ${r.erro}` : ''}.`)); return; }
+    const G = { pokeidle: '🎮 Contas do PokeIdle', twitch: '🟣 Lives da Twitch', kick: '🟢 Lives da Kick', video: '🖥️ Vídeo (GPU)', app: '🏠 App (tela e núcleo)', outro: '⚙️ Outros' };
+    const gb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1).replace('.', ',')} GB` : `${mb} MB`);
+    const cpuPct = (c) => `${(c / r.nucleos).toFixed(1).replace('.', ',')}%`;
+    const tb = el('div', 'dsp-grid');
+    tb.append(el('b', null, 'Total'), el('b', null, gb(r.total.mb)), el('b', null, `${cpuPct(r.total.cpu)} da CPU`));
+    for (const [k, g] of Object.entries(r.grupos).sort((x, y) => y[1].mb - x[1].mb)) tb.append(el('span', null, `${G[k] || k} (${g.n})`), el('span', null, gb(g.mb)), el('span', null, cpuPct(g.cpu)));
+    const det = el('details'); det.append(el('summary', 'sub', 'Ver cada processo'));
+    const tb2 = el('div', 'dsp-grid'); for (const x of r.lista) tb2.append(el('span', 'sub', x.nome), el('span', 'sub', gb(x.mb)), el('span', 'sub', cpuPct(x.cpu)));
+    det.append(tb2);
+    dspOut.replaceChildren(tb, det, el('p', 'sub', `PC com ${r.ramGb.toString().replace('.', ',')} GB de memória e ${r.nucleos} núcleos. Mande um print disto para o suporte se o app estiver pesado.`));
+  };
+  dsp.append(el('h3', null, '⏱️ Desempenho'), el('p', 'sub', 'Quanto cada conta do PokeIdle, cada live e o vídeo estão gastando agora (memória e processador). O app já libera a memória do que está no fundo sozinho, a cada 5 minutos.'), button('Medir agora', 'primary', medir), button('🧹 Liberar memória agora', null, async () => { dspOut.replaceChildren(el('p', 'sub', 'Liberando a memória das contas e lives do fundo…')); await call('app:aliviar').catch(() => null); await new Promise((r) => setTimeout(r, 3000)); medir(); }), dspOut);
+  box.append(dsp);
   const cel = el('div', 'card');
   cel.append(el('h3', null, '📱 Idleterino no celular'), el('p', 'sub', 'Leve as suas contas do PokeIdle para o Idleterino Android com um QR Code: o celular abre já logado, sem senha.'), button('Levar contas para o celular', 'primary', () => abrirLevarCelular()));
   box.append(cel);
@@ -668,6 +727,86 @@ function focoBar(s) {
   f.append(tc, sair);
   return f;
 }
+// ---- 📋 FAIXA DO IDLETERINO EM CIMA DE CADA CONTA (27/11/2026, pedido do Fujin) ----
+// Fora do jogo (na tela do app), pequena: coins, gemas, bolas e poções (com o ícone do jogo), capturas, Prey do dia,
+// a melhor captura da sessão e os avisos. O ▾ abre o Bestiário da hunt. Com as contas juntas, uma linha soma todas.
+const comFaixaApp = () => S.poke && ['duas', 'faixa'].includes(S.poke.painel || 'duas');
+let faixaAberta = (() => { try { return new Set(JSON.parse(localStorage.getItem('faixaAberta') || '[]')); } catch { return new Set(); } })();
+const fxEsc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fxN = (x) => Number(x || 0).toLocaleString('pt-BR');
+const fxCurto = (n) => { const v = Number(n) || 0, a = Math.abs(v); return a >= 1e9 ? `${(v / 1e9).toFixed(2).replace('.', ',')} bi` : a >= 1e6 ? `${(v / 1e6).toFixed(1).replace('.', ',')} mi` : a >= 1e4 ? `${Math.round(v / 1e3)} mil` : fxN(v); };
+const fxImg = (u) => (typeof u === 'string' && u.startsWith('data:image/') ? u : '');
+const fxIco = (u, cls = 'fx-ico') => (fxImg(u) ? `<img class="${cls}" src="${fxImg(u)}" alt="">` : '');
+const fxRet = (u, px) => `<span class="fx-ret" style="width:${px}px;height:${px}px">${fxImg(u) ? `<img src="${fxImg(u)}" style="width:${px + 4}px;height:${px + 4}px" alt="">` : ''}</span>`;
+const FX_COIN = '<i class="fx-coin"></i>';
+const fxHa = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
+function faixaHtml(id) {
+  const r = S.poke && S.poke.resumos && S.poke.resumos[id];
+  if (!r) return '<div class="fx-vazio">Entre no jogo nesta conta para ver o resumo aqui.</div>';
+  const aberta = faixaAberta.has(id);
+  const it = (ico, val, sub, cls = '', tip = '') => `<span class="fx-it ${cls}"${tip ? ` title="${fxEsc(tip)}"` : ''}>${ico}<b>${val}</b>${sub ? `<em>${sub}</em>` : ''}</span>`;
+  let h = '<div class="fx-l">';
+  h += it(FX_COIN, fxCurto(r.gold), r.goldH ? `+${fxCurto(r.goldH)}/h` : '', 'gold', 'Coins (e quanto entra por hora nesta sessão)');
+  h += it('<span class="fx-e">💎</span>', fxN(r.orbs), '', 'gem', 'Gemas');
+  for (const b of r.bolas || []) h += it(fxIco(b.img) || '<span class="fx-e">⚪</span>', fxCurto(b.q), '', b.q <= 0 ? 'zero' : b.baixo ? 'baixo' : '', `${b.nome}: ${fxN(b.q)} na mochila${b.gasto ? ` · ${fxN(b.gasto)} gastas na sessão` : ''}`);
+  for (const p of r.pocoes || []) h += it(fxIco(p.img) || '<span class="fx-e">🧪</span>', fxCurto(p.q), '', p.q <= 0 ? 'zero' : p.baixo ? 'baixo' : '', `${p.nome}: ${fxN(p.q)} na mochila${p.gasto ? ` · ${fxN(p.gasto)} gastas na sessão` : ''}`);
+  if (r.cap != null) h += it('<span class="fx-e">🎯</span>', fxN(r.cap), r.capH != null ? `${fxN(r.capH)}/h` : '', 'cap', 'Capturas nesta sessão');
+  h += `<button class="fx-mais" data-fx-mais="${fxEsc(id)}" title="${aberta ? 'Fechar os detalhes' : 'Bestiário da hunt e detalhes'}">${aberta ? '▴' : '▾'}</button></div>`;
+  const linha2 = [];
+  for (const p of r.preys || []) linha2.push(`<div class="fx-card ${p.naHunt ? '' : 'fora'}" title="Prey do dia · ${fxEsc(p.bonus)} ${fxEsc(p.est)}">${fxRet(p.img, 22)}<span class="fx-n"><b>${fxEsc(p.nome)}</b><em>Prey · ${fxEsc(p.bonus)}</em></span><span class="fx-v">${p.naHunt ? `<b class="ok">${fxN(p.hoje)}</b><em>hoje</em>` : '<b class="am">⚠ fora da hunt</b>'}</span></div>`);
+  const m = r.melhor;
+  if (m) linha2.push(`<div class="fx-card melhor" title="Melhor pokémon capturado nesta sessão (nota da ficha do jogo)">${fxRet(m.img, 22)}<span class="fx-n"><em class="ou">🏆 MELHOR CAPTURA</em><b>${m.shiny ? '✨ ' : ''}${fxEsc(m.nome)} <i>Nv ${fxN(m.level)} · ${fxHa(m.em)}</i></b></span><span class="fx-v"><b class="ou">${Number(m.nota).toFixed(1).replace('.', ',')}</b><em>nota</em></span></div>`);
+  if (linha2.length) h += `<div class="fx-l2">${linha2.join('')}</div>`;
+  if ((r.avisos || []).length) h += `<div class="fx-av">${r.avisos.map((a) => `<span>⚠ ${fxEsc(a)}</span>`).join('')}</div>`;
+  if (aberta) {
+    h += `<div class="fx-det"><div class="fx-t">📖 BESTIÁRIO${r.hunt ? ` · ${fxEsc(r.hunt.nome)} (Nv ${fxN(r.hunt.nivel)})` : ''}</div>`;
+    if ((r.besti || []).length) for (const b of r.besti) { const p = b.alvo ? Math.min(100, (b.k / b.alvo) * 100) : 100; h += `<div class="fx-b">${fxRet(b.img, 20)}<span class="fx-n"><b>${fxEsc(b.nome)}</b><em>${b.alvo ? `${fxN(b.k)} / ${fxN(b.alvo)} abates` : `${fxN(b.k)} · ✅ máximo`}</em></span><i class="fx-bar"><i style="width:${p}%"></i></i></div>`; }
+    else h += '<div class="fx-vazio">Sem hunt agora.</div>';
+    h += '</div>';
+  }
+  return h;
+}
+function somaHtml(ids) {
+  const rs = ids.map((id) => S.poke.resumos && S.poke.resumos[id]).filter(Boolean);
+  if (rs.length < 2) return '';
+  const s = (k) => rs.reduce((t, r) => t + (Number(r[k]) || 0), 0);
+  const prey = rs.reduce((t, r) => t + (r.preys || []).filter((p) => p.naHunt).reduce((a, p) => a + (Number(p.hoje) || 0), 0), 0);
+  const av = rs.filter((r) => (r.avisos || []).length).length;
+  const best = rs.map((r) => r.melhor && { ...r.melhor, nick: r.nick }).filter(Boolean).sort((a, b) => b.nota - a.nota)[0];
+  return `<span class="t">TODAS AS CONTAS</span><span class="n">${FX_COIN}<b class="gold">${fxCurto(s('gold'))}</b><em>${s('goldH') ? `+${fxCurto(s('goldH'))}/h` : ''}</em></span>`
+    + `<span class="n"><span class="fx-e">💎</span><b class="gem">${fxN(s('orbs'))}</b><em>gemas</em></span>`
+    + `<span class="n"><span class="fx-e">🎯</span><b class="cap">${fxN(s('cap'))}</b><em>capturas${s('capH') ? ` · ${fxN(s('capH'))}/h` : ''}</em></span>`
+    + (prey ? `<span class="n"><span class="fx-e">🧿</span><b>${fxN(prey)}</b><em>Prey hoje</em></span>` : '')
+    + (best ? `<span class="n">${fxRet(best.img, 20)}<b class="ou">${Number(best.nota).toFixed(1).replace('.', ',')}</b><em>${fxEsc(best.nome)} · ${fxEsc(best.nick)}</em></span>` : '')
+    + (av ? `<span class="fx-alerta">⚠ ${av} conta${av > 1 ? 's precisam' : ' precisa'} de atenção</span>` : '');
+}
+function faixaEl(id) {
+  const f = el('div', 'faixa-idt'); f.dataset.faixa = id; f._h = faixaHtml(id); f.innerHTML = f._h;
+  return f;
+}
+// O resumo chegou (a cada ~8 s): troca só o conteúdo das faixas e da soma; se a altura mudou, o jogo é reposicionado.
+function atualizarFaixas() {
+  if (page !== 'poke') return;
+  let mudou = false;
+  for (const f of document.querySelectorAll('[data-faixa]')) {
+    const h = faixaHtml(f.dataset.faixa);
+    if (f._h === h) continue;
+    const antes = f.offsetHeight; f._h = h; f.innerHTML = h; if (f.offsetHeight !== antes) mudou = true;
+  }
+  const sm = document.querySelector('.soma-idt');
+  if (sm) { const h = somaHtml(JSON.parse(sm.dataset.ids || '[]')); const antes = sm.offsetHeight; if (sm._h !== h) { sm._h = h; sm.innerHTML = h; sm.hidden = !h; } if (sm.offsetHeight !== antes) mudou = true; }
+  if (mudou) requestAnimationFrame(() => pokeView($('#drawer').hidden && $('#modal').hidden));
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest && e.target.closest('[data-fx-mais]');
+  if (!b) return;
+  const id = b.dataset.fxMais;
+  if (faixaAberta.has(id)) faixaAberta.delete(id); else faixaAberta.add(id);
+  try { localStorage.setItem('faixaAberta', JSON.stringify([...faixaAberta])); } catch {}
+  atualizarFaixas();
+  requestAnimationFrame(() => pokeView($('#drawer').hidden && $('#modal').hidden));
+});
+
 function renderPoke() {
   const root = $('#page-poke');
   const s = S.poke;
@@ -799,8 +938,15 @@ function renderPoke() {
         f.onclick = async () => { S.poke = await call('poke:unfreeze', x.id); renderPoke(); };
         bd.append(f);
       }
-      t.append(hd, bd);
+      t.append(hd);
+      if (comFaixaApp() && x.isPoke) t.append(faixaEl(x.id));
+      t.append(bd);
       stage.append(t);
+    }
+    if (comFaixaApp()) {
+      const sm = el('div', 'soma-idt'); const ids = juntas.filter((x) => x.isPoke).map((x) => x.id);
+      sm.dataset.ids = JSON.stringify(ids); sm._h = somaHtml(ids); sm.innerHTML = sm._h; sm.hidden = !sm._h;
+      wrap.append(sm);
     }
   } else if (a.frozen) {
     const f = el('div', 'frozen-shot');
@@ -809,7 +955,9 @@ function renderPoke() {
     f.onclick = async () => { S.poke = await call('poke:unfreeze', a.id); renderPoke(); };
     stage.append(f);
   }
-  wrap.append(bar, stage);
+  // Uma conta por vez: a faixa dela fica entre a barra e o jogo.
+  if (comFaixaApp() && a.isPoke && !stage.classList.contains('grid')) wrap.append(bar, faixaEl(a.id), stage);
+  else { const sm = wrap.querySelector('.soma-idt'); wrap.replaceChildren(bar, ...(sm ? [sm] : []), stage); }
   document.body.classList.toggle('foco', pokeFoco && page === 'poke');
   if (pokeFoco) {
     bar.remove();
@@ -950,6 +1098,16 @@ function openPokeDrawer() {
   for (const [v, l] of [[0, 'Desligado'], [30, 'A cada 30 min'], [60, 'A cada 1 h'], [120, 'A cada 2 h'], [300, 'A cada 5 h']]) { const op = el('option', null, l); op.value = v; o.append(op); }
   o.value = String(s.optimizeEvery || 0);
   o.onchange = async () => { S.poke = await call('poke:optimizeEvery', Number(o.value)); };
+  const pn = el('select');
+  for (const [v, l] of [['duas', 'As duas'], ['faixa', 'Só a faixa'], ['estoque', 'Só o estoque'], ['nenhum', 'Nenhum']]) { const op = el('option', null, l); op.value = v; pn.append(op); }
+  pn.value = s.painel || 'duas';
+  pn.onchange = async () => { S.poke = await call('poke:painel', pn.value); };
+  card.append(rowOpt('Painel do Idleterino', 'Faixa: um resumo em cima de cada conta, fora do jogo. Estoque: quanto ainda tem na mochila, no GASTOS do modo Economia.', pn));
+  const om = el('select');
+  for (const [v, l] of [[0, 'Desligado'], [700, 'Passou de 700 MB'], [900, 'Passou de 900 MB'], [1200, 'Passou de 1,2 GB'], [1500, 'Passou de 1,5 GB']]) { const op = el('option', null, l); op.value = v; om.append(op); }
+  om.value = String(s.optimizeMb ?? 900);
+  om.onchange = async () => { S.poke = await call('poke:optimizeMb', Number(om.value)); };
+  card.append(rowOpt('Otimizar ao pesar', 'A conta que fica na tela vai juntando memória enquanto o jogo se desenha (~800 MB por hora no Economia). Passou do limite e você não mexe nela há 2 min: o app reabre a conta sozinho (pisca uns segundos, a hunt continua).', om));
   card.append(rowOpt('Otimizar sozinho', 'Com horas aberta, a página do jogo vai acumulando memória e CPU (mesmo no modo Economia). O app fecha e abre cada conta num processo novo de tempos em tempos, uma por vez. Não perde o login nem a contagem da sessão. Acontece sempre no tempo escolhido.', o, true));
   $('#drawer').hidden = false;
 }
@@ -1435,6 +1593,7 @@ for (const ns of ['twitch', 'kick']) {
 }
 window.idle.on('twitch:toast', toast);
 window.idle.on('poke:status', (p) => { S.poke = p; refreshAll(); });
+window.idle.on('poke:resumo', (r) => { if (!S.poke) return; S.poke.resumos = { ...(S.poke.resumos || {}), ...r }; atualizarFaixas(); });
 window.idle.on('poke:abrir', (p) => { S.poke = p; go('poke'); });
 window.idle.on('poke:relayout', () => { if (page === 'poke') pokeView($('#drawer').hidden && $('#modal').hidden); });
 window.idle.on('app:state', (a) => { S.app = a; refreshAll(); });
