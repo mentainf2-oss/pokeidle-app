@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      5.94
+// @version      5.95
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '5.94';
+  const VERSAO_APP = '5.95';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2868,6 +2868,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   function fichaDoPokemon(id) { const p = (M.pokemons || []).find((x) => x.id === id); return p ? fichaMin(p) : null; }
   async function anunciarPokemon({ pokemonId, nome, nv, nota, pot, iv, shiny, custo, alvo, moeda = 'gold', fila = true, lucro, ficha, moedaCompra = 'gold', moedaForcada = null, deCasa = false, esperouCasa = false }) {
     ficha = ficha || fichaDoPokemon(pokemonId);
+    // 5.95: entrada da fila sem nome — pega da coleção; se o pokémon nem está mais na conta (vendido/solto), sai da fila em vez de avisar para sempre
+    if (!nome || nome === '?' || nome === 'pokémon') { const pk = pkDe(pokemonId); nome = pk?.nome || ficha?.nome || nome; if (pk && !nv) nv = pk.level; }
+    if ((!nome || nome === '?' || nome === 'pokémon') && (M.pokemons || []).length && !pkDe(pokemonId)) { E.filaVenda = (E.filaVenda || []).filter((x) => String(x.pokemonId) !== String(pokemonId)); persistir(); log(`🪟 tirei da fila o pokémon ${pokemonId}: não está mais na sua coleção`, 'info'); return false; }
     if (!nome || nome === '?' || nome === 'pokémon') { avisoRaro('semNome' + pokemonId, `🪟 não anuncio o pokémon ${pokemonId}: espécie desconhecida (preço seria chute)`, 120); return false; }
     // 🏠 abaixo do Nv mínimo de venda (500) não vai para a vitrine: espera vaga nas casas e sobe até lá (vende bem mais rápido)
     if ((nv || ficha?.level || 0) < (CFG.nivelMinVenda || 0) && !esperouCasa) {   // 5.83: quem já esperou 24 h por casa vende como está
