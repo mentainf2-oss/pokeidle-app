@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      5.95
+// @version      5.96
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '5.95';
+  const VERSAO_APP = '5.96';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -1562,6 +1562,7 @@
       let ok = true; try { ok = await PKAPP_RESERVAR(a.id); } catch {}
       if (ok === false) { avisoRaro('reserva' + a.id, `👥 ${ctx.nome}: outra conta sua já está comprando este anúncio — deixo para ela`, 60); return false; }
     }
+    if (ctx.tipo === 'pokemon' && (a.ficha?.level || 0) < (CFG.nivelMinVenda || 0)) (M.baixoPend ||= []).push({ pid: a.pokemonId, em: Date.now() });   // 5.96: vai esperar casa
     const moeda = a.moeda, qtd = ctx.qtd || 1, total = a.preco * qtd;
     ctx = { ...ctx, moeda };
     if (ctx.tipo === 'pokemon' && CFG.evitarOutland && ehOutland(a.ficha || ctx.ficha || ctx)) { avisoRaro('outland' + a.id, `⛔ ${ctx.nome}: pokémon de Outland — não compro`, 60); return false; }
@@ -1825,7 +1826,10 @@
     if (f.level < 50 && !f.shiny) return;
     if (a.moeda === 'gold') { try { evoOportunidade(a, f); } catch {} }
     // abaixo do Nv 500 não vai direto para a vitrine: só compra se houver vaga nas casas para upar (fila de casa menor que o nº de casas)
-    if ((f.level || 0) < (CFG.nivelMinVenda || 0) && (E.filaCasa || []).length >= CFG.casas.length) return avisoRaro('snipeFilaCasa', `🎯 sniper: pokémon abaixo do Nv ${CFG.nivelMinVenda} só com vaga nas casas (${(E.filaCasa || []).length} já esperando)`, 60);
+    // 5.96: conta também as compras abaixo do Nv 500 dos últimos 10 min que ainda não chegaram à fila (a HrnFarm comprou 4 Snorlax Nv 100 no mesmo minuto para 3 casas)
+    M.baixoPend = (M.baixoPend || []).filter((x) => Date.now() - x.em < 10 * 60_000 && !(E.filaCasa || []).some((y) => String(y.pokemonId) === String(x.pid)));
+    const esperaCasa = (E.filaCasa || []).length + M.baixoPend.length;
+    if ((f.level || 0) < (CFG.nivelMinVenda || 0) && esperaCasa >= CFG.casas.length) return avisoRaro('snipeFilaCasa', `🎯 sniper: pokémon abaixo do Nv ${CFG.nivelMinVenda} só com vaga nas casas (${esperaCasa} já esperando)`, 60);
     let ref, moedaVenda = a.moeda;
     if (a.moeda === 'gold') { if (f.shiny || M.base.length < 300) return; ref = precoMercado(f.nome, f.level, f.nota, f.potencia, f.ivTotal); }
     else {
@@ -2713,9 +2717,12 @@
       // acima do preço rápido: baixa até ele (nunca abaixo do piso); bem abaixo dele: sobe até ele (está deixando dinheiro na mesa)
       const desce = Math.max(alvo.preco, piso), sobe = !semCusto ? Math.max(alvo.preco, piso) : Math.max(alvo.preco, a.tipo === 'pokemon' ? piso : 0);
       let novo = a.preco > desce ? desce : a.preco < sobe * 0.97 ? sobe : a.preco;
+      // 💎 5.96: Gemas paradas só descem — a Mawile subiu de 212 para 262 e depois voltou descendo até 217
+      if (gpA && novo > a.preco && a.preco >= piso) novo = a.preco;
       if (favSegura && novo < a.preco) { avisoRaro('fav' + a.id, `❤️ ${a.ficha?.nome || E.nomesItens?.[a.itemId] || 'anúncio'}: ${favSegura} favorito(s) — seguro o preço (quem favorita quer comprar)`, 180); continue; }
       // giro: já está no preço rápido e não vendeu em 30+ min → desce mais um degrau, até o piso (sempre com lucro)
-      if ((giro || gpA) && !favSegura && !alvo.shiny && novo >= a.preco * 0.97 && ag - desdeQuando(a) > (gpA ? (prazoGemas() ? 2 : 12) : 24) * 3600_000) { const passo = Math.max(piso, Math.round(a.preco * (1 - CFG.giroPasso)), 1); if (passo < a.preco) novo = passo; }   // só desce
+      if ((giro || gpA) && !favSegura && !alvo.shiny && novo >= a.preco * 0.97 && ag - desdeQuando(a) > (gpA ? (prazoGemas() ? 2 : 12) : 24) * 3600_000 && (!gpA || ag - ((E.degrauGema ||= {})[a.id] || 0) > 2 * 3600_000)) {   // 💎 5.96: um degrau a cada 2 h (descia a cada 30 min)
+        if (gpA) E.degrauGema[a.id] = ag; const passo = Math.max(piso, Math.round(a.preco * (1 - CFG.giroPasso)), 1); if (passo < a.preco) novo = passo; }   // só desce
       if (Math.abs(novo - a.preco) / a.preco < 0.03 || (a.moeda === 'orb' && Math.abs(novo - a.preco) < 1)) continue;
       const nome = a.tipo === 'pokemon' && a.ficha ? `${a.ficha.nome} Nv ${a.ficha.level}` : E.nomesItens[a.itemId] || a.ficha?.nome || 'item ' + a.itemId;
       log(`${sim()}${novo < a.preco ? 'BAIXAR' : 'SUBIR'} ${nome}: ${curtoM(a.preco, a.moeda)} → ${curtoM(novo, a.moeda)} (vender rápido: ${alvo.ref}; ${c ? `custo ~${curtoM(Math.round(c.custo), a.moeda)} pelo ${c.fonte}` : a.tipo === 'pokemon' ? `custo desconhecido: não desce de ${giro ? 75 : 90}% do justo` : 'custo desconhecido: não desce do preço rápido'})`, 'venda');
