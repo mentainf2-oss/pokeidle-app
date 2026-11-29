@@ -63,6 +63,18 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
   setInterval(() => { salvarBase().catch(() => {}); }, 10 * 60_000);
   const vistos = new Map();       // accId -> último log visto (texto + hora)
 
+  // ---------- reserva de anúncio entre contas irmãs (5.90): a Fernan e a DragonLore iam no mesmo Sceptile ----------
+  const reservas = new Map();      // id do anúncio -> { conta (webContents), em }
+  ipcMain.handle('poke:pkapp:reservar', (e, id) => {
+    const ag = Date.now(), k = String(id || '');
+    if (!k) return true;
+    for (const [x, r] of reservas) if (ag - r.em > 10 * 60_000) reservas.delete(x);
+    const r = reservas.get(k);
+    if (r && r.conta !== e.sender.id) return false;
+    reservas.set(k, { conta: e.sender.id, em: ag });
+    return true;
+  });
+
   // ---------- rede do script (no lugar do GM_xmlhttpRequest do Tampermonkey) ----------
   ipcMain.handle('poke:pkapp:xhr', async (e, o) => {
     let u; try { u = new URL(String(o && o.url)); } catch { return { erro: 'endereço inválido' }; }

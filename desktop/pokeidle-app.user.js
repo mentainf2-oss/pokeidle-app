@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      5.89
+// @version      5.90
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '5.89';
+  const VERSAO_APP = '5.90';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -316,6 +316,8 @@
   }
   function frearServidor(txt) {
     const ag = Date.now();
+    // 5.90: vários avisos do mesmo aperto (o Rotom e o app juntos) não dobram a pausa um atrás do outro — 15 s viravam 300 s no mesmo minuto
+    if (ag < (M.pausaAte || 0)) { M.spamHits++; return; }
     M.freio = ag - M.freioEm < 10 * 60_000 ? Math.min((M.freio || 15_000) * 2, 300_000) : 15_000;
     M.freioEm = ag; M.pausaAte = ag + M.freio; M.spamHits++;
     log(`🐢 o servidor pediu calma (${txt}) — mercado pausado por ${Math.round(M.freio / 1000)} s`, 'erro');
@@ -1555,6 +1557,11 @@
     if (a.moeda === 'orb' && !CFG.gemasAtivas) return false;   // Gemas só com a chave de Gemas ligada
     if (ehIrma(a)) { avisoRaro('irma' + a.id, `👥 ${ctx.nome}: o anúncio é de outra conta sua — não compro`, 60); return false; }
     if (M.agendados.has(a.id)) return false;
+    // 5.90: no app de PC, a primeira conta sua que pede o anúncio fica com ele — as irmãs não disputam o mesmo pokémon
+    if (ctx.tipo === 'pokemon' && typeof PKAPP_RESERVAR === 'function') {
+      let ok = true; try { ok = await PKAPP_RESERVAR(a.id); } catch {}
+      if (ok === false) { avisoRaro('reserva' + a.id, `👥 ${ctx.nome}: outra conta sua já está comprando este anúncio — deixo para ela`, 60); return false; }
+    }
     const moeda = a.moeda, qtd = ctx.qtd || 1, total = a.preco * qtd;
     ctx = { ...ctx, moeda };
     if (ctx.tipo === 'pokemon' && CFG.evitarOutland && ehOutland(a.ficha || ctx.ficha || ctx)) { avisoRaro('outland' + a.id, `⛔ ${ctx.nome}: pokémon de Outland — não compro`, 60); return false; }
@@ -2144,7 +2151,23 @@
     if (!cands.length) {
       // 5.86: casa não fica vazia — sobe uma pré-evolução da coleção que vira nota 3,5+ evoluindo (a mais perto de evoluir)
       const pre = (M.pokemons || []).filter((p) => p.slot == null && !ocupados.has(String(p.id)) && !p.heldItemId && !(CFG.evitarOutland && ehOutland(p))).map((p) => ({ p, pe: preEvoBoa(p) })).filter((x) => x.pe).sort((a, z) => (a.pe.nivel - a.p.level) - (z.pe.nivel - z.p.level) || z.pe.nova - a.pe.nova);
-      if (!pre.length) return false;
+      if (!pre.length) {
+        // 5.90: casa vazia com a vitrine cheia — a HRNF tinha 3 casas vazias e 18 pokémon parados na fila de venda.
+        // Quem espera vaga há 1 h+ e está abaixo do alvo sobe na casa enquanto espera (vende no alvo, valendo mais).
+        const ocup2 = new Set([...Object.values(E.postos).filter(Boolean).map((x) => x.pokemonId), ...M.meus.map((a) => a.pokemonId), ...Object.keys(E.anunciosPk || {}), M.activeId, ...Object.values(M.simCasa)].filter((x) => x != null).map(String));
+        const ivf = (p) => Object.values(p.ivs || {}).reduce((x, y) => x + y, 0);
+        const daFila = (E.filaVenda || []).filter((x) => !x.daCasa && Date.now() - (x.em || 0) > 3600_000 && !ocup2.has(String(x.pokemonId))).map((x) => ({ x, p: pkDe(x.pokemonId) }))
+          .filter(({ p }) => p && p.slot == null && !p.heldItemId && (p.level || 0) < alvo && !(CFG.evitarOutland && ehOutland(p)))
+          .map(({ x, p }) => { const fim = precoMercado(p.nome, alvo, p.nota, p.potencia, ivf(p)), ag = precoMercado(p.nome, Math.max(50, p.level), p.nota, p.potencia, ivf(p)); return { x, p, fim, ganho: (fim?.preco || 0) - (ag?.preco || 0) }; })
+          .filter((c) => c.ganho > 0).sort((a, z) => z.ganho - a.ganho);
+        if (!daFila.length) return false;
+        const { x: fx, p, fim, ganho } = daFila[0];
+        log(`${sim()}🏠 casa ${cid}: colocando ${p.nome} Nv ${p.level} da fila de venda (vitrine cheia) — sobe até o Nv ${alvo}${fim ? ` e vale ~${curto(fim.preco)} (+${curto(ganho)})` : ''} enquanto espera vaga`, 'ok');
+        registrarNoPosto({ pokemonId: p.id, nome: p.nome, nv: p.level, xp: p.xp, nota: p.nota, pot: p.potencia, iv: ivf(p), ficha: fichaMin(p), shiny: p.shiny, preco: fx.custo || custoConhecido(p.id), moeda: fx.moedaCompra || 'gold', casaKey: key });
+        E.filaVenda = E.filaVenda.filter((y) => String(y.pokemonId) !== String(p.id)); persistir();
+        if (CFG.simulacao) M.simCasa[key] = p.id;
+        return true;
+      }
       const { p, pe } = pre[0], ivt = Object.values(p.ivs || {}).reduce((x, y) => x + y, 0);
       log(`${sim()}🏠 casa ${cid}: colocando ${p.nome} Nv ${p.level} da sua coleção — sobe até o Nv ${pe.nivel}, evolui para ${pe.para} (nota ${Number(p.nota).toFixed(2)} → ${pe.nova.toFixed(2)}) e segue até o Nv ${alvo} para vender`, 'ok');
       registrarNoPosto({ pokemonId: p.id, nome: p.nome, nv: p.level, xp: p.xp, nota: p.nota, pot: p.potencia, iv: ivt, ficha: fichaMin(p), preco: custoConhecido(p.id), casaKey: key });
@@ -3144,6 +3167,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   async function venderDropsBoss() {
     if (!CFG.gemasAtivas) { if (!M._avisoDropG) { M._avisoDropG = 1; log('👑 drops de boss ficam guardados: a venda é só em Gemas e "Operar em Gemas" está desligado', 'erro'); } return; }
     await atualizarMeus();
+    if (!E.mig590) { E.mig590 = true; E.dropTent = {}; persistir(); }   // as pausas de 4 h da 5.89 vieram do freio do servidor, não de recusa: libera
     for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI]) {
       const tem = Number(M.itens[id] || 0);
       // cada leva de drop vira um anúncio próprio (até bossAnunciosPorItem por item): vende aos poucos, sem despejar tudo de uma vez
@@ -3157,7 +3181,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       // 5.88: o jogo pode recusar o anúncio (a HRNF repetia "ANUNCIAR 3× TM Disk Piece" a cada 2–3 min e as peças seguiam no inventário).
       // Se a última tentativa não tirou nada do inventário, conta como recusa; depois de 2, espera 30 min e diz o motivo que o jogo deu.
       const T = ((E.dropTent ||= {})[id] ||= { n: 0, em: 0, tem: 0 });
-      if (T.em) { if (tem < T.tem) { T.n = 0; T.em = 0; T.pausas = 0; } else if (Date.now() - T.em > 90_000) { T.n++; T.em = 0; } }
+      // 5.90: "Devagar aí — muitas mensagens" não é recusa do anúncio — é o servidor freando; não conta e não pausa 4 h
+      const freou = M.ultimoErroJogo && T.em && M.ultimoErroJogo.em >= T.em - 5000 && /spam|devagar|muitas|calma|flood|rate.?limit/i.test(M.ultimoErroJogo.txt);
+      if (T.em) { if (tem < T.tem) { T.n = 0; T.em = 0; T.pausas = 0; } else if (Date.now() - T.em > 90_000) { if (freou) T.em = 0; else { T.n++; T.em = 0; } } }
       if (T.n >= 2) {
         const pausa = Math.min(240, 30 * 2 ** (T.pausas || 0)) * 60_000;   // 5.89: 30 → 60 → 120 → 240 min (peça comprada fica retida no jogo por horas)
         if (Date.now() - (T.pausaEm ||= Date.now()) < pausa) { const er = M.ultimoErroJogo && Date.now() - M.ultimoErroJogo.em < 40 * 60_000 ? ` (o jogo disse: "${M.ultimoErroJogo.txt}")` : ''; avisoRaro('dropRecusa' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: o jogo não aceitou o anúncio 2 vezes${er} — tento de novo em ${Math.round(pausa / 60_000)} min`, 30, 'erro'); continue; }

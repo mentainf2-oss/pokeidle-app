@@ -20,6 +20,8 @@ const bloco = `
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
   const ponte = {
     xhr: (o) => ipcPk.invoke('poke:pkapp:xhr', o),
+    // 5.90: contas irmãs não disputam o mesmo anúncio — a primeira que pede fica com ele por 10 min
+    reservar: (id) => ipcPk.invoke('poke:pkapp:reservar', String(id)),
   };
   try {
     pontePk.executeInMainWorld({
@@ -28,6 +30,7 @@ const bloco = `
         if (window.__PKAPP_DESKTOP) return;
         Object.defineProperty(window, '__PKAPP_DESKTOP', { value: true });
         const unsafeWindow = window;
+        const PKAPP_RESERVAR = (id) => ponte.reservar(id);
         // o mesmo jeito do Tampermonkey: callbacks onload / onerror / ontimeout
         const GM_xmlhttpRequest = function (o) {
           const req = { method: o.method || 'GET', url: String(o.url), headers: o.headers || {}, data: o.data == null ? null : (typeof o.data === 'string' ? o.data : JSON.stringify(o.data)), timeout: o.timeout || 60000 };
