@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      5.93
+// @version      5.94
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '5.93';
+  const VERSAO_APP = '5.94';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -300,7 +300,7 @@
     if (/^(market|csv)\./.test(o.t || '')) { M.reqs.push(Date.now()); M.reqTotal++; }
     // 📗 trava final (5.66): editar preço de um pokémon anotado no livro nunca abaixo do que ele custou (com a comissão)
     if (o.t === 'market.editar' && o.preco > 0) { try { const a = (M.meus || []).find((x) => String(x.id) === String(o.id)); const lv = a && a.tipo === 'pokemon' && !compraDeIrma(a.pokemonId) ? livroAberto(a.pokemonId) : null; const cv = lv ? livroConv(lv.custo, lv.moeda, o.moeda) : null;
-      if (cv > 0) { const minimo = Math.ceil(cv / (1 - COMISSAO) * (1 + (o.moeda === 'orb' && lv.moeda === 'orb' && gemaParada(a.pokemonId) ? (CFG.gemasMargem ?? 0.02) : (CFG.lucroMinLivro ?? 0.08)))); if (o.preco < minimo) { log(`📗 trava do livro: ${lv.nome} foi comprado por ${curtoM(lv.custo, lv.moeda)} — preço ${curtoM(o.preco, o.moeda)} → ${curtoM(minimo, o.moeda)}`, 'venda'); o = { ...o, preco: minimo }; } } } catch {} }
+      if (cv > 0) { const minimo = o.moeda === 'orb' && lv.moeda === 'orb' && gemaParada(a.pokemonId) ? pisoGemaParada(cv) : Math.ceil(cv / (1 - COMISSAO) * (1 + (CFG.lucroMinLivro ?? 0.08))); if (o.preco < minimo) { log(`📗 trava do livro: ${lv.nome} foi comprado por ${curtoM(lv.custo, lv.moeda)} — preço ${curtoM(o.preco, o.moeda)} → ${curtoM(minimo, o.moeda)}`, 'venda'); o = { ...o, preco: minimo }; } } } catch {} }
     M.enviandoNosso = true; try { M.ws.send(JSON.stringify(o)); } finally { M.enviandoNosso = false; } return true;
   };
   // espera a vez: intervalo mínimo entre pedidos, teto por minuto e pausa quando o servidor pede calma
@@ -2925,7 +2925,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     let preco = Math.max(Math.round(alvoC), piso, 1);
     if (deIrma) porque += ' — 👥 veio de outra conta sua: preço justo do mercado, não o da transferência';
     { const lv = deIrma ? null : livroAberto(pokemonId), cv = lv ? livroConv(lv.custo, lv.moeda, moeda) : null;    // 📗 trava: nunca abaixo do custo de compra (já com a comissão)
-      if (cv > 0) { const minimo = Math.ceil(cv / (1 - COMISSAO) * (1 + (gp ? (CFG.gemasMargem ?? 0.02) : (CFG.lucroMinLivro ?? 0.08)))); if (preco < minimo) { porque += ` — subi ao mínimo do livro (comprado por ${curtoM(lv.custo, lv.moeda)})`; preco = minimo; } } }
+      if (cv > 0) { const minimo = gp && moeda === 'orb' ? pisoGemaParada(cv) : Math.ceil(cv / (1 - COMISSAO) * (1 + (CFG.lucroMinLivro ?? 0.08))); if (preco < minimo) { porque += ` — subi ao mínimo do livro (comprado por ${curtoM(lv.custo, lv.moeda)})`; preco = minimo; } } }
     if (gp) porque += ` — 💎 comprado por ${fmt(Math.round(gp.custo))} 🔮 há ${Math.round((Date.now() - gp.em) / 3600_000)} h: menor preço sem prejuízo (piso ${fmt(piso)} 🔮) para girar as Gemas`;
     else if (justoSh) porque += shiny ? ' — shiny no preço justo' : ' — preço justo nas primeiras 12 h';
     else if (rapido) porque += emGiro() ? ' — giro rápido' : ' — vender rápido';
