@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.13 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.14 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.13
+// @version      6.14
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.13';
+  const VERSAO_APP = '6.14';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4801,6 +4801,7 @@ contextBridge.executeInMainWorld({
     await atualizarMeus();
     for (const cid of CFG.casas) {
       const key = `${cid}:0`, p = E.postos[key];
+      if ((CFG.casasReservadas || []).map(Number).includes(Number(cid))) continue;   // 6.14: casa sua (a do Vaporeon da HRNF) — o app não mexe
       if (Object.values(E.pendentes).some((x) => x.casaKey === key)) continue;
       // adoção errada (pokémon que o app não acha na coleção — "?" — ou que está no seu time): desfaz e não mexe mais nele
       if (p?.pokemonId && p.adotado) {
@@ -4910,6 +4911,9 @@ contextBridge.executeInMainWorld({
     const gf = emGiro() ? CFG.giroCasaFator : 1, alvo = Math.max(CFG.nivelMinVenda || 0, emGiro() ? Math.min(alvoDaCasa(cid), CFG.giroNivelMax) : alvoDaCasa(cid)), pct = E.postos[key]?.pct || 25, xpH = xpHoraCasa(pct);
     // só espécies que vendem no nível-alvo e dão bom lucro na mediana; 4 buscas no máximo
     const cands = rankingEspecies(alvo).filter((e) => e.nAlto >= CFG.casaVendasMinAlvo && e.lucro >= CFG.casaLucroMin * gf * 0.7 && !especieRuim(e.nome, false)).slice(0, 4);
+    // 6.14: sem espécie que dê lucro no alvo da casa, vai para a casa barata (antes desistia aqui e o pronto ficava na casa subindo
+    // até o Nv 1.500+ — Raichu, Raichu e Slaking da Fernan, prontos no 1.000 às 15:53)
+    if (!cands.length && CFG.casaBarata) return comprarBaratoParaUpar(key, cid, pct, xpH);
     if (!cands.length) return avisoRaro('casaSem' + cid, `🏠 casa ${cid}: nenhuma espécie com lucro ≥ ${curto(CFG.casaLucroMin)} e vendas no Nv ${alvo} — esperando`, 60);
     let melhor = null;
     for (const esp of cands) {
@@ -5113,6 +5117,7 @@ contextBridge.executeInMainWorld({
    *  - ✨ capturado (sem compra) parado há 24 h+, fora do time e sem ser o seu farmador, também vai (CFG.venderShinyCapturado). */
   function recuperarFila() {
     M.iniEm = M.iniEm || Date.now();
+    if (!CFG.mig614 && M.nick) { CFG.mig614 = true; if (/^hrnf$/i.test(String(M.nick || '')) && !(CFG.casasReservadas || []).length) { CFG.casasReservadas = [2975]; log('🏠 casa 2975 (a do seu Vaporeon) fica de fora do app', 'ok'); } salvarCfg(); }
     if (!CFG.mig611) { CFG.mig611 = true; CFG.tokenIlimitado = true; salvarCfg(); ligarTokenIlimitado(); log('👑 token sem limite do dia: ligado (para sozinho se um drop do Rayquaza cair 15%+ ou se os drops não pagarem os tokens em 200 lutas)', 'ok'); }
     if (!CFG.mig607) { CFG.mig607 = true; CFG.bossFixo = true; if (CFG.bossRegiao !== 'hoenn' || CFG.bossKey !== 'rayquaza') { const antes = `${CFG.bossRegiao}/${CFG.bossKey}`; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; log(`👑 boss: ${antes} → hoenn/rayquaza (pedido seu: Rayquaza sempre)`, 'ok'); } salvarCfg(); }
     if (!CFG.mig606) { CFG.mig606 = true; if (CFG.tokenPrecoMaxGemas === 6) CFG.tokenPrecoMaxGemas = 0; CFG.tokenLucroMinGemas = 2; salvarCfg(); log(`👑 token: teto automático = o que o token rende − 2 🔮 (agora ${tetoTokenGemas() || '—'} 🔮)`, 'ok'); }
