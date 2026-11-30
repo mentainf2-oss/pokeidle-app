@@ -2630,7 +2630,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 5.99 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.00 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2659,7 +2659,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      5.99
+// @version      6.00
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2689,7 +2689,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '5.99';
+  const VERSAO_APP = '6.00';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5011,6 +5011,7 @@ contextBridge.executeInMainWorld({
    *  - comprado À MÃO (histórico) com nível perto do limite da conta é farmador seu: fica;
    *  - ✨ capturado (sem compra) parado há 24 h+, fora do time e sem ser o seu farmador, também vai (CFG.venderShinyCapturado). */
   function recuperarFila() {
+    M.iniEm = M.iniEm || Date.now();
     if (!CFG.mig599) { CFG.mig599 = true; CFG.vagasCasaFixas = 0; salvarCfg(); }
     if (!CFG.mig597) { CFG.mig597 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 11, 1, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: prazo estendido até segunda 30/11 às 22:00', 'ok'); }
     if (!CFG.mig593) { CFG.mig593 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 10, 30, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: até domingo 29/11 às 22:00 todo pokémon comprado em Gemas vai para a venda, sem prejuízo', 'ok'); }
@@ -5072,7 +5073,10 @@ contextBridge.executeInMainWorld({
       const casasApp = new Set((CFG.casas || []).map(String));
       const postoReal = Object.entries(E.postos || {}).some(([pk, x]) => x && !x.naFila && String(x.pokemonId) === k && (!casasApp.size || casasApp.has(String(pk).split(':')[0])));
       const ocupReal = postoReal || M.meus.some((a) => String(idPkAnuncio(a)) === k) || (E.filaVenda || []).some((x) => String(x.pokemonId) === k) || Object.values(E.pendentes || {}).some((x) => String(x.pokemonId) === k && ag - (x.em || 0) < 60 * 60_000);
-      if (ocupados.has(k) && !ocupReal) {
+      // 6.00: só limpa com o app rodando há 15 min+ e a vitrine já lida, e registro com 1 h+ — logo depois de reiniciar a vitrine ainda vem
+      // vazia e os 2 Numel recém-anunciados foram tratados como "registro velho" e voltaram para a fila
+      const regV = E.anunciosPk?.[k];
+      if (ocupados.has(k) && !ocupReal && ag - (M.iniEm || ag) > 15 * 60_000 && M.meus.length > 0 && (!regV || ag - (regV.em || 0) > 60 * 60_000)) {
         if (E.anunciosPk?.[k]) delete E.anunciosPk[k];
         for (const [pk, x] of Object.entries(E.postos || {})) if (x && String(x.pokemonId) === k) E.postos[pk] = null;
         for (const [pk, x] of Object.entries(E.pendentes || {})) if (x && String(x.pokemonId) === k) delete E.pendentes[pk];
@@ -5114,9 +5118,9 @@ contextBridge.executeInMainWorld({
       o.registrado = true; const c = o.ctx; (E.filaVenda = E.filaVenda || []).some((x) => x.pokemonId === c.pokemonId) || E.filaVenda.push({ pokemonId: c.pokemonId, nome: c.nome, nv: c.nv, nota: c.nota, pot: c.pot, iv: c.iv, shiny: c.shiny, custo: c.preco, moedaCompra: c.moeda || 'gold', alvo: c.revenderPor, moeda: c.moeda, lucro: c.lucro, ficha: c.ficha, em: Date.now() });
       persistir();
     }
+    await atualizarMeus();   // 6.00: a vitrine é lida antes de recuperar a fila (antes vinha vazia logo depois de reiniciar)
     recuperarFila();
     if (!E.filaVenda?.length) return;
-    await atualizarMeus();
     // já anunciado (ex.: anunciado à mão ou por outro caminho): sai da fila e libera a casa
     const jaNaVitrine = new Set(M.meus.filter((a) => a.tipo === 'pokemon').map((a) => String(idPkAnuncio(a))));
     const antes = E.filaVenda.length;

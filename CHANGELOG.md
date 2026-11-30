@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 6.00 | 30/11/2026 | 💎 Os 2 Numel ✨ recém-anunciados voltaram para a fila depois que o app reiniciou para atualizar: logo após reiniciar a vitrine ainda vinha vazia e a limpeza de "registro velho" da 5.98 achou que eles não estavam anunciados. Agora a vitrine é lida antes de recuperar a fila, e a limpeza só age com o app rodando há 15 min+, a vitrine já lida e registro com 1 h+. |
 | 5.99 | 29/11/2026 | Vitrine: fim das 2 vagas sempre guardadas para as casas (da 5.72) — a HRNF ficava com 8 de 10 e 17 na fila. Agora só guarda vaga quando uma casa termina em até 3 h; o pronto que achar a vitrine cheia vai para a fila e a casa já recebe outro. |
 | 5.98 | 29/11/2026 | 💎 Pokémon de Gemas presos na coleção por registro antigo do app (anúncio que já tinha saído, posto de casa que não é mais do app) são liberados e vão à venda — era o caso do Abomasnow, Numel ✨, Hoppip ✨, Rhyhorn ✨, Lilligant e Alakazam da HRNF. Corrigido erro da 5.95/5.97: a busca do pokémon pelo id só existia dentro das casas, então o "onde está" do Mercado e a limpeza da fila sem nome quebravam. |
 | 5.97 | 29/11/2026 | ⏰ Prazo do giro das Gemas estendido até segunda 30/11 às 22:00. No Mercado › Esperando venda, "coleção" agora diz onde o pokémon está de verdade: time, em campo, segurando item, esperando casa, pendente, fora da conta — e, no giro das Gemas, por que ainda não foi à venda. |
