@@ -2630,7 +2630,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 5.97 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 5.98 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2659,7 +2659,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      5.97
+// @version      5.98
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2689,7 +2689,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '5.97';
+  const VERSAO_APP = '5.98';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2897,6 +2897,7 @@ contextBridge.executeInMainWorld({
   const LIVRO = (() => { const L = ler('pkapp.livro', []); return Array.isArray(L) ? L : []; })();
   let livroSujo = false;
   setInterval(() => { if (livroSujo) { livroSujo = false; salvar('pkapp.livro', LIVRO); } }, 20_000);
+  const pkDe = (id) => (id == null ? null : (M.pokemons || []).find((p) => String(p.id) === String(id)) || null);   // 5.98: global (o da 5.95/5.97 só existia dentro de encherComColecao)
   const livroAberto = (pid) => (pid == null ? null : LIVRO.find((x) => String(x.pid) === String(pid) && !x.venda) || null);
   const livroConv = (v, de, para) => { if (v == null || de === para) return v; const cb = cambioImplicito()?.taxa || 0; if (!cb) return null; return de === 'orb' ? v * cb : v / cb; };
   function livroCompra({ pid, nome, nv, custo, moeda, em, origem, shiny }) {
@@ -5063,8 +5064,19 @@ contextBridge.executeInMainWorld({
     if (prazoGemas()) for (const p of M.pokemons) {
       const k = String(p.id), lv = livroAberto(k);
       if (!lv || lv.moeda !== 'orb' || !(lv.custo > 0)) continue;
-      const mot = p.slot != null ? 'time' : p.heldItemId ? 'segurando item' : p.starter ? 'inicial' : String(M.activeId) === k ? 'em campo' : ocupados.has(k) ? null : ag - lv.em < 60 * 60_000 ? 'comprado há menos de 1 h' : '';
-      if (mot !== '') { if (mot) M.gemaMotivo[k] = mot; continue; }
+      // 5.98: "ocupado" de verdade é só vitrine, fila, casa do app ou pendente recente; registro velho (anúncio que já saiu, posto de casa
+      // que não é mais do app) prendia os pokémon de Gemas na coleção sem motivo — limpa e segue
+      const casasApp = new Set((CFG.casas || []).map(String));
+      const postoReal = Object.entries(E.postos || {}).some(([pk, x]) => x && !x.naFila && String(x.pokemonId) === k && (!casasApp.size || casasApp.has(String(pk).split(':')[0])));
+      const ocupReal = postoReal || M.meus.some((a) => String(idPkAnuncio(a)) === k) || (E.filaVenda || []).some((x) => String(x.pokemonId) === k) || Object.values(E.pendentes || {}).some((x) => String(x.pokemonId) === k && ag - (x.em || 0) < 60 * 60_000);
+      if (ocupados.has(k) && !ocupReal) {
+        if (E.anunciosPk?.[k]) delete E.anunciosPk[k];
+        for (const [pk, x] of Object.entries(E.postos || {})) if (x && String(x.pokemonId) === k) E.postos[pk] = null;
+        for (const [pk, x] of Object.entries(E.pendentes || {})) if (x && String(x.pokemonId) === k) delete E.pendentes[pk];
+        ocupados.delete(k); log(`💎 ${p.nome} Nv ${p.level}: estava preso num registro antigo do app — liberado para a venda`, 'info');
+      }
+      const mot = p.slot != null ? 'time' : p.heldItemId ? 'segurando item' : p.starter ? 'inicial' : String(M.activeId) === k ? 'em campo' : ocupados.has(k) ? 'na vitrine, fila ou casa' : ag - lv.em < 60 * 60_000 ? 'comprado há menos de 1 h' : '';
+      if (mot !== '') { M.gemaMotivo[k] = mot; continue; }
       E.filaCasa = (E.filaCasa || []).filter((x) => String(x.pokemonId) !== k);
       (E.filaVenda = E.filaVenda || []).push({ pokemonId: p.id, nome: p.nome, nv: p.level, nota: p.nota, pot: p.potencia, iv: Object.values(p.ivs || {}).reduce((a, b) => a + b, 0), shiny: !!p.shiny, custo: lv.custo, moedaCompra: 'orb', ficha: fichaMin(p), lucro: 0, em: ag, recuperado: true, esperouCasa: true });
       ocupados.add(k); n++; if (nomes.length < 6) nomes.push(`💎${p.shiny ? '✨' : ''}${p.nome} Nv ${p.level}`);
