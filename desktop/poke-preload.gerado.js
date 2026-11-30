@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.06 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.07 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.06
+// @version      6.07
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.06';
+  const VERSAO_APP = '6.07';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5111,6 +5111,7 @@ contextBridge.executeInMainWorld({
    *  - ✨ capturado (sem compra) parado há 24 h+, fora do time e sem ser o seu farmador, também vai (CFG.venderShinyCapturado). */
   function recuperarFila() {
     M.iniEm = M.iniEm || Date.now();
+    if (!CFG.mig607) { CFG.mig607 = true; CFG.bossFixo = true; if (CFG.bossRegiao !== 'hoenn' || CFG.bossKey !== 'rayquaza') { const antes = `${CFG.bossRegiao}/${CFG.bossKey}`; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; log(`👑 boss: ${antes} → hoenn/rayquaza (pedido seu: Rayquaza sempre)`, 'ok'); } salvarCfg(); }
     if (!CFG.mig606) { CFG.mig606 = true; if (CFG.tokenPrecoMaxGemas === 6) CFG.tokenPrecoMaxGemas = 0; CFG.tokenLucroMinGemas = 2; salvarCfg(); log(`👑 token: teto automático = o que o token rende − 2 🔮 (agora ${tetoTokenGemas() || '—'} 🔮)`, 'ok'); }
     if (!CFG.mig599) { CFG.mig599 = true; CFG.vagasCasaFixas = 0; salvarCfg(); }
     if (!CFG.mig597) { CFG.mig597 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 11, 1, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: prazo estendido até segunda 30/11 às 22:00', 'ok'); }
@@ -5870,7 +5871,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   // lucro esperado por boss em 🔮 no melhor dia dos próximos 3 (é quando você usa os tokens): define o teto do token
   function evTokenGemas() {
     const par = REGIOES[CFG.bossRegiao] ?? 2, pos = BOSSES[CFG.bossRegiao].indexOf(CFG.bossKey);
-    const evs = [0, 1, 2].map((d) => { const p = premioDe(pos, Date.now() + d * 86400_000); return { premio: p, d, liq: evBoss(p, par).liquidoG }; });
+    // 6.07 (pedido do jogador: "leve em consideração sempre o preço do Rayquaza, é o boss que eu faço — o que faz mais token por segundo"):
+    // o boss é o da conta (Rayquaza, fixo) e o token vale pelo melhor de hoje e amanhã (o estoque gira em ~1 dia)
+    const evs = [0, 1].map((d) => { const p = premioDe(pos, Date.now() + d * 86400_000); return { premio: p, d, liq: evBoss(p, par).liquidoG }; });
     return evs.sort((a, z) => z.liq - a.liq)[0];
   }
   // 6.06 (pedido do jogador: "enquanto der lucro de 2 gemas por token pode aumentar o preço de compra"): o teto automático é o que o
@@ -6614,7 +6617,7 @@ Recomende compras SOMENTE dentro de interesses_do_jogador (listas vazias = qualq
     const aj = d.ajustes || {};
     for (const [k, v] of Object.entries(aj)) {
       if (k === 'especiesPreferidas' && Array.isArray(v)) { CFG.especiesPreferidas = v.slice(0, 8).map(String); mud.push(`preferidas=${CFG.especiesPreferidas.join('/')}`); continue; }
-      if (k === 'bossKey') { if (BOSSES[CFG.bossRegiao].includes(v)) { CFG.bossKey = v; mud.push(`boss=${v}`); } continue; }
+      if (k === 'bossKey') { if (!CFG.bossFixo && BOSSES[CFG.bossRegiao].includes(v)) { CFG.bossKey = v; mud.push(`boss=${v}`); } continue; }
       if (k === 'compraPrecoMax') { CFG.compraPrecoMax = Math.min(Math.max(1e6, Number(v) || 0), CFG.gastoMaxPorCompra); mud.push(`compraPrecoMax=${curto(CFG.compraPrecoMax)}`); continue; }
       if (k === 'tokenPrecoMax') { CFG.tokenPrecoMax = Math.max(0, Math.min(Number(v) || 0, CFG.gastoMaxPorCompra)); mud.push(`tokenPrecoMax=${curto(CFG.tokenPrecoMax)}`); continue; }
       if (LIMITES[k] && isFinite(Number(v))) { CFG[k] = clamp(Number(v), LIMITES[k]); mud.push(`${k}=${CFG[k]}`); }
