@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.14
+// @version      6.15
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.14';
+  const VERSAO_APP = '6.15';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -239,6 +239,28 @@
   const LIVRO = (() => { const L = ler('pkapp.livro', []); return Array.isArray(L) ? L : []; })();
   let livroSujo = false;
   setInterval(() => { if (livroSujo) { livroSujo = false; salvar('pkapp.livro', LIVRO); } }, 20_000);
+  /* 🙋 6.15 (pedido do jogador: "coloquei meu Sceptile à venda por 9k e abaixou sozinho para 5,6k" / "comprei um Abomasnow na HRNF,
+   * não mexa nele"): pokémon do JOGADOR o app não toca — não anuncia, não reprecifica, não tira da vitrine, não põe em casa, não evolui.
+   * Entra aqui: (1) anúncio de pokémon que o app não criou (relistado por você — o registro do app é de outra hora ou não existe);
+   * (2) pokémon comprado por você fora do app (aparece no histórico do jogo e o app não tem a compra); (3) os que você marcar. */
+  const doJogador = (pid) => pid != null && !!(E.pkDoJogador || {})[String(pid)];
+  function marcarDoJogador(pid, nome, motivo) {
+    if (pid == null || doJogador(pid)) return;
+    (E.pkDoJogador ||= {})[String(pid)] = { em: Date.now(), nome: nome || '', motivo };
+    E.filaVenda = (E.filaVenda || []).filter((x) => String(x.pokemonId) !== String(pid)); E.filaCasa = (E.filaCasa || []).filter((x) => String(x.pokemonId) !== String(pid));
+    if (E.anunciosPk?.[String(pid)]) delete E.anunciosPk[String(pid)];
+    log(`🙋 ${nome || 'pokémon ' + pid}: é seu (${motivo}) — o app não mexe nele`, 'ok'); persistir();
+  }
+  // anúncio de pokémon criado pelo app: o registro do app tem a mesma hora (±15 min) do anúncio
+  const anuncioDoApp = (a) => { if (a.tipo !== 'pokemon') return true; const r = E.anunciosPk?.[String(idPkAnuncio(a))]; if (!r) return false; return !a.criadoEm || Math.abs(a.criadoEm - r.em) < 15 * 60_000; };
+  function vigiarDoJogador() {
+    for (const a of M.meus || []) if (a.tipo === 'pokemon' && !anuncioDoApp(a) && !doJogador(idPkAnuncio(a)) && (a.criadoEm || 0) > (E.inicioJogadorEm ||= Date.now()) - 60_000) marcarDoJogador(idPkAnuncio(a), a.ficha?.nome, `anunciado por você a ${a.moeda === 'orb' ? fmt(a.preco) + ' 🔮' : curto(a.preco)}`);
+    for (const c of E.real?.compras || []) {
+      if (c.tipo !== 'pokemon' || c.pokemonId == null || c.em < (E.inicioJogadorEm ||= Date.now()) - 6 * 3600_000 || doJogador(c.pokemonId)) continue;
+      const doApp = E.ops.some((o) => o.tipo === 'compra' && o.pokemonId != null && String(o.pokemonId) === String(c.pokemonId)) || (LIVRO || []).some((x) => String(x.pid) === String(c.pokemonId) && x.origem !== 'histórico');
+      if (!doApp && !compraDeIrma(c.pokemonId)) marcarDoJogador(c.pokemonId, String(c.desc || '').replace(/ Nv.*$/, ''), 'comprado por você');
+    }
+  }
   const pkDe = (id) => (id == null ? null : (M.pokemons || []).find((p) => String(p.id) === String(id)) || null);   // 5.98: global (o da 5.95/5.97 só existia dentro de encherComColecao)
   const livroAberto = (pid) => (pid == null ? null : LIVRO.find((x) => String(x.pid) === String(pid) && !x.venda) || null);
   const livroConv = (v, de, para) => { if (v == null || de === para) return v; const cb = cambioImplicito()?.taxa || 0; if (!cb) return null; return de === 'orb' ? v * cb : v / cb; };
@@ -1797,7 +1819,7 @@
     if (CFG.evoluirAuto === false || Date.now() - (M.evoCicloEm || 0) < 60_000) return;
     M.evoCicloEm = Date.now();
     if (!M.evo || !PRC.pronto()) return;
-    const ocup = new Set([...Object.values(E.postos || {}).filter((p) => p && !p.bot).map((p) => String(p.pokemonId)), ...(M.meus || []).map((a) => String(idPkAnuncio(a))), ...Object.keys(E.anunciosPk || {}), String(M.activeId), ...(E.filaVenda || []).map((x) => String(x.pokemonId))]);   // 5.86: pokémon do app na casa também evolui
+    const ocup = new Set([...Object.keys(E.pkDoJogador || {}), ...Object.values(E.postos || {}).filter((p) => p && !p.bot).map((p) => String(p.pokemonId)), ...(M.meus || []).map((a) => String(idPkAnuncio(a))), ...Object.keys(E.anunciosPk || {}), String(M.activeId), ...(E.filaVenda || []).map((x) => String(x.pokemonId))]);   // 5.86: pokémon do app na casa também evolui
     E.evoluidos = E.evoluidos || {}; E.evoNao = E.evoNao || {};
     const cands = [];
     for (const p of M.pokemons || []) {
@@ -2148,7 +2170,7 @@
     // 5.64: o mesmo alvo que decide quando vender (no giro o teto é menor) — senão coloca um Nv 510 e já vende, em loop
     const alvo0 = alvoDaCasa(cid), alvo = Math.min(CFG.nivelMaxCasa, Math.max(CFG.nivelMinVenda || 0, emGiro() ? Math.min(alvo0, CFG.giroNivelMax) : alvo0));
     // 6.02: quem saiu da casa 3 vezes não volta para casa nenhuma (fim do vai-e-volta)
-    const ocupados = new Set([...Object.entries(E.casaFalhas || {}).filter(([, n]) => n > 2).flatMap(([k]) => [k, Number(k)]), ...Object.values(E.postos).filter(Boolean).map((p) => p.pokemonId), ...M.meus.map((a) => a.pokemonId), ...Object.keys(E.anunciosPk || {}), M.activeId, ...(E.filaVenda || []).map((x) => x.pokemonId), ...Object.values(M.simCasa)].filter((x) => x != null).map(String));
+    const ocupados = new Set([...Object.keys(E.pkDoJogador || {}).flatMap((k) => [k, Number(k)]), ...Object.entries(E.casaFalhas || {}).filter(([, n]) => n > 2).flatMap(([k]) => [k, Number(k)]), ...Object.values(E.postos).filter(Boolean).map((p) => p.pokemonId), ...M.meus.map((a) => a.pokemonId), ...Object.keys(E.anunciosPk || {}), M.activeId, ...(E.filaVenda || []).map((x) => x.pokemonId), ...Object.values(M.simCasa)].filter((x) => x != null).map(String));
     // primeiro os que esperam casa (comprados para revender abaixo do Nv 500); depois o melhor da coleção
     // 5.62: quem acabou de ser comprado pode ainda não ter chegado na lista da coleção — não sai da fila por isso; usa o que a fila guardou
     const pkDe = (id) => (M.pokemons || []).find((p) => String(p.id) === String(id));
@@ -2423,7 +2445,8 @@
     if (Date.now() - (M._recFilaEm || 0) < 10 * 60_000 || !(M.pokemons || []).length) return;
     M._recFilaEm = Date.now();
     const ag = Date.now();
-    const ocupados = new Set([...Object.values(E.postos || {}).filter(Boolean).map((p) => String(p.pokemonId)), ...M.meus.map((a) => String(idPkAnuncio(a))), String(M.activeId), ...Object.keys(E.anunciosPk || {}), ...(E.filaVenda || []).map((x) => String(x.pokemonId)), ...Object.values(E.pendentes || {}).map((x) => String(x.pokemonId))]);
+    try { vigiarDoJogador(); } catch (e) { console.warn('[PKApp] do jogador', e); }
+    const ocupados = new Set([...Object.keys(E.pkDoJogador || {}), ...Object.values(E.postos || {}).filter(Boolean).map((p) => String(p.pokemonId)), ...M.meus.map((a) => String(idPkAnuncio(a))), String(M.activeId), ...Object.keys(E.anunciosPk || {}), ...(E.filaVenda || []).map((x) => String(x.pokemonId)), ...Object.values(E.pendentes || {}).map((x) => String(x.pokemonId))]);
     const compras = new Map(); for (const c of (E.real?.compras || [])) if (c.tipo === 'pokemon' && c.pokemonId != null && !compras.has(String(c.pokemonId))) compras.set(String(c.pokemonId), c);
     const limiteConta = (M.nivel || 0) + 5, temCasa = (CFG.casas || []).length > 0;
     E.vistoSolto = E.vistoSolto || {};
@@ -2506,7 +2529,7 @@
     const cb = cambioImplicito()?.taxa || 0, emG = (a) => (a.moeda === 'orb' ? a.preco : cb ? a.preco / cb : Infinity);
     const valorSh = sh.shiny ? (() => { try { return precoGemas(sh.nome, sh.nv, true, sh.pot, sh.nota, sh.iv)?.prc?.justo || 0; } catch { return 0; } })() : sh.custo || 0;
     // 💎 5.92: para um comprado em Gemas parado, só sai anúncio comum parado há 24 h+ que não seja ele mesmo Gemas paradas
-    const cands = M.meus.filter((a) => a.tipo === 'pokemon' && !a.ficha?.shiny && Date.now() - desdeQuando(a) > (sh.shiny ? 30 * 60_000 : (prazoGemas() ? 6 : 24) * 3600_000) && (sh.shiny || !(a.moeda === 'orb' && gemaParada(a.pokemonId)))).sort((a, z) => emG(a) - emG(z));
+    const cands = M.meus.filter((a) => a.tipo === 'pokemon' && anuncioDoApp(a) && !doJogador(idPkAnuncio(a)) && !a.ficha?.shiny && Date.now() - desdeQuando(a) > (sh.shiny ? 30 * 60_000 : (prazoGemas() ? 6 : 24) * 3600_000) && (sh.shiny || !(a.moeda === 'orb' && gemaParada(a.pokemonId)))).sort((a, z) => emG(a) - emG(z));
     const a = cands[0]; if (!a || (valorSh && emG(a) >= valorSh)) return false;
     M.vagaShinyEm = Date.now();
     const c = custoDoAnuncio(a), f = a.ficha || {};
@@ -2685,7 +2708,7 @@
     const limH = (E.filaVenda || []).length > 0 || casasProntasEm(0) > 0 ? Math.min(24, CFG.rotacaoVitrineH) : CFG.rotacaoVitrineH;   // 5.85: com fila esperando, gira em 24 h
     E.rotPk = E.rotPk || {}; for (const [k, t] of Object.entries(E.rotPk)) if (ag - t > 7 * 86400_000) delete E.rotPk[k];
     // 5.86: o mesmo anúncio não gira de novo antes de limH (antes o mais antigo — pela 1ª data — voltava a cada hora: Mamoswine da HrnFarm em loop)
-    const parados = (M.meus || []).filter((a) => a.tipo === 'pokemon' && ag - desdeQuando(a) > limH * 3600_000 && !favsDe(a) && ag - (E.rotPk[String(a.pokemonId)] || 0) > limH * 3600_000).sort((a, z) => desdeQuando(a) - desdeQuando(z));
+    const parados = (M.meus || []).filter((a) => a.tipo === 'pokemon' && anuncioDoApp(a) && !doJogador(idPkAnuncio(a)) && ag - desdeQuando(a) > limH * 3600_000 && !favsDe(a) && ag - (E.rotPk[String(a.pokemonId)] || 0) > limH * 3600_000).sort((a, z) => desdeQuando(a) - desdeQuando(z));
     if (!parados.length) return;
     M.rotEm = ag;
     const a = parados[0], f = a.ficha || {}, c = custoDoAnuncio(a), idade = desdeQuando(a), pid = String(a.pokemonId);
@@ -2794,6 +2817,7 @@
     const ag = Date.now(); E.editados = E.editados || {};
     for (const a of M.meus) {
       if (!CFG.mexerEmTodos && !(a.tipo === 'pokemon' ? E.anunciosPk?.[a.pokemonId] : E.custosItens[ck(a.itemId, a.moeda)])) continue;
+      if (a.tipo === 'pokemon' && (doJogador(idPkAnuncio(a)) || !anuncioDoApp(a))) continue;   // 🙋 6.15: anúncio seu — o app não mexe
       const ult = Math.max(E.editados[a.id] || 0, a.criadoEm || 0);
       if (ag - ult < 31 * 60_000 || ag < (a.editavelEm || 0)) continue;                 // o jogo só deixa mudar o preço a cada 30 min
       if (a.tipo === 'item' && Date.now() - (M.listaItem?.[a.itemId + ':' + a.moeda]?.em || 0) > 10 * 60_000) await pedirM({ t: 'market.item', itemId: Number(a.itemId), moeda: a.moeda }, 'item', (m) => m.itemId === Number(a.itemId) && m.moeda === a.moeda);
@@ -3080,6 +3104,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   function fichaDoPokemon(id) { const p = (M.pokemons || []).find((x) => x.id === id); return p ? fichaMin(p) : null; }
   async function anunciarPokemon({ pokemonId, nome, nv, nota, pot, iv, shiny, custo, alvo, moeda = 'gold', fila = true, lucro, ficha, moedaCompra = 'gold', moedaForcada = null, deCasa = false, esperouCasa = false, barato = false }) {
     ficha = ficha || fichaDoPokemon(pokemonId);
+    if (doJogador(pokemonId)) { E.filaVenda = (E.filaVenda || []).filter((x) => String(x.pokemonId) !== String(pokemonId)); return false; }   // 🙋 6.15
     // 5.95: entrada da fila sem nome — pega da coleção; se o pokémon nem está mais na conta (vendido/solto), sai da fila em vez de avisar para sempre
     if (!nome || nome === '?' || nome === 'pokémon') { const pk = pkDe(pokemonId); nome = pk?.nome || ficha?.nome || nome; if (pk && !nv) nv = pk.level; }
     if ((!nome || nome === '?' || nome === 'pokémon') && (M.pokemons || []).length && !pkDe(pokemonId)) { E.filaVenda = (E.filaVenda || []).filter((x) => String(x.pokemonId) !== String(pokemonId)); persistir(); log(`🪟 tirei da fila o pokémon ${pokemonId}: não está mais na sua coleção`, 'info'); return false; }
@@ -3602,7 +3627,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       const freou = M.ultimoErroJogo && T.em && M.ultimoErroJogo.em >= T.em - 5000 && /spam|devagar|muitas|calma|flood|rate.?limit/i.test(M.ultimoErroJogo.txt);
       if (T.em) { if (tem < T.tem) { T.n = 0; T.em = 0; T.pausas = 0; } else if (Date.now() - T.em > 90_000) { if (freou) T.em = 0; else { T.n++; T.em = 0; } } }
       if (T.n >= 2) {
-        const pausa = Math.min(240, 30 * 2 ** (T.pausas || 0)) * 60_000;   // 5.89: 30 → 60 → 120 → 240 min (peça comprada fica retida no jogo por horas)
+        // 6.15: no máximo 60 min (com o boss sem parar os drops se acumulam; 4 h deixava 5 TM Disk Piece e 2 Mega parados na HRNF)
+        const pausa = Math.min(60, 30 * 2 ** (T.pausas || 0)) * 60_000;
         if (Date.now() - (T.pausaEm ||= Date.now()) < pausa) { const er = M.ultimoErroJogo && Date.now() - M.ultimoErroJogo.em < 40 * 60_000 ? ` (o jogo disse: "${M.ultimoErroJogo.txt}")` : ''; avisoRaro('dropRecusa' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: o jogo não aceitou o anúncio 2 vezes${er} — tento de novo em ${Math.round(pausa / 60_000)} min`, 30, 'erro'); continue; }
         T.n = 0; T.pausaEm = 0; T.pausas = (T.pausas || 0) + 1;
       }
