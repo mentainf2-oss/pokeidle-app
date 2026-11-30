@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.04 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.05 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.04
+// @version      6.05
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.04';
+  const VERSAO_APP = '6.05';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2796,7 +2796,7 @@ contextBridge.executeInMainWorld({
     preyGastoMaxDia: 15_000_000, preyRegioesAuto: true, preyRerolarBonus: true,
 
     // claude
-    claudeKey: '', claudeModelo: 'claude-sonnet-5-5', claudeModeloRapido: 'claude-haiku-5-5',
+    semApi: true, claudeKey: '', claudeModelo: 'claude-sonnet-5-5', claudeModeloRapido: 'claude-haiku-5-5',
     usdPorGema: 0,   // quanto vale 1 🔮 em dólar (para comparar o custo da API com o lucro); 0 = não informado
     claudeIntervaloMin: 60, estudoHoras: 3, claudeModo: 'auto', interesses: { itens: [], especies: [], casas: true, revenda: true, shinies: false, boss: true },
     claudeAprovaAcima: 300_000_000, claudeAprovaAcimaGemas: 200, claudePodeGemas: false, claudeConfere: 'todas', disjuntorGemas: 400, disjuntorCoins: 1_500_000_000,   // gasto máx. em 10 min antes de pausar as compras   // 'todas' | 'acima' | 'nenhuma'
@@ -4297,7 +4297,7 @@ contextBridge.executeInMainWorld({
     if (!CFG.simulacao && disjuntor(total, moeda, tetoSh)) return false;
     const limiteClaude = moeda === 'orb' ? CFG.claudeAprovaAcimaGemas : CFG.claudeAprovaAcima;
     const tokenNoSeuPreco = ctx.tipo === 'item' && Number(ctx.itemId ?? a.itemId) === ITEM.TOKEN && (moeda === 'orb' ? CFG.tokenPrecoMaxGemas > 0 : CFG.tokenPrecoMax > 0) && a.preco <= tetoDoJogador(ITEM.TOKEN, moeda);
-    const conferir = !tokenNoSeuPreco && CFG.claudeKey && !CFG.simulacao && (CFG.claudeConfere === 'todas' || (CFG.claudeConfere === 'acima' && limiteClaude > 0 && total >= limiteClaude));
+    const conferir = !tokenNoSeuPreco && (CFG.claudeKey || semApi()) && !CFG.simulacao && (CFG.claudeConfere === 'todas' || (CFG.claudeConfere === 'acima' && limiteClaude > 0 && total >= limiteClaude));
     // 💸 menos API: o app aprende com as conferências. Depois de 3 aprovações seguidas do mesmo tipo de compra (mesmo item, ou mesma
     // espécie no sniper/casas, na mesma moeda) e com preço até 5% acima do maior já aprovado, decide sozinho por 3 dias. Um veto zera.
     const chaveConf = `${ctx.tipo === 'item' ? 'it:' + (ctx.itemId ?? a.itemId) : 'pk:' + String(ctx.nome || '').replace(/ Nv.*$/, '')}:${moeda}:${String(ctx.motivo || '').split(' ')[0]}`;
@@ -5532,6 +5532,88 @@ contextBridge.executeInMainWorld({
    * Quando um comprador manda mensagem num anúncio seu, o Claude conversa e pode baixar o preço do anúncio para fechar
    * na hora. O código garante: nunca abaixo do piso (custo + 3%, ou o preço rápido de mercado quando o custo é
    * desconhecido), só baixa (nunca sobe), respeita os 30 min entre mudanças de preço e a compra é sempre pelo anúncio. */
+  /* 🧩 SEM API (6.05, pedido do jogador: "faça tudo ser feito sem a API, com a mesma qualidade de decisões e resposta a pessoas e
+   * negociações"). Com semApi (padrão) — ou sem chave — o app não chama o Claude: negocia, confere compras, ajusta a estratégia e entende
+   * os pedidos com regras locais que seguem as mesmas regras que o Claude seguia (as do NEGOCIADOR, do CONFERENTE e do estrategista). */
+  const semApi = () => CFG.semApi !== false || !CFG.claudeKey;
+  // valor citado no chat: "300", "300m", "1.2b", "1kk", "300k" — sem sufixo, em Coins, número pequeno = milhões
+  function valorDoChat(t, precoRef, moeda) {
+    const m = String(t).replace(/(\d)[.](\d{3})(?!\d)/g, '$1$2').match(/(\d+(?:[.,]\d+)?)\s*(kk|k|mi|m|bi|b)?\b/); if (!m) return null;
+    let v = Number(m[1].replace(',', '.')); const suf = m[2] || '';
+    if (suf === 'k') v *= 1e3; else if (/^(kk|m|mi)$/.test(suf)) v *= 1e6; else if (/^(b|bi)$/.test(suf)) v *= 1e9;
+    else if (moeda === 'gold' && precoRef >= 1e6 && v < 1e5) v *= 1e6;
+    return v > 0 ? Math.round(v) : null;
+  }
+  function negociadorLocal(d, msgs, eu, st, a) {
+    const deles = msgs.filter((x) => String(x.deId) !== String(eu)), minhas = msgs.filter((x) => String(x.deId) === String(eu)).map((x) => normP(String(x.texto ?? x.txt ?? '')));
+    const t = normP(String(deles[deles.length - 1]?.texto ?? deles[deles.length - 1]?.txt ?? ''));
+    const pick = (arr) => { const L = arr.filter((y) => !minhas.includes(normP(y))); const o = L.length ? L : arr; return o[Math.floor(Math.random() * o.length)]; };
+    const moeda = a.moeda, P = a.preco, piso = d.piso_secreto, f = a.ficha || {};
+    const v = (x) => (moeda === 'gold' ? (x >= 1e9 ? `${+(x / 1e9).toFixed(2)}b` : x >= 1e6 ? `${Math.round(x / 1e6)}m` : fmt(x)) : `${fmt(x)}${a.tipo === 'item' ? ' cada' : ''}`);
+    const desce = (alvo) => Math.max(piso, Math.min(P, Math.round(alvo)));
+    if (/\b(bot|robo|automatic\w*|ia|inteligencia artificial|chat ?gpt|script|macro)\b/.test(t)) return { resposta: pick(['uso um assistente pra responder aqui no mercado, mas a venda é de verdade', 'sim, uso um assistente pra responder as msgs, mas tô vendendo sim', 'tenho um assistente que responde pra mim, mas tá à venda sim']), preco: null };
+    if (/\b(pix|por fora|fora do jogo|paypal|reais|real|dinheiro de verdade|troca|trocar|troco)\b/.test(t)) return { resposta: pick(['só pelo mercado mesmo, compra direto no anúncio', 'só vendo pelo mercado, pode pegar lá no anúncio', 'pelo mercado só, troca não faço']), preco: null };
+    if (/^(fechou|fechado|fecho|ok|blz|beleza|pode ser|bora|feito|combinado|topo|aceito|fechamos|manda)\b/.test(t) && st.oferta && st.oferta < P) return { resposta: pick(['fechou, já mudo o anúncio e vc pega lá', 'fechado, vou ajustar o anúncio e vc compra lá', 'blz, ajusto o preço e vc pega no mercado']), preco: st.oferta };
+    const temOferta = /\b(faz|faria|aceita|aceitaria|vende|venderia|da pra|dá pra|dou|pago|pagaria|ofere\w*|fecha|consegue|deixa|leva|por)\b/.test(t) || /^\s*\d/.test(t);
+    const of = temOferta ? valorDoChat(t, P, moeda) : null;
+    if (of && of >= P * 0.05 && of <= P * 3) {
+      if (of >= P) return { resposta: pick(['fechou, pode comprar lá no anúncio', 'tá nesse preço já, pode pegar lá', 'blz, é só comprar no mercado']), preco: null };
+      // primeira oferta abaixo do meio do caminho: contraproposta no meio (como uma pessoa faria); depois, aceita o que passar do piso
+      if (of >= piso && !(st.contras > 0) && of < (P + piso) / 2) { const contra = desce(Math.round((of + P) / 2)); st.contras = 1; st.oferta = contra; return { resposta: pick([`${v(of)} fica puxado, faço ${v(contra)}`, `consigo ${v(contra)}`, `${v(contra)} eu fecho`, `faz ${v(contra)} que fecho`]), preco: contra }; }
+      if (of >= piso) { st.oferta = of; return { resposta: pick(['fechou, já mudo o anúncio e vc pega lá', `${v(of)} fechado, vou ajustar o anúncio`, 'blz, faço sim, ajusto o preço e vc compra lá']), preco: of }; }
+      const n = (st.contras || 0), contra = desce(n === 0 ? P - (P - piso) * 0.5 : n === 1 ? P - (P - piso) * 0.8 : piso); st.contras = n + 1; st.oferta = contra;
+      if (of < piso * 0.6) return { resposta: pick([`aí não dá não kk, menor que faço é ${v(contra)}`, `muito baixo, consigo ${v(contra)}`, `por esse não rola, faço ${v(contra)}`]), preco: contra };
+      return { resposta: pick([`${v(of)} fica puxado, faço ${v(contra)}`, `consigo ${v(contra)}`, `${v(contra)} eu fecho`, `chega em ${v(contra)}?`]), preco: contra };
+    }
+    if (/(desconto|menos|abaix|baixa|melhor preco|menor preco|negocia|ultimo preco|chorinho)/.test(t)) {
+      const n = (st.contras || 0), off = desce(P - (P - piso) * (n === 0 ? 0.4 : 0.7)); st.contras = n + 1;
+      if (off >= P) return { resposta: pick(['esse já tá no menor que faço', 'já tá no menor, dá não', 'tá no limite já']), preco: null };
+      st.oferta = off; return { resposta: pick([`consigo ${v(off)}`, `faço ${v(off)}`, `${v(off)} dá pra fazer`]), preco: off };
+    }
+    const resp = [];
+    if (a.tipo === 'pokemon') {
+      if (/shiny|brilhante|brilho/.test(t)) resp.push(f.shiny ? 'é sim ✨' : 'não é shiny não');
+      if (/\bnota\b|rating/.test(t) && f.nota != null) resp.push(`nota ${f.nota}`);
+      if (/potencia|\bp\d\b|\bpot\b/.test(t) && f.potencia != null) resp.push(`P${f.potencia}`);
+      if (/\biv|ivs\b/.test(t)) resp.push(f.ivTotal != null ? `iv ${f.ivTotal}` : f.ivs ? `ivs ${Object.values(f.ivs).join('/')}` : 'iv tá na ficha do anúncio');
+      if (/\bnv\b|nivel|level|\blv/.test(t) && f.level != null) resp.push(`nv ${f.level}`);
+      if (/qualidade|quality/.test(t) && f.quality != null) resp.push(`qualidade ${f.quality}`);
+      if (/\btm\b|golpe|move/.test(t)) resp.push(f.tmElemental || f.tmAoe ? `tem tm${f.tmElemental ? ' ' + f.tmElemental : ''}${f.tmAoe ? ' aoe' : ''}` : 'sem tm');
+    }
+    if (resp.length) return { resposta: resp.join(', '), preco: null };
+    if (/(ainda tem|tem ainda|disponivel|ta a venda|ta vendendo|ainda ta|vende\b|vendendo)/.test(t)) return { resposta: pick(['tem sim', 'tá sim, pode pegar lá', 'tá à venda sim']), preco: null };
+    if (/(quando libera|libera quando|que horas|demora)/.test(t)) return { resposta: pick(['já tá liberado no mercado', 'pode comprar já']), preco: null };
+    if (/(obrigad|vlw|valeu|tmj|agradec)/.test(t)) return { resposta: pick(['tmj', 'valeu', 'nada, tmj']), preco: null };
+    if (/^(oi|ola|opa|eai|e ai|salve|bom dia|boa tarde|boa noite|fala)\b/.test(t)) return { resposta: pick(['opa, tá à venda sim', 'salve, tá disponível sim', 'opa, fala']), preco: null };
+    return { resposta: pick(['tá à venda sim, se quiser é só pegar lá no mercado', 'pode comprar lá no anúncio', 'tá disponível no mercado']), preco: null };
+  }
+  // as mesmas 6 regras do CONFERENTE, sobre o mesmo dossiê
+  function conferenteLocal(dossie) {
+    const c = dossie.contas_do_app, para = dossie.compra?.para, moeda = dossie.compra?.moeda, cur = (x) => (moeda === 'orb' ? `${fmt(Math.round(x))} 🔮` : curto(x));
+    if (c && (para === 'revender' || para === 'casa')) {
+      if (!(c.lucro_estimado > 0) || c.margem_pct < 5) return { ok: false, motivo: `lucro ${cur(c.lucro_estimado || 0)}, margem ${c.margem_pct ?? '?'}% (mínimo 5%)` };
+      if (c.vendas_referencia != null && c.vendas_referencia < 3) return { ok: false, motivo: `só ${c.vendas_referencia} vendas de referência` };
+    }
+    const esp = dossie.referencias?.precificador_gemas?.esperar;
+    if (moeda === 'orb' && dossie.revenda_planejada?.preco && esp && dossie.revenda_planejada.preco > esp) return { ok: false, motivo: `revenda ${fmt(dossie.revenda_planejada.preco)} acima do "esperar" ${fmt(esp)} 🔮` };
+    if (dossie.pokemon?.outland && CFG.evitarOutland) return { ok: false, motivo: 'é de Outland' };
+    const teto = dossie.item?.teto_do_jogador; if (teto && dossie.compra?.preco_unitario > teto) return { ok: false, motivo: `${cur(dossie.compra.preco_unitario)} acima do seu teto ${cur(teto)}` };
+    if (!(dossie.compra?.qtd > 0) || !(dossie.compra?.preco_unitario > 0)) return { ok: false, motivo: 'quantidade ou preço inválido' };
+    return { ok: true, motivo: c ? `lucro ~${cur(c.lucro_estimado)} (${c.margem_pct}%), ${c.vendas_referencia ?? '?'} vendas de referência` : 'dentro das regras' };
+  }
+  // estrategista local: espécies preferidas pelo estudo (giro × margem) e um resumo do momento, no lugar da rodada do Claude
+  function estrategiaLocal() {
+    const est = Object.values(E.estudoEsp || {}).filter((x) => x.moeda === 'gold' && !x.shiny && x.n >= 5 && x.porDia >= 1 && x.spot > 0 && !especieRuim(x.nome, false));
+    const top = est.sort((a, z) => z.spot - a.spot).slice(0, 6).map((x) => x.nome);
+    const vit = vagasPk(), fila = (E.filaVenda || []).length, casasV = (CFG.casas || []).filter((id) => !E.postos[`${id}:0`]?.pokemonId).length;
+    const vend = (E.real?.vendas || []).filter((x) => x.em > Date.now() - 86400_000).length;
+    const partes = [`${vend} venda(s) em 24 h`, `vitrine ${vit.usadas ?? '?'}/${CFG.vagasPk ?? 10}`, `${fila} na fila`, `${casasV} casa(s) vazia(s)`, `Coins ${curto(M.gold ?? 0)}`, `Gemas ${fmt(M.gemas ?? 0)}`];
+    const dicas = [];
+    if (fila > 12) dicas.push('a vitrine é o gargalo: preço rápido nos parados');
+    if (casasV && (M.gold ?? 0) < (CFG.reservaCoins || 0) + 50e6) dicas.push('casas vazias por Coins perto da reserva');
+    if (top.length) dicas.push(`melhores para girar: ${top.slice(0, 4).join(', ')}`);
+    aplicarDecisao({ resumo: `(estratégia local) ${partes.join(' · ')}${dicas.length ? ' — ' + dicas.join('; ') : ''}`, ajustes: top.length >= 3 ? { especiesPreferidas: top } : {} }, false);
+  }
   const NEGOCIADOR = `Você escreve, em nome do jogador, a resposta dele no chat de Comércio do jogo PokeIdle, para alguém que mandou mensagem sobre um anúncio dele.
 Antes de responder, leia a conversa inteira e entenda o que a pessoa quer de verdade: se perguntou algo (nível, nota, IVs, potência, qualidade, se é shiny, se ainda está à venda, se aceita menos, quando libera), responda ISSO primeiro, com os dados do anúncio; se fez uma oferta, negocie; se só cumprimentou, cumprimente e puxe para a venda.
 Jeito de escrever — o mais importante: tem que parecer uma pessoa digitando rápido no celular, não um atendente.
@@ -5583,7 +5665,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     E.negoc = E.negoc || {}; const st = (E.negoc[conversaId] = E.negoc[conversaId] || { respostas: 0, ultima: 0 });
     if (st.respostas >= CFG.negociarMaxRespostas) return avisoRaro('neg' + conversaId, `🤝 conversa com ${nick}: limite de ${CFG.negociarMaxRespostas} respostas — responda você`, 60);
     if (Date.now() - st.ultima < 15_000) return;
-    if (!CFG.claudeKey) return avisoRaro('negKey', '🤝 negociação precisa da chave da API do Claude', 60, 'erro');
+    if (!CFG.claudeKey && !semApi()) return avisoRaro('negKey', '🤝 negociação precisa da chave da API do Claude', 60, 'erro');
     await atualizarMeus(0);
     const a = M.meus.find((x) => String(x.id) === String(anuncioId)); if (!a) return;
     // histórico da conversa
@@ -5601,7 +5683,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const fx = a.ficha || {};
     const dados = { anuncio: nome, moeda: a.moeda === 'orb' ? 'Gemas' : 'Coins', preco_atual: a.preco, piso_secreto: piso, preco_rapido_de_mercado: alvo?.preco ?? null, preco_justo_de_mercado: alvo?.justo ?? null, pode_mudar_preco_em_minutos: minutos, preco_unitario: a.tipo === 'item',
       ficha: a.tipo === 'pokemon' ? { nivel: fx.level, nota: fx.nota, potencia: fx.potencia, qualidade: fx.quality, shiny: !!fx.shiny, ivs: fx.ivs, iv_total: fx.ivTotal, tm_elemental: fx.tmElemental || null, tm_aoe: !!fx.tmAoe } : null };
-    const r = await chamarClaude(CFG.claudeModelo || CFG.claudeModeloRapido, [{ role: 'user', content: `Dados (JSON): ${JSON.stringify(dados)}\nConversa:\n${conversa}` }], false, 1024, NEGOCIADOR, true);   // o modelo maior escreve mais natural (custa ~US$ 0,005 por resposta)
+    const r = semApi() ? { content: [{ type: 'text', text: JSON.stringify(negociadorLocal(dados, msgs, eu, st, a)) }] } : await chamarClaude(CFG.claudeModelo || CFG.claudeModeloRapido, [{ role: 'user', content: `Dados (JSON): ${JSON.stringify(dados)}\nConversa:\n${conversa}` }], false, 1024, NEGOCIADOR, true);   // o modelo maior escreve mais natural (custa ~US$ 0,005 por resposta)
     const txt = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');
     let d = null; try { const i = txt.indexOf('{'), j = txt.lastIndexOf('}'); d = JSON.parse(txt.slice(i, j + 1)); } catch {}
     if (!d?.resposta) return log('🤝 o Claude não devolveu uma resposta válida — não respondi', 'erro');
@@ -6489,7 +6571,12 @@ Recomende compras SOMENTE dentro de interesses_do_jogador (listas vazias = qualq
   async function cicloClaude(forcar = false) {
     if (!CFG.mod.claude) return;
     if (!E.estudoInicio) { E.estudoInicio = Date.now(); persistir(); log(`🎓 estudo inicial começou: ${CFG.estudoHoras} h coletando dados antes do Claude decidir`, 'ok'); }
-    if (!CFG.claudeKey) return;
+    if (semApi()) {
+      if (forcar !== 'manual' && Date.now() - (E.ultimoClaude || 0) < CFG.claudeIntervaloMin * 60_000) return;
+      E.ultimoClaude = Date.now(); persistir();
+      try { estrategiaLocal(); } catch (e) { log('🧠 estratégia local: ' + e.message, 'erro'); }
+      return;
+    }
     if (emEstudo()) { if (forcar === 'manual') log(`🎓 em estudo: ${Math.round(progressoEstudo() * 100)}% — o Claude decide em ${Math.ceil((E.estudoInicio + CFG.estudoHoras * 3600_000 - Date.now()) / 60000)} min`); return; }
     const primeira = !E.estudoConcluido;
     if (forcar !== 'manual' && Date.now() < (E.claudeEsperaAte || 0)) return;
@@ -6621,7 +6708,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
         dossie.item = { id, nome: E.nomesItens[id], media_7d: { coins: M.medias[id]?.gold?.media, gemas: M.medias[id]?.orb?.media }, menor_anuncio_agora: { coins: M.resumo[id]?.minGold, gemas: M.resumo[id]?.minOrb }, teto_do_jogador: tetoDoJogador(id, moeda) || null };
         if (id === ITEM.TOKEN) { const ev = evTokenGemas(); dossie.boss = { boss: CFG.bossKey, melhor_dia: ev && NOME_PREMIO[ev.premio], lucro_liquido_por_token_gemas: ev && +ev.liq.toFixed(2) }; }
       }
-      const r = await chamarClaude(CFG.claudeModeloRapido, [{ role: 'user', content: 'Compra para conferir (JSON):\n' + JSON.stringify(dossie) }], false, 1024, CONFERENTE, true);
+      const r = semApi() ? (() => { const d = conferenteLocal(dossie); return { content: [{ type: 'text', text: JSON.stringify({ decisao: d.ok ? 'SIM' : 'NAO', motivo: d.motivo }) }] }; })() : await chamarClaude(CFG.claudeModeloRapido, [{ role: 'user', content: 'Compra para conferir (JSON):\n' + JSON.stringify(dossie) }], false, 1024, CONFERENTE, true);
       // lê a decisão mesmo com markdown ou pontuação ("**SIM**", "Sim.", "SIM — motivo"); sem SIM/NAO claro = não compra
       let txt = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
       try { const i = txt.indexOf('{'), j = txt.lastIndexOf('}'); if (i >= 0 && j > i) { const d = JSON.parse(txt.slice(i, j + 1)); if (d.decisao) txt = `${d.decisao}\n${d.motivo || ''}`; } } catch {}
@@ -6958,7 +7045,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     $('#i-mods').innerHTML = mods.map(([k, r, i]) => `<button class="tg" data-mod="${k}">${ico(i)}<span>${r}</span><em></em></button>`).join('');
     $('#i-mods').querySelectorAll('[data-mod]').forEach((b) => (b.onclick = () => {
       const k = b.dataset.mod;
-      if (k === 'claude' && !CFG.claudeKey && !CFG.mod.claude) { abaAtual = 'claude'; pintar(); return alert('Cole sua chave da API do Claude na aba 🧠 Claude primeiro.'); }
+      if (k === 'claude' && !CFG.claudeKey && !semApi() && !CFG.mod.claude) { abaAtual = 'claude'; pintar(); return alert('Cole sua chave da API do Claude na aba 🧠 Claude primeiro.'); }
       CFG.mod[k] = !CFG.mod[k]; salvarCfg(); log(`${r(k)}: ${CFG.mod[k] ? 'ligado' : 'desligado'}`); pintar();
       function r(x) { return mods.find((m) => m[0] === x)[1]; }
     }));
@@ -7897,7 +7984,22 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       const v = verbos.filter((y) => y.i < m.index).pop() || verbos[0];
       for (const k of ks) if (!(k in a.mods)) a.mods[k] = v.on;
     }
-    return Object.keys(a.mods).length || 'ligado' in a ? a : null;
+    // 🧩 6.05: ajustes por texto, sem API
+    const cfg = {};
+    if (/casa barata/.test(x)) cfg.casaBarata = !/(deslig|desativ|sem|pare|para)\w* (a )?casa barata|casa barata (deslig|off|nao)/.test(x);
+    if (/vend\w* (tudo |so |sempre )?(em|por) coins/.test(x)) cfg.venderEmGemas = 'nunca';
+    else if (/vend\w* (tudo |so |sempre )?(em|por) gemas/.test(x)) cfg.venderEmGemas = 'sempre';
+    else if (/vend\w* (no|pelo) melhor|moeda que render mais/.test(x)) cfg.venderEmGemas = 'melhor';
+    const rs = x.match(/reserva(?: de coins)?(?: (?:para|pra|em|de))? (\d+(?:[.,]\d+)?)\s*(kk|m|mi|b|bi|k)?/);
+    if (rs) { const n = valorDoChat(rs[1] + (rs[2] || 'm'), 1e9, 'gold'); if (n >= 0) cfg.reservaCoins = n; }
+    if (/(pausa|pausar|pare|para|desliga\w*) (as )?compras/.test(x)) a.mods.compras = false;
+    if (/(volt\w*|liga\w*|retom\w*) (as |a )?compr/.test(x)) a.mods.compras = true;
+    if (/(liga\w*|ativ\w*|use) (a )?negocia/.test(x)) cfg.negociar = true;
+    if (/(deslig\w*|desativ\w*|pare de|para de) negocia/.test(x)) cfg.negociar = false;
+    if ('casaBarata' in cfg && !/\bas casas\b/.test(x)) delete a.mods.casas;                 // "casa barata" não é o módulo das casas
+    if (/(pausa|pausar|pare|para|desliga\w*) (as )?compras/.test(x) && !/\bo app\b/.test(x)) delete a.ligado;   // "pausar compras" não pausa o app
+    if (Object.keys(cfg).length) a.cfg = cfg;
+    return Object.keys(a.mods).length || 'ligado' in a || a.cfg ? a : null;
   }
   function boostsCurtos() {   // os boosts de XP que acabam em até 24 h (o "este boost" do pedido)
     return (M.bonusXp?.partes || []).filter((p) => p.ate && p.ate > Date.now() && p.ate - Date.now() < 24 * 3600_000).sort((a, z) => z.ate - a.ate);
@@ -7925,7 +8027,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
   async function interpretarPedido(texto) {
     const loc = interpretarLocal(texto);
     if (loc && !loc.erro) return { ...loc, como: 'local' };
-    if (!CFG.claudeKey) return { erro: loc?.erro || 'não entendi o pedido (e sem a chave do Claude não consigo interpretar pedidos diferentes) — tente algo como "por 2 h deixe na hunt, depois volte para o boss"' };
+    if (semApi() || !CFG.claudeKey) return { erro: loc?.erro || 'não entendi o pedido (e sem a chave do Claude não consigo interpretar pedidos diferentes) — tente algo como "por 2 h deixe na hunt, depois volte para o boss"' };
     const ctx = { agora: Date.now(), hora: new Date().toLocaleString('pt-BR'), boosts: (M.bonusXp?.partes || []).filter((p) => p.ate > Date.now()).map((p) => ({ id: p.id, ate: p.ate, faltaMin: Math.round((p.ate - Date.now()) / 60000) })), modulos: CFG.mod };
     try {
       const j = await chamarClaude(CFG.claudeModeloRapido, [{ role: 'user', content: `Contexto: ${JSON.stringify(ctx)}\nPedido: ${texto}` }], false, 600, PEDIDO_SIS, true);
@@ -7935,10 +8037,11 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
       return { cond: r.cond || { tipo: 'sempre', rot: 'a partir de agora' }, fazer: r.fazer || {}, depois: r.depois || null, resposta: r.resposta, como: 'claude' };
     } catch (e) { return { erro: 'não consegui interpretar agora: ' + e.message }; }
   }
-  const txtAcao = (a) => { if (!a) return 'nada'; const L = []; if ('ligado' in a) L.push(a.ligado ? 'ligar o app' : 'pausar o app'); for (const [k, v] of Object.entries(a.mods || {})) L.push(`${v ? 'ligar' : 'desligar'} ${({ boss: 'o boss', casas: 'as casas', sniperPk: 'o sniper de pokémon', sniperIt: 'o sniper de itens', compras: 'a lista de compras', claude: 'o Claude', prey: 'o Prey', hunt: 'a hunt automática' })[k] || k}`); return L.join(', ') || 'nada'; };
+  const txtAcao = (a) => { if (!a) return 'nada'; const L = []; if ('ligado' in a) L.push(a.ligado ? 'ligar o app' : 'pausar o app'); for (const [k, v] of Object.entries(a.mods || {})) L.push(`${v ? 'ligar' : 'desligar'} ${({ boss: 'o boss', casas: 'as casas', sniperPk: 'o sniper de pokémon', sniperIt: 'o sniper de itens', compras: 'a lista de compras', claude: 'o Claude', prey: 'o Prey', hunt: 'a hunt automática' })[k] || k}`); for (const [k, v] of Object.entries(a.cfg || {})) L.push(k === 'casaBarata' ? `${v ? 'ligar' : 'desligar'} a casa barata` : k === 'venderEmGemas' ? `vender ${v === 'nunca' ? 'em Coins' : v === 'sempre' ? 'em Gemas' : 'na moeda que render mais'}` : k === 'reservaCoins' ? `reserva de Coins em ${curto(v)}` : k === 'negociar' ? `${v ? 'ligar' : 'desligar'} a negociação no chat` : k); return L.join(', ') || 'nada'; };
   function aplicarAcao(a, regra, fase) {
     if (!a) return;
     for (const [k, v] of Object.entries(a.mods || {})) if (Object.prototype.hasOwnProperty.call(CFG.mod, k)) CFG.mod[k] = !!v;
+    for (const [k, v] of Object.entries(a.cfg || {})) if (['casaBarata', 'venderEmGemas', 'reservaCoins', 'negociar'].includes(k)) CFG[k] = v;   // 🧩 6.05: ajustes pedidos por texto
     salvarCfg();
     // boss desligado no meio de uma série: encerra a série (o app volta para a hunt quando o jogo confirma)
     if (a.mods && a.mods.boss === false && (M.bossAuto || M.emBoss) && !CFG.simulacao) { enviar({ t: 'boss.auto', ativo: false, key: CFG.bossKey }); setTimeout(() => { try { if (E.huntSlug && !M.emBoss) enviar({ t: 'hunt.select', slug: E.huntSlug }); } catch {} }, 8000); }
@@ -7946,8 +8049,15 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     log(`💬 pedido "${regra.texto.slice(0, 60)}": ${fase} — ${txtAcao(a)}`, 'ok');
     try { pintar(); } catch {}
   }
+  // 🧩 6.05: "status" responde na hora, sem API
+  function statusLocal() {
+    const vit = vagasPk(), fila = (E.filaVenda || []).length, casas = (CFG.casas || []).map((id) => { const p = E.postos[`${id}:0`]; return p?.pokemonId ? `${p.nome} Nv ${nivelDeXp(p.xp || 0)}` : 'vazia'; });
+    const vend = (E.real?.vendas || []).filter((x) => x.em > Date.now() - 86400_000).length;
+    return `Coins ${curto(M.gold ?? 0)} · Gemas ${fmt(M.gemas ?? 0)} · vitrine ${vit.usadas}/${CFG.vagasPk ?? 10} · ${fila} na fila · ${vend} venda(s) em 24 h · casas: ${casas.join(', ') || 'nenhuma'}${M.ligado ? '' : ' · APP PAUSADO'}`;
+  }
   async function novoPedido(texto) {
     texto = String(texto || '').trim().slice(0, 300); if (!texto) return { ok: false, erro: 'escreva o pedido' };
+    if (/^\s*(status|como (ta|esta)|resumo|situacao)\b/.test(normP(texto))) return { ok: true, resposta: statusLocal() };
     const r = await interpretarPedido(texto);
     if (r.erro) return { ok: false, erro: r.erro };
     const regra = { id: Date.now().toString(36), texto, criada: Date.now(), cond: r.cond, fazer: r.fazer, depois: r.depois, como: r.como, estado: 'ativa' };
@@ -8112,7 +8222,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
