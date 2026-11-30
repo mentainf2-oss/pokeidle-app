@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.07
+// @version      6.08
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.07';
+  const VERSAO_APP = '6.08';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3170,7 +3170,10 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     // 6.07 (pedido do jogador: "leve em consideração sempre o preço do Rayquaza, é o boss que eu faço — o que faz mais token por segundo"):
     // o boss é o da conta (Rayquaza, fixo) e o token vale pelo melhor de hoje e amanhã (o estoque gira em ~1 dia)
     const evs = [0, 1].map((d) => { const p = premioDe(pos, Date.now() + d * 86400_000); return { premio: p, d, liq: evBoss(p, par).liquidoG }; });
-    return evs.sort((a, z) => z.liq - a.liq)[0];
+    // o token comprado hoje pode ser usado hoje ou amanhã: vale o PIOR dos dias bons (dia de Tickets o app caça, não usa token) — assim
+    // os 2 🔮 de lucro ficam garantidos em qualquer um dos dois
+    const bons = evs.filter((x) => x.liq >= 3);
+    return bons.length ? bons.sort((a, z) => a.liq - z.liq)[0] : evs.sort((a, z) => z.liq - a.liq)[0];
   }
   // 6.06 (pedido do jogador: "enquanto der lucro de 2 gemas por token pode aumentar o preço de compra"): o teto automático é o que o
   // token rende líquido no melhor dos próximos 3 dias do seu boss MENOS o lucro mínimo (tokenLucroMinGemas, 2 🔮) — sobe e desce com os drops
