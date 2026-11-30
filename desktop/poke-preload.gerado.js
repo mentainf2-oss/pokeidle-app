@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.15 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.16 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.15
+// @version      6.16
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.15';
+  const VERSAO_APP = '6.16';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4583,7 +4583,7 @@ contextBridge.executeInMainWorld({
       if (a.preco > ref.prc.rapido * 0.9) return;                             // tem que custar menos que o "vender rápido": revende logo e com lucro
     }
     if (!ref || ref.n < (a.moeda === 'orb' ? 3 : CFG.snipeMinVendasRef)) return;
-    if (a.moeda === 'gold' && ref.como !== 'espécie') return;                 // snipe automático só com vendas da própria espécie
+    if (a.moeda === 'gold' && !String(ref.como || '').startsWith('espécie')) return;                 // snipe automático só com vendas da própria espécie
     if (estudoEvita(f.nome)) return avisoRaro('estEv' + f.nome, `📚 ${f.nome}: o estudo manda evitar (${M.estudo?.evitar?.[f.nome] || E.estudoDecisoes?.evitar?.[f.nome]}) — não compro`, 120);
     if (a.moeda === 'gold' && CFG.estudoAtivo && !f.shiny) { const vd = estudoVendasDia(f.nome); if (vd != null && vd < CFG.estudoVendasDiaMin) return; }   // vende pouco: demoraria a girar
     const ult = (a.moeda === 'orb' ? M.baseOrb : M.base).filter((v) => v.pokemonId === f.id && v.moeda === a.moeda).sort((x, z) => z.em - x.em)[0];
@@ -4743,7 +4743,7 @@ contextBridge.executeInMainWorld({
     const pensao = PENSAO_DIA * CFG.vendaDias;
     const opc = [];
     const fG = CFG.vendaRapida ? fatorRapidoAgora() : CFG.vendaFatorMediana;
-    if (!shiny && CFG.venderEmGemas !== 'sempre') { const r = precoMercado(nome, nv, nota, pot, iv); if (r && r.como === 'espécie') { const preco = r.preco * fG; opc.push({ moeda: 'gold', ref: r, preco, eq: preco * (1 - COMISSAO) - pensao }); } }
+    if (!shiny && CFG.venderEmGemas !== 'sempre') { const r = precoMercado(nome, nv, nota, pot, iv); if (r && String(r.como || '').startsWith('espécie')) { const preco = r.preco * fG; opc.push({ moeda: 'gold', ref: r, preco, eq: preco * (1 - COMISSAO) - pensao }); } }
     if (CFG.venderEmGemas !== 'nunca' || shiny) { const r = precoGemas(nome, nv, shiny, pot, nota, iv, ficha), vg = valorGema(); if (r && (vg || shiny) && (r.prc || r.n >= 5 || shiny)) { const preco = CFG.vendaRapida && r.rapido ? r.rapido : r.preco * CFG.vendaFatorMediana; opc.push({ moeda: 'orb', ref: r, preco, eq: liquidoVenda(preco, 'orb', 'pokemon') * (vg || 1) - pensao }); } }
     if (!opc.length && !shiny) { const r = precoMercado(nome, nv, nota, pot, iv); if (r) opc.push({ moeda: 'gold', ref: r, preco: r.preco * CFG.vendaFatorMediana, eq: r.preco * CFG.vendaFatorMediana * (1 - COMISSAO) - pensao }); }
     opc.sort((a, z) => z.eq - a.eq);
@@ -4946,7 +4946,7 @@ contextBridge.executeInMainWorld({
         if (a.moeda !== 'gold' || f.shiny || f.nome !== esp.nome || f.level > CFG.compraNivelMax || f.nota < CFG.compraNotaMin || a.preco > CFG.compraPrecoMax) continue;
         if (M.agendados.has(a.id) || Object.values(E.postos).some((x) => x?.pokemonId === f.id)) continue;
         const ref = precoMercado(f.nome, alvo, f.nota, f.potencia, f.ivTotal);
-        if (!ref || ref.como !== 'espécie' || ref.n < CFG.casaVendasMinAlvo) continue;
+        if (!ref || !String(ref.como || '').startsWith('espécie') || ref.n < CFG.casaVendasMinAlvo) continue;
         const venda = ref.preco * CFG.vendaFatorMediana;
         const lucro = venda * (1 - COMISSAO) - a.preco - PENSAO_DIA * CFG.vendaDias;
         const horas = xpH ? Math.max(0.5, (xpDoNivel(alvo) - (f.xp ?? xpDoNivel(f.level || 100))) / xpH) : null;
@@ -5345,7 +5345,7 @@ contextBridge.executeInMainWorld({
       const escada = (justo, rap) => (h < hJ ? justo : h < hR ? Math.round((justo + rap) / 2) : rap);
       const fase = h < hJ ? `preço justo (até ${hJ} h)` : h < hR ? `meio do justo e do rápido (${hJ}–${hR} h)` : `preço rápido (${hR} h+)`;
       if (a.moeda === 'orb') { let r = precoPrecificador(f), fg = fatorGemasAgora(); if (!r) return null; { const t = tetoDaEspecie(f.nome, f.shiny, f.nota); if (t && r.justo > t.p75) r = { ...r, justo: t.p75, rapido: Math.min(r.rapido, t.p50), esperar: Math.min(r.esperar, Math.round(t.p75 * 1.15)) }; } const rap = Math.round(r.rapido * fg); return { preco: Math.max(1, escada(r.justo, rap)), justo: r.justo, rapido: rap, h, ref: `precificador ${r.rapido}/${r.justo}/${r.esperar} 🔮${fg < 1 ? ` × ${fg} (giro)` : ''} — ${fase}` }; }
-      const r = precoMercado(f.nome, f.level, f.nota, f.potencia, a.ficha?.ivTotal ?? Object.values(f.ivs || {}).reduce((x, y) => x + y, 0)); if (!r || r.como !== 'espécie' || r.n < 3) return null;
+      const r = precoMercado(f.nome, f.level, f.nota, f.potencia, a.ficha?.ivTotal ?? Object.values(f.ivs || {}).reduce((x, y) => x + y, 0)); if (!r || !String(r.como || '').startsWith('espécie') || r.n < 3) return null;
       const fr = fatorRapidoAgora(), rap = Math.round(r.preco * fr); return { preco: escada(r.preco, rap), justo: r.preco, rapido: rap, h, ref: `mercado ${curto(r.preco)} × ${fr}${emGiro() ? ' (giro)' : ''} — ${fase}` };
     }
     const p = precoRapidoItem(a.itemId, a.moeda, a.id); if (!p) return null;
@@ -5500,7 +5500,7 @@ contextBridge.executeInMainWorld({
     }
     if (t || ag - desdeQuando(a) < (emGiro() ? Math.min(CFG.trocarParaCoinsH, CFG.giroTrocaH) : CFG.trocarParaCoinsH) * 3600_000) return false;
     const f = a.ficha; if (!f) return false;
-    const r = precoMercado(f.nome, f.level, f.nota, f.potencia, f.ivTotal); if (!r || r.como !== 'espécie' || r.n < 3) return false;   // sem referência em Coins: fica em Gemas
+    const r = precoMercado(f.nome, f.level, f.nota, f.potencia, f.ivTotal); if (!r || !String(r.como || '').startsWith('espécie') || r.n < 3) return false;   // sem referência em Coins: fica em Gemas
     const c = custoDoAnuncio(a), cb = cambioImplicito()?.taxa || 0; if (!cb) return false;
     const custoC = c ? c.custo * cb : 0;                                     // custo do anúncio vem na moeda dele (Gemas)
     const piso = Math.ceil((custoC * 1.03 + PENSAO_DIA * CFG.vendaDias) / (1 - COMISSAO));
@@ -6332,7 +6332,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       if (T.em) { if (tem < T.tem) { T.n = 0; T.em = 0; T.pausas = 0; } else if (Date.now() - T.em > 90_000) { if (freou) T.em = 0; else { T.n++; T.em = 0; } } }
       if (T.n >= 2) {
         // 6.15: no máximo 60 min (com o boss sem parar os drops se acumulam; 4 h deixava 5 TM Disk Piece e 2 Mega parados na HRNF)
-        const pausa = Math.min(60, 30 * 2 ** (T.pausas || 0)) * 60_000;
+        const pausa = 30 * 60_000;   // 6.16 (pedido do jogador): tenta de novo a cada 30 min
         if (Date.now() - (T.pausaEm ||= Date.now()) < pausa) { const er = M.ultimoErroJogo && Date.now() - M.ultimoErroJogo.em < 40 * 60_000 ? ` (o jogo disse: "${M.ultimoErroJogo.txt}")` : ''; avisoRaro('dropRecusa' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: o jogo não aceitou o anúncio 2 vezes${er} — tento de novo em ${Math.round(pausa / 60_000)} min`, 30, 'erro'); continue; }
         T.n = 0; T.pausaEm = 0; T.pausas = (T.pausas || 0) + 1;
       }
@@ -6406,7 +6406,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       return alvo;
     }
     const pontos = [];
-    for (let L = 300; L <= CFG.nivelMaxCasa; L += 50) { const r = precoMercado(p.nome, L, p.nota, p.pot, p.iv); if (r && r.como === 'espécie' && r.n >= 3) pontos.push({ L, v: r.preco }); }
+    for (let L = 300; L <= CFG.nivelMaxCasa; L += 50) { const r = precoMercado(p.nome, L, p.nota, p.pot, p.iv); if (r && String(r.como || '').startsWith('espécie') && r.n >= 3) pontos.push({ L, v: r.preco }); }
     let alvo = base, como = 'padrão da casa';
     if (pontos.length) { const max = Math.max(...pontos.map((x) => x.v)); const melhor = pontos.find((x) => x.v >= max * 0.97); alvo = melhor.L; como = `vale ~${curto(melhor.v)} no Nv ${melhor.L} (melhor preço até ${CFG.nivelMaxCasa})`; }
     M.alvoCache[k] = { em: Date.now(), alvo, como };
