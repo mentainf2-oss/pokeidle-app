@@ -1105,9 +1105,9 @@ function openPokeDrawer() {
   card.append(rowOpt('Painel do Idleterino', 'Faixa: um resumo em cima de cada conta, fora do jogo. Estoque: quanto ainda tem na mochila, no GASTOS do modo Economia.', pn));
   const om = el('select');
   for (const [v, l] of [[0, 'Desligado'], [700, 'Cresceu 700 MB'], [900, 'Cresceu 900 MB'], [1200, 'Cresceu 1,2 GB'], [1500, 'Cresceu 1,5 GB']]) { const op = el('option', null, l); op.value = v; om.append(op); }
-  om.value = String(s.optimizeMb ?? 900);
+  om.value = String(s.optimizeMb ?? 0);
   om.onchange = async () => { S.poke = await call('poke:optimizeMb', Number(om.value)); };
-  card.append(rowOpt('Otimizar ao pesar', 'A conta que fica na tela vai juntando memória enquanto o jogo se desenha (~800 MB por hora no Economia). Cresceu mais que isso desde que abriu (o PokeIdle App já abre com uns 800 MB de dados) e você não mexe nela há 2 min: o app reabre a conta sozinho (pisca uns segundos, a hunt continua). No máximo 1 vez a cada 45 min por conta.', om));
+  card.append(rowOpt('Otimizar ao pesar', 'Vem DESLIGADO: sem ele, o app não recarrega nada sozinho. Ligado: a conta que fica na tela vai juntando memória enquanto o jogo se desenha (~800 MB por hora no Economia); quando ela cresce mais que isso desde que abriu (o PokeIdle App já abre com uns 800 MB de dados) e ninguém mexe nela há 2 min, o app reabre essa conta (pisca uns segundos, a hunt continua). No máximo 1 vez a cada 45 min por conta.', om));
   card.append(rowOpt('Otimizar sozinho', 'Com horas aberta, a página do jogo vai acumulando memória e CPU (mesmo no modo Economia). O app fecha e abre cada conta num processo novo de tempos em tempos, uma por vez. Não perde o login nem a contagem da sessão. Acontece sempre no tempo escolhido.', o, true));
   $('#drawer').hidden = false;
 }
@@ -1597,7 +1597,7 @@ window.idle.on('poke:resumo', (r) => { if (!S.poke) return; S.poke.resumos = { .
 window.idle.on('poke:abrir', (p) => { S.poke = p; go('poke'); });
 window.idle.on('poke:relayout', () => { if (page === 'poke') pokeView($('#drawer').hidden && $('#modal').hidden); });
 window.idle.on('app:state', (a) => { S.app = a; refreshAll(); });
-setInterval(() => { if (page === 'home') renderHome(); }, 20000);
+setInterval(() => { if (page === 'home' && !document.hidden) renderHome(); }, 20000); // janela escondida/minimizada: não redesenha à toa
 
 (async () => {
   S.app = await call('app:state');

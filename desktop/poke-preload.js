@@ -34,7 +34,8 @@ contextBridge.executeInMainWorld({
     // ---- estado leve do jogador: o que a sugestão de hunt e o PvP precisam ----
     const jogo = { hunts: null, tabelaTipos: null, amp: 1.5, multHp: 5, eu: {}, pks: new Map(), keys: [] };
     const CAMPOS_EU = ['diaSazonal', 'guild', 'xp', 'xpNivel', 'xpProximo', 'gold', 'orbs', 'nick', 'level', 'activeId', 'bicicleta', 'pvp', 'pvpRank', 'pvpPosicao', 'pvpHistorico', 'pvpTime', 'huntSlug', 'hunt', 'huntAtual', 'area', 'outlandTier'];
-    const DUELO = (k) => ({ ivs: k.ivs || null, quality: k.quality ?? k.qualidade ?? null, potencia: k.potencia ?? null, refino: k.refino || null, tmElemental: k.tmElemental || null, tmFisico: !!k.tmFisico });
+    // desmoralizado (jogo 1.498): o ginasios.mjs do jogo já tira os 10% de dano quando o campo chega até ele.
+    const DUELO = (k) => ({ ivs: k.ivs || null, quality: k.quality ?? k.qualidade ?? null, potencia: k.potencia ?? null, refino: k.refino || null, tmElemental: k.tmElemental || null, tmFisico: !!k.tmFisico, ...(k.desmoralizado === true ? { desmoralizado: true } : {}) });
     const slimPk = (k) => ({
       ...DUELO(k),
       id: k.id, speciesId: k.speciesId, level: Number(k.level) || 0, shiny: !!k.shiny, starter: !!k.starter,
@@ -153,9 +154,31 @@ contextBridge.executeInMainWorld({
       const ini = new Map();
       for (let i = 0; i + 2 < (rep.inicio || []).length; i += 3) ini.set(rep.inicio[i], { cx: rep.inicio[i + 1], cy: rep.inicio[i + 2] });
       const st = new Map(atores.map((a) => [a.s, { dano: 0, recebido: 0, abates: 0, golpes: 0, superEf: 0, caiu: null, maior: null, ultimoQueBateu: null }]));
+      const porSlotZ = new Map(atores.map((a) => [a.s, a]));
       const tabela = rep.golpes || [];
+      // 💥 Z-MOVES (29/11/2026, para o Planejador aprender em quem o Z-Move cai): a cada Z-Move, a casa de quem soltou e de
+      // quem levou, a vida do alvo e se ele era o de MENOS vida e o mais PERTO do atacante (pelas casas do começo) entre os
+      // vivos do lado dele. Os replays públicos não têm a posição; os das suas partidas têm.
+      const hp = new Map(atores.map((a) => [a.s, Number(a.mhp) || 0]));
+      const ladoDe = new Map(atores.map((a) => [a.s, a.g]));
+      const zmoves = [];
+      const distIni = (a, b) => { const p = ini.get(a), q2 = ini.get(b); return p && q2 ? Math.max(Math.abs(p.cx - q2.cx), Math.abs(p.cy - q2.cy)) : null; };
       for (const q of rep.quadros || []) {
         for (let i = 0; q.a && i + 5 < q.a.length; i += 6) {
+          const gZ = tabela[q.a[i + 2]];
+          if (gZ && /^z-move/i.test(String(gZ.n || '')) && zmoves.length < 30 && ladoDe.has(q.a[i]) && ladoDe.has(q.a[i + 1])) {
+            const alvo = q.a[i + 1], g = ladoDe.get(alvo);
+            const vivos = atores.filter((a) => a.g === g && (hp.get(a.s) || 0) > 0);
+            const pctDe = (s) => { const a = porSlotZ.get(s); return a && a.mhp ? (hp.get(s) || 0) / a.mhp : 1; };
+            const menor = vivos.length ? vivos.reduce((m, a) => ((hp.get(a.s) || 0) < (hp.get(m.s) || 0) ? a : m)) : null;
+            const ds = vivos.map((a) => ({ s: a.s, d: distIni(q.a[i], a.s) })).filter((x) => x.d != null);
+            const dMin = ds.length ? Math.min(...ds.map((x) => x.d)) : null;
+            const pA = ini.get(q.a[i]), pB = ini.get(alvo);
+            zmoves.push({ t: q.t, meu: ladoDe.get(q.a[i]) === meu, de: (porSlotZ.get(q.a[i]) || {}).n || '', para: (porSlotZ.get(alvo) || {}).n || '',
+              casaDe: pA ? casaDaTile(pA.cx, pA.cy, ladoDe.get(q.a[i])) : null, casaPara: pB ? casaDaTile(pB.cx, pB.cy, g) : null,
+              vida: Math.round(pctDe(alvo) * 100), menorVida: !!(menor && menor.s === alvo), maisPerto: dMin != null && distIni(q.a[i], alvo) === dMin, vivos: vivos.length });
+          }
+          if (hp.has(q.a[i + 1])) hp.set(q.a[i + 1], Math.max(0, (hp.get(q.a[i + 1]) || 0) - (Number(q.a[i + 3]) || 0)));
           const de = st.get(q.a[i]), para = st.get(q.a[i + 1]), dano = Number(q.a[i + 3]) || 0, ef = (Number(q.a[i + 4]) || 100) / 100;
           if (de) { de.dano += dano; de.golpes++; if (!de.maior || dano > de.maior.dano) de.maior = { dano, golpe: (tabela[q.a[i + 2]] || {}).n || '', tipo: (tabela[q.a[i + 2]] || {}).t || '', ef }; }
           if (para) { para.recebido += dano; if (ef >= 2) para.superEf++; para.ultimoQueBateu = q.a[i]; }
@@ -173,7 +196,7 @@ contextBridge.executeInMainWorld({
       return { id: p.id ?? null, em: Date.now(), venci: !!p.venci, delta: Number(p.delta) || 0, pontos: p.pontos ?? null, posicao: p.posicao ?? null,
         promoveu: !!p.promoveu, rebaixou: !!p.rebaixou, dur: rep.dur || null,
         oponente: { nick: (p.oponente && p.oponente.nick) || dono(1 - meu), pontos: p.oponente ? p.oponente.pontos ?? null : null },
-        eu: { nick: dono(meu), pks: lado(meu) }, ele: { nick: dono(1 - meu), pks: lado(1 - meu) } };
+        eu: { nick: dono(meu), pks: lado(meu) }, ele: { nick: dono(1 - meu), pks: lado(1 - meu) }, zmoves };
     }
     function guardarPartida(p) {
       if (p.amistoso) return;
@@ -1843,10 +1866,33 @@ contextBridge.executeInMainWorld({
       };
     }
 
-    async function huntRank(opts) {
+    async function huntRankCalc(opts) {
       // Primeiro o /hunt (a referência); sem ele nesta conta, o cálculo próprio.
       try { const r = await huntRankPeloHunt(opts); if (r) return r; } catch {}
       return huntRankProprio(opts);
+    }
+    // ⚡ MELHOR HUNT GUARDADA (29/11/2026, mapa de desempenho: o cálculo trava a página ~0,9 s e rodava a cada 2 min em
+    // cada conta, igual toda vez). Só refaz quando muda o que mexe no resultado — o pokémon em campo (e o nível dele em
+    // degraus de 25), o Z-Move, a hunt, a bike, o bônus de XP, a TIPAGEM DO DIA (o dono: "ler o clima do dia uma vez") e o
+    // nível do treinador em degraus de 50 — ou a cada 15 min (o ritmo medido da sessão vai entrando).
+    let hrCache = null;
+    function chaveHunt() {
+      const act = jogo.pks.get(jogo.eu.activeId);
+      const b = jogo.eu.bicicleta;
+      return [jogo.eu.activeId, act ? Math.floor((Number(act.level) || 0) / 25) : 0, (act && act.el) || '', huntAtualSlug() || '', (b && b.equipadaRar) || '',
+        bonusXp ? Math.round(bonusXp.tr * 100) : 100, JSON.stringify(jogo.eu.diaSazonal == null ? null : jogo.eu.diaSazonal), Math.floor((Number(jogo.eu.level) || 0) / 50),
+        (jogo.hunts || []).length, window.__pokeidleHunt ? 1 : 0].join('|');
+    }
+    async function huntRank(opts) {
+      if (opts) return huntRankCalc(opts); // pedidos especiais (todas as hunts, teste do AoE) não usam a guardada
+      const chave = chaveHunt();
+      if (hrCache && hrCache.chave === chave && Date.now() - hrCache.em < 15 * 60 * 1000) {
+        try { const act = jogo.pks.get(jogo.eu.activeId); if (act) medirSessao(huntAtualSlug(), act.id); } catch {}
+        return hrCache.r;
+      }
+      const r = await huntRankCalc();
+      if (r && r.pronto && !r.semPokemon) hrCache = { chave, em: Date.now(), r };
+      return r;
     }
     async function huntRankProprio(opts) {
       if (!jogo.hunts || !jogo.tabelaTipos) return { pronto: false };

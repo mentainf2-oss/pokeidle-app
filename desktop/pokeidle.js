@@ -95,13 +95,18 @@ const READ_SCRIPT = `(() => {
 
 module.exports = function createPokeIdle(ctx) {
   const configPath = () => path.join(app.getPath('userData'), 'pokeidle.json');
-  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: false, autoFreezeMin: 0, optimizeEvery: 0, optimizeMb: 900 };
+  // optimizeMb (Otimizar ao pesar) DESLIGADO de fábrica (o dono, 29/11/2026: "isso tá trazendo comentários de desinformação,
+  // 'tá dando reload toda hora'"): quem quiser liga nos Ajustes.
+  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: false, autoFreezeMin: 0, optimizeEvery: 0, optimizeMb: 0 };
   let config = { ...DEFAULT };
   // Lê o arquivo DENTRO do mesmo objeto: quem recebeu `config` antes do start() (o Trader) continua apontando para ele.
   // (Antes trocava o objeto, e o Trader ficava gravando num objeto que nunca ia para o disco: tudo voltava ao abrir.)
   const loadConfig = () => {
     try {
       const novo = { ...DEFAULT, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) };
+      // Quem veio da 0.3.59–0.3.63 com o 900 MB que vinha de fábrica passa para desligado (uma vez só). Quem escolheu outro
+      // limite de propósito (700, 1,2 GB, 1,5 GB) continua com ele.
+      if (!novo.otimPesarV2) { if (Number(novo.optimizeMb) === 900) novo.optimizeMb = 0; novo.otimPesarV2 = true; }
       for (const k of Object.keys(config)) delete config[k];
       Object.assign(config, novo);
     } catch {}
@@ -884,7 +889,8 @@ module.exports = function createPokeIdle(ctx) {
     if (!compsCache) compsCache = readJson(compsPath(), null);
     // v2 (28/11/2026): a página do ladder começa em 0 — a 1 é do 51º ao 100º (a leitura antiga não era o top 50).
     if (compsCache && compsCache.v !== 2) compsCache = null;
-    if (compsCache && !forcar && Date.now() - compsCache.em < 6 * 3600 * 1000) return compsCache;
+    // 2 h (29/11/2026): as passivas entraram e o meta do top está mudando rápido (antes 6 h).
+    if (compsCache && !forcar && Date.now() - compsCache.em < 2 * 3600 * 1000) return compsCache;
     if (compsLendo) return compsLendo;
     compsLendo = (async () => {
       const api = async (rota, q) => { const u = new URL(`https://pokeidle.io/tracker/api/${rota}`); for (const [k, v] of Object.entries(q || {})) u.searchParams.set(k, String(v)); const r = await fetch(u, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(`tracker ${rota} ${r.status}`); return r.json(); };
