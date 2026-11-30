@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.09 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.10 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.09
+// @version      6.10
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.09';
+  const VERSAO_APP = '6.10';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5897,38 +5897,65 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (d === norm2('Bronze Boss Token')) return ITEM.TOKEN;
     return null;
   }
+  // 6.10 (pedido do jogador: "utilize o histórico real de quanto custaram estes tokens exatos, e não o preço médio de todos"): o estoque
+  // é uma fila de LOTES com o preço real de cada compra (pelo histórico do jogo) e cada luta gasta o token mais antigo (primeiro que
+  // entra, primeiro que sai). Os tokens que a conta já tem são as compras mais recentes do histórico, até fechar a quantidade.
+  const emGHist = (v, m) => { const cb = cambioImplicito()?.taxa || 0; return m === 'orb' ? v : cb ? v / cb : 0; };
+  const comprasToken = () => (E.real?.compras || []).filter((l) => l.id != null && itemDoHist(l) === ITEM.TOKEN && Number(l.bruto) > 0);
   function livroBoss() {
-    const L = (E.bossLivro ||= { ids: {}, dias: {}, estoque: null });
-    if (!L.estoque) { const med = E.relBoss?.tokens?.medioEmGemas || M.resumo?.[ITEM.TOKEN]?.minOrb || 5; L.estoque = { qtd: Number(M.tokens || 0), custoG: Number(M.tokens || 0) * med, desde: Date.now() }; }
+    const L = (E.bossLivro ||= { ids: {}, dias: {} });
+    if (L.v !== 2 && M.tokens != null && E.real) {
+      L.v = 2; L.desde = Date.now(); L.ids = {}; L.dias = {}; delete L.estoque;
+      const cs = comprasToken().sort((x, z) => z.em - x.em);   // mais nova primeiro
+      let falta = Number(M.tokens || 0); const lotes = [];
+      for (const l of cs) {
+        L.ids['c' + l.id] = l.em;
+        if (falta <= 0) continue;
+        const q = Math.min(falta, Number(l.qtd) || 1); lotes.unshift({ qtd: q, unitG: emGHist(Number(l.bruto), l.moeda) / (Number(l.qtd) || 1), em: l.em }); falta -= q;
+      }
+      if (falta > 0) lotes.unshift({ qtd: falta, unitG: lotes[0]?.unitG ?? (E.relBoss?.tokens?.medioEmGemas || 5), em: 0, estimado: true });
+      L.lotes = lotes;
+      log(`📒 livro do boss: ${fmt(Number(M.tokens || 0))} tokens no estoque com o custo real das compras mais recentes${falta > 0 ? ` (${fmt(falta)} sem compra no histórico, pelo preço mais antigo achado)` : ''} — média ${(estoqueBoss(L).medio ?? 0).toFixed(2)} 🔮`, 'ok');
+      persistir();
+    }
+    L.lotes ||= [];
     return L;
+  }
+  function estoqueBoss(L = livroBoss()) { const q = (L.lotes || []).reduce((t, x) => t + x.qtd, 0), c = (L.lotes || []).reduce((t, x) => t + x.qtd * x.unitG, 0); return { qtd: q, custoG: c, medio: q ? c / q : null, proximo: L.lotes?.[0]?.unitG ?? null }; }
+  function gastarToken(L, n = 1) {   // primeiro que entra, primeiro que sai: devolve o custo dos n tokens
+    let custo = 0, falta = n;
+    while (falta > 0 && L.lotes.length) { const x = L.lotes[0], q = Math.min(falta, x.qtd); custo += q * x.unitG; x.qtd -= q; falta -= q; if (x.qtd <= 0) L.lotes.shift(); }
+    if (falta > 0) custo += falta * (L.ultimoUnit ?? M.resumo?.[ITEM.TOKEN]?.minOrb ?? 5);   // sem lote anotado: o último preço pago
+    return custo;
   }
   const livroDia = (t) => { const L = livroBoss(), k = diaBRT(t); return (L.dias[k] ||= { lutas: 0, tokComprados: 0, tokGastoG: 0, custoUsadosG: 0, drops: {}, vendas: {} }); };
   function livroBossDoHistorico() {
     if (!E.real) return;
-    const L = livroBoss(), cb = cambioImplicito()?.taxa || 0, emG = (v, m) => (m === 'orb' ? v : cb ? v / cb : 0);
+    const L = livroBoss(); if (L.v !== 2) return;
     let mud = 0;
-    for (const l of E.real.compras || []) {
-      if (l.id == null || L.ids['c' + l.id] || l.em < (L.estoque.desde || 0) - 60_000) continue;
-      if (itemDoHist(l) !== ITEM.TOKEN) continue;
-      L.ids['c' + l.id] = l.em; const q = Number(l.qtd) || 1, g = emG(Number(l.bruto) || 0, l.moeda);
-      L.estoque.qtd += q; L.estoque.custoG += g; const d = livroDia(l.em); d.tokComprados += q; d.tokGastoG += g; mud++;
+    for (const l of comprasToken()) {
+      if (L.ids['c' + l.id] || l.em < (L.desde || 0) - 10 * 60_000) continue;
+      L.ids['c' + l.id] = l.em; const q = Number(l.qtd) || 1, g = emGHist(Number(l.bruto) || 0, l.moeda);
+      L.lotes.push({ qtd: q, unitG: g / q, em: l.em }); L.ultimoUnit = g / q;
+      const d = livroDia(l.em); d.tokComprados += q; d.tokGastoG += g; mud++;
     }
     for (const l of E.real.vendas || []) {
-      if (l.id == null || L.ids['v' + l.id] || l.em < (L.estoque.desde || 0) - 60_000) continue;
+      if (l.id == null || L.ids['v' + l.id] || l.em < (L.desde || 0) - 60_000) continue;
       const id = itemDoHist(l); if (!DROPS_BOSS().includes(id)) continue;
-      L.ids['v' + l.id] = l.em; const q = Number(l.qtd) || 1, g = emG(Number(l.liquido) || 0, l.moeda);
+      L.ids['v' + l.id] = l.em; const q = Number(l.qtd) || 1, g = emGHist(Number(l.liquido) || 0, l.moeda);
       const v = (livroDia(l.em).vendas[id] ||= { qtd: 0, liqG: 0 }); v.qtd += q; v.liqG += g; mud++;
     }
-    // o inventário manda: se o estoque anotado se afastou do que a conta tem (compra que o histórico não trouxe), acerta pelo custo médio
-    const tem = Number(M.tokens); if (isFinite(tem) && tem >= 0 && Math.abs(tem - L.estoque.qtd) > 20) { const med = L.estoque.qtd > 0 ? L.estoque.custoG / L.estoque.qtd : 5; L.estoque.qtd = tem; L.estoque.custoG = tem * med; }
+    // o inventário manda: estoque anotado longe do que a conta tem (token usado ou comprado sem o app ver) — acerta pelos lotes
+    const tem = Number(M.tokens), est = estoqueBoss(L);
+    if (isFinite(tem) && tem >= 0 && Math.abs(tem - est.qtd) > 20) { if (tem < est.qtd) gastarToken(L, est.qtd - tem); else L.lotes.push({ qtd: tem - est.qtd, unitG: L.ultimoUnit ?? est.medio ?? 5, em: Date.now(), estimado: true }); mud++; }
     for (const [k, t] of Object.entries(L.ids)) if (Date.now() - t > 21 * 86400_000) delete L.ids[k];
     const ks = Object.keys(L.dias).sort(); while (ks.length > 60) delete L.dias[ks.shift()];
     if (mud) persistir();
   }
   function livroBossLuta(drops) {
-    const L = livroBoss(), d = livroDia(Date.now());
-    const med = L.estoque.qtd > 0 ? L.estoque.custoG / L.estoque.qtd : (E.relBoss?.tokens?.medioEmGemas || 5);
-    d.lutas++; d.custoUsadosG += med; L.estoque.qtd = Math.max(0, L.estoque.qtd - 1); L.estoque.custoG = Math.max(0, L.estoque.custoG - med);
+    const L = livroBoss(); if (L.v !== 2) return;
+    const d = livroDia(Date.now());
+    d.lutas++; d.custoUsadosG += gastarToken(L, 1);
     for (const x of drops || []) if (x.itemId && DROPS_BOSS().includes(Number(x.itemId))) d.drops[x.itemId] = (d.drops[x.itemId] || 0) + (x.qtd || 1);
   }
   function resumoLivroBoss(dias = 14) {
@@ -5938,7 +5965,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       const ganhos = Object.entries(d.drops).reduce((t, [id, n]) => t + n * (precoGemaItem(id) || 0) * (1 - COMISSAO), 0), qg = Object.values(d.drops).reduce((t, n) => t + n, 0);
       out.push({ dia: k, lutas: d.lutas, tokComprados: d.tokComprados, precoMedioCompra: d.tokComprados ? d.tokGastoG / d.tokComprados : null, custoUsados: d.custoUsadosG, dropsGanhos: qg, dropsValor: ganhos, vendidos: qv, recebido: vend, lucroRealizado: vend - d.custoUsadosG, lucroDosDrops: ganhos - d.custoUsadosG, drops: d.drops, vendas: d.vendas });
     }
-    return { dias: out, estoque: { qtd: L.estoque.qtd, medio: L.estoque.qtd ? L.estoque.custoG / L.estoque.qtd : null } };
+    const est = estoqueBoss(L); return { dias: out, estoque: { qtd: est.qtd, medio: est.medio, proximo: est.proximo } };
   }
   function registrarLutaBoss(venceu, drops) {
     try { livroBossLuta(drops); } catch (e) { console.warn('[PKApp] livro do boss', e); }
@@ -7787,7 +7814,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
           const tot = lv.dias.reduce((t, d) => ({ lutas: t.lutas + d.lutas, custo: t.custo + d.custoUsados, rec: t.rec + d.recebido, val: t.val + d.dropsValor, comp: t.comp + d.tokComprados }), { lutas: 0, custo: 0, rec: 0, val: 0, comp: 0 });
           $('#b-livro').innerHTML = lv.dias.length ? `<table><tr><th>Dia</th><th class="num">Lutas</th><th class="num">Tokens comprados</th><th class="num">Custo dos usados</th><th class="num">Drops ganhos</th><th class="num">Vendidos (líquido)</th><th class="num">Lucro realizado</th><th class="num">Lucro dos drops do dia</th></tr>${lv.dias.map((d) => `<tr><td>${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</td><td class="num">${fmt(d.lutas)}</td><td class="num">${d.tokComprados ? `${fmt(d.tokComprados)} a ${d.precoMedioCompra.toFixed(2)} 🔮` : '—'}</td><td class="num">${g(d.custoUsados)}${d.lutas ? ` <span class="mudo">(${(d.custoUsados / d.lutas).toFixed(2)}/luta)</span>` : ''}</td><td class="num" title="${esc(Object.entries(d.drops).map(([id, n]) => `${n} ${E.nomesItens[id] || id}`).join(' · '))}">${fmt(d.dropsGanhos)} <span class="mudo">(~${g(d.dropsValor)})</span></td><td class="num" title="${esc(Object.entries(d.vendas).map(([id, v]) => `${v.qtd} ${E.nomesItens[id] || id}: ${Math.round(v.liqG)} 🔮`).join(' · '))}">${fmt(d.vendidos)} · ${g(d.recebido)}</td><td class="num">${sg(d.lucroRealizado)}</td><td class="num">${sg(d.lucroDosDrops)}</td></tr>`).join('')}
             <tr><th>Total</th><th class="num">${fmt(tot.lutas)}</th><th class="num">${fmt(tot.comp)}</th><th class="num">${g(tot.custo)}</th><th class="num">~${g(tot.val)}</th><th class="num">${g(tot.rec)}</th><th class="num">${sg(tot.rec - tot.custo)}</th><th class="num">${sg(tot.val - tot.custo)}</th></tr></table>
-            <p class="mudo" style="margin:4px 0 0">Estoque: ${fmt(lv.estoque.qtd)} tokens a ${lv.estoque.medio != null ? lv.estoque.medio.toFixed(2) : '—'} 🔮 de custo médio (cada luta gasta 1 token por esse custo). Vendidos = o que os drops renderam de verdade no histórico do jogo, já sem a comissão (Coins em 🔮 pelo câmbio). "Lucro dos drops do dia" = os drops que saíram naquele dia pelo preço de agora − o custo dos tokens usados.</p>` : '<p class="mudo">Começa a anotar a partir de agora (compras de token e vendas de drops pelo histórico do jogo, a cada 10–30 min; cada luta na hora).</p>';
+            <p class="mudo" style="margin:4px 0 0">Estoque: ${fmt(lv.estoque.qtd)} tokens que custaram ${lv.estoque.medio != null ? lv.estoque.medio.toFixed(2) : '—'} 🔮 em média; o próximo a ser usado custou ${lv.estoque.proximo != null ? lv.estoque.proximo.toFixed(2) : '—'} 🔮 (cada luta gasta o token mais antigo pelo preço real que ele custou). Vendidos = o que os drops renderam de verdade no histórico do jogo, já sem a comissão (Coins em 🔮 pelo câmbio). "Lucro dos drops do dia" = os drops que saíram naquele dia pelo preço de agora − o custo dos tokens usados.</p>` : '<p class="mudo">Começa a anotar a partir de agora (compras de token e vendas de drops pelo histórico do jogo, a cada 10–30 min; cada luta na hora).</p>';
         } catch (e) { $('#b-livro').textContent = 'livro do boss: ' + e.message; }
         const t2 = estudoToken(), meu = tetoDoJogador(ITEM.TOKEN, 'orb');
         $('#b-tok').innerHTML = `<table><tr><th>Dia</th><th>Prêmio</th><th class="num">Rende por token (agora / 7 d)</th></tr>${t2.dias.map((x) => `<tr class="${x.premio === 'tickets' ? 'ruim' : ''}"><td>${['Hoje', 'Amanhã', 'Depois'][x.d]}</td><td>${NOME_PREMIO[x.premio]}</td><td class="num">${x.agora.toFixed(2)} / ${x.media.toFixed(2)} 🔮</td></tr>`).join('')}</table>
