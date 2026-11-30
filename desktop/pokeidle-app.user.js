@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      5.98
+// @version      5.99
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '5.98';
+  const VERSAO_APP = '5.99';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -69,7 +69,7 @@
     // giro rápido da vitrine (no evento de XP upar é barato: vender mais rápido, com menos lucro por pokémon)
     // estudo contínuo do mercado: o que vale, o que vende rápido e o que deu lucro decide o que comprar
     estudoAtivo: true, estudoVendasDiaMin: 3, estudoHorasLenta: 36,
-    xpShareAuto: true, vagasCasaFixas: 2, rotacaoVitrineH: 48, venderShinyCapturado: true, venderCapturas: true, venderCapturaMin: 15000000, girarGemas: true, gemasMargem: 0.02, girarGemasH: 12, casasAuto: true, evoluirAuto: true,     // 5.79: giro da vitrine (sem favorito há 48 h)
+    xpShareAuto: true, vagasCasaFixas: 0, rotacaoVitrineH: 48, venderShinyCapturado: true, venderCapturas: true, venderCapturaMin: 15000000, girarGemas: true, gemasMargem: 0.02, girarGemasH: 12, casasAuto: true, evoluirAuto: true,     // 5.79: giro da vitrine (sem favorito há 48 h)
                              // 5.72: 2 vagas da vitrine sempre guardadas para o que sai das casas
                                                 // 5.72: o app move o XP Share (+5% de XP) para quem sobe numa casa
     maxPorEspecie: 3, maxPorEspecieShiny: 1, snipeDiasVendaMax: 3, snipeDiasVendaMaxShiny: 6,   // 5.71: giro de verdade antes de comprar
@@ -2333,7 +2333,9 @@
     const aCaminho = Object.values(E.pendentes).filter((x) => x.tipo === 'pokemon' && x.depois === 'revender').length + (E.filaVenda || []).length;
     // 5.72 (pedido do jogador): sempre 2 vagas para o que sai das casas (o XP Share sobe quem está nelas) — o sniper não ocupa tudo
     const deCasa = (M.meus || []).filter((a) => a.tipo === 'pokemon' && E.anunciosPk?.[idPkAnuncio(a)]?.deCasa).length;
-    const fixa = CFG.mod.casas && CFG.casas.length ? Math.max(0, (CFG.vagasCasaFixas ?? 2) - deCasa) : 0;
+    // 5.99 (pedido do jogador: "por que a HRNF está só com 8 na vitrine"): as 2 vagas fixas ficavam vazias com 17 na fila — agora só se
+    // guarda vaga quando uma casa termina em até 3 h (casasProntasEm); o pronto que achar a vitrine cheia vai para a fila e a casa já recebe outro
+    const fixa = CFG.mod.casas && CFG.casas.length ? Math.max(0, (CFG.vagasCasaFixas ?? 0) - deCasa) : 0;
     const reserva = Math.max(casasProntasEm(3), fixa);
     return { usadas, livres, aCaminho, reserva, deCasa, paraSnipe: Math.max(0, livres - aCaminho - reserva) };
   }
@@ -2351,6 +2353,7 @@
    *  - comprado À MÃO (histórico) com nível perto do limite da conta é farmador seu: fica;
    *  - ✨ capturado (sem compra) parado há 24 h+, fora do time e sem ser o seu farmador, também vai (CFG.venderShinyCapturado). */
   function recuperarFila() {
+    if (!CFG.mig599) { CFG.mig599 = true; CFG.vagasCasaFixas = 0; salvarCfg(); }
     if (!CFG.mig597) { CFG.mig597 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 11, 1, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: prazo estendido até segunda 30/11 às 22:00', 'ok'); }
     if (!CFG.mig593) { CFG.mig593 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 10, 30, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: até domingo 29/11 às 22:00 todo pokémon comprado em Gemas vai para a venda, sem prejuízo', 'ok'); }
     if (Date.now() - (M._recFilaEm || 0) < 10 * 60_000 || !(M.pokemons || []).length) return;
