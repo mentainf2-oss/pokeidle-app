@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.05
+// @version      6.06
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.05';
+  const VERSAO_APP = '6.06';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2407,6 +2407,7 @@
    *  - ✨ capturado (sem compra) parado há 24 h+, fora do time e sem ser o seu farmador, também vai (CFG.venderShinyCapturado). */
   function recuperarFila() {
     M.iniEm = M.iniEm || Date.now();
+    if (!CFG.mig606) { CFG.mig606 = true; if (CFG.tokenPrecoMaxGemas === 6) CFG.tokenPrecoMaxGemas = 0; CFG.tokenLucroMinGemas = 2; salvarCfg(); log(`👑 token: teto automático = o que o token rende − 2 🔮 (agora ${tetoTokenGemas() || '—'} 🔮)`, 'ok'); }
     if (!CFG.mig599) { CFG.mig599 = true; CFG.vagasCasaFixas = 0; salvarCfg(); }
     if (!CFG.mig597) { CFG.mig597 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 11, 1, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: prazo estendido até segunda 30/11 às 22:00', 'ok'); }
     if (!CFG.mig593) { CFG.mig593 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 10, 30, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: até domingo 29/11 às 22:00 todo pokémon comprado em Gemas vai para a venda, sem prejuízo', 'ok'); }
@@ -3168,7 +3169,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const evs = [0, 1, 2].map((d) => { const p = premioDe(pos, Date.now() + d * 86400_000); return { premio: p, d, liq: evBoss(p, par).liquidoG }; });
     return evs.sort((a, z) => z.liq - a.liq)[0];
   }
-  const tetoTokenGemas = () => { const e = evTokenGemas(); return e && e.liq > 0 ? e.liq : 0; };   // só quando você não define um preço
+  // 6.06 (pedido do jogador: "enquanto der lucro de 2 gemas por token pode aumentar o preço de compra"): o teto automático é o que o
+  // token rende líquido no melhor dos próximos 3 dias do seu boss MENOS o lucro mínimo (tokenLucroMinGemas, 2 🔮) — sobe e desce com os drops
+  const tetoTokenGemas = () => { const e = evTokenGemas(); const t = e && e.liq > 0 ? e.liq - (CFG.tokenLucroMinGemas ?? 2) : 0; return t > 0 ? Math.floor(t * 10) / 10 : 0; };
   function registrarLutaBoss(venceu, drops) {
     const b = E.boss; b.lutas++; venceu ? b.vitorias++ : b.derrotas++;
     let dNova = null;
@@ -4573,7 +4576,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
         <label>Modo<select id="b-modo"><option value="desligado">Só calcular</option><option value="avisar">Avisar nos dias bons</option><option value="auto">Automático (série + volta à hunt)</option></select></label>
         <label>Tokens: estoque-alvo<input id="b-est"></label>
         <label>Teto por token em Coins <span class="mudo">(0 = automático)</span><input id="b-teto"></label>
-        <label>Teto por token em 🔮 <span class="mudo">(0 = automático)</span><input id="b-tetog"></label>
+        <label>Teto por token em 🔮 <span class="mudo">(0 = automático: o que o token rende − 2 🔮)</span><input id="b-tetog"></label>
         <label>Lucro mín. por token<input id="b-evmin"></label>
         <label>Tokens comprados em<select id="b-tm"><option value="ambas">Coins e Gemas</option><option value="gold">Coins</option><option value="orb">Gemas</option></select></label>
         <label>Comprar tokens<select id="b-auto"><option value="1">Todos até o seu preço</option><option value="0">Só até o estoque-alvo (módulo Boss)</option></select></label>
