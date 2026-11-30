@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.00 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.01 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.00
+// @version      6.01
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.00';
+  const VERSAO_APP = '6.01';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5645,6 +5645,12 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       moeda = 'orb';
     }
     if (moeda === 'orb' && CFG.venderEmGemas === 'nunca' && !shiny && !emGemas) moeda = 'gold';
+    // 6.01: Coins abaixo da reserva + 100M (a HRNF ficou com 83M e as casas pararam: "orçamento: pulei Rampardos por 45M") — o comprado
+    // em Coins volta em Coins se render pelo menos 90% do melhor, para as casas voltarem a comprar
+    if (moeda === 'orb' && !shiny && !emGemas && !moedaForcada && CFG.mod.casas && (M.gold ?? Infinity) < (CFG.reservaCoins || 0) + 100_000_000) {
+      const og = (esc2.opc || []).find((x) => x.moeda === 'gold');
+      if (og && og.eq >= (esc2.melhor?.eq || 0) * 0.9) { moeda = 'gold'; ref = og.ref; porque = ` (Coins baixos: ${curto(M.gold)} — vendo em Coins para as casas voltarem a comprar)`; }
+    }
     if (!ref) { log(`sem preço de referência para ${nome}`); return false; }
     if (pkAnunciados() >= CFG.vagasPk) {
       if (fila) { E.filaVenda = E.filaVenda || []; if (!E.filaVenda.some((x) => x.pokemonId === pokemonId)) { E.filaVenda.push({ pokemonId, nome, nv, nota, pot, iv, shiny, custo, moedaCompra, alvo, moeda, lucro, ficha, em: Date.now() }); persistir(); log(`🪟 vitrine cheia (${CFG.vagasPk}): ${nome} entrou na fila de venda`); } }
