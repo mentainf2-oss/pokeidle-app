@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.12
+// @version      6.13
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.12';
+  const VERSAO_APP = '6.13';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2852,6 +2852,21 @@
     const moeda = a.moeda, P = a.preco, piso = d.piso_secreto, f = a.ficha || {};
     const v = (x) => (moeda === 'gold' ? (x >= 1e9 ? `${+(x / 1e9).toFixed(2)}b` : x >= 1e6 ? `${Math.round(x / 1e6)}m` : fmt(x)) : `${fmt(x)}${a.tipo === 'item' ? ' cada' : ''}`);
     const desce = (alvo) => Math.max(piso, Math.min(P, Math.round(alvo)));
+    // 6.13 (pedido do jogador: "o bot de respostas às negociações está muito burrinho"): entende "não"/"caro" depois da nossa proposta
+    // (faz uma última, depois encerra educado), compra em lote ("compro todo o estoque"), pergunta de preço, "último preço", "?" e "kk"
+    const lote = a.tipo === 'item' && (a.qtd || 1) > 1 && /(todo|tudo|todos|estoque|lote|os \d+|\d+ ?(un|unid|unidades|pecas|itens))/.test(t);
+    const cada = '';   // v() já põe "cada" nos itens
+    if (st.encerrada && !/\d/.test(t)) return { resposta: pick(['blz, qualquer coisa é só chamar', 'tranquilo 👍', 'fechou, fica à vontade']), preco: null };
+    if (/^(n|nn|nao|nop|nem|caro|ta caro|muito caro|carinho|salgado|puxado|esquece|deixa|deixa pra la|ai nao|nao da|nao rola|tenso)\b/.test(t) && !/\d/.test(t)) {
+      if (st.oferta && !st.final) {
+        const fim = desce(st.oferta - Math.max((st.oferta - piso) * 0.5, 0)); st.final = true;
+        if (fim < st.oferta) { st.oferta = fim; return { resposta: pick([`último que faço é ${v(fim)}${cada}`, `consigo no máximo ${v(fim)}${cada}, menos que isso não dá`, `${v(fim)}${cada} e fechamos`]), preco: fim }; }
+      }
+      if (st.oferta || st.final) { st.encerrada = true; return { resposta: pick(['blz, se mudar de ideia tô aqui', 'tranquilo, qualquer coisa chama', 'beleza, fica à vontade 👍']), preco: null }; }
+      const off = desce(P - (P - piso) * 0.4); if (off < P) { st.oferta = off; st.contras = 1; return { resposta: pick([`consigo ${v(off)}${cada}`, `faço ${v(off)}${cada} pra vc`]), preco: off }; }
+      return { resposta: pick(['esse já tá no menor que faço', 'tá no limite já, foi mal']), preco: null };
+    }
+    if (/^(\?+|kk+|haha|hm+|hum+|ah)$/.test(t.trim())) return { resposta: st.oferta && st.oferta < P ? pick([`faço ${v(st.oferta)}${cada}`, `fica ${v(st.oferta)}${cada} pra vc`]) : pick([`tá ${v(P)}${cada}`, `${v(P)}${cada} no mercado`]), preco: null };
     if (/\b(bot|robo|automatic\w*|ia|inteligencia artificial|chat ?gpt|script|macro)\b/.test(t)) return { resposta: pick(['uso um assistente pra responder aqui no mercado, mas a venda é de verdade', 'sim, uso um assistente pra responder as msgs, mas tô vendendo sim', 'tenho um assistente que responde pra mim, mas tá à venda sim']), preco: null };
     if (/\b(pix|por fora|fora do jogo|paypal|reais|real|dinheiro de verdade|troca|trocar|troco)\b/.test(t)) return { resposta: pick(['só pelo mercado mesmo, compra direto no anúncio', 'só vendo pelo mercado, pode pegar lá no anúncio', 'pelo mercado só, troca não faço']), preco: null };
     if (/^(fechou|fechado|fecho|ok|blz|beleza|pode ser|bora|feito|combinado|topo|aceito|fechamos|manda)\b/.test(t) && st.oferta && st.oferta < P) return { resposta: pick(['fechou, já mudo o anúncio e vc pega lá', 'fechado, vou ajustar o anúncio e vc compra lá', 'blz, ajusto o preço e vc pega no mercado']), preco: st.oferta };
@@ -2860,13 +2875,18 @@
     if (of && of >= P * 0.05 && of <= P * 3) {
       if (of >= P) return { resposta: pick(['fechou, pode comprar lá no anúncio', 'tá nesse preço já, pode pegar lá', 'blz, é só comprar no mercado']), preco: null };
       // primeira oferta abaixo do meio do caminho: contraproposta no meio (como uma pessoa faria); depois, aceita o que passar do piso
+      if (lote && of >= piso) { st.oferta = of; return { resposta: pick([`pelo lote fecho ${v(of)}${cada}`, `fechou, ${v(of)}${cada} pelo lote — ajusto o anúncio e vc pega tudo`]), preco: of }; }
+      if (of < piso && st.contras > 0) { st.oferta = piso; st.final = true; return { resposta: pick([`menor que faço é ${v(piso)}${cada}`, `${v(of)} não dá, ${v(piso)}${cada} é o mínimo`]), preco: piso }; }
       if (of >= piso && !(st.contras > 0) && of < (P + piso) / 2) { const contra = desce(Math.round((of + P) / 2)); st.contras = 1; st.oferta = contra; return { resposta: pick([`${v(of)} fica puxado, faço ${v(contra)}`, `consigo ${v(contra)}`, `${v(contra)} eu fecho`, `faz ${v(contra)} que fecho`]), preco: contra }; }
       if (of >= piso) { st.oferta = of; return { resposta: pick(['fechou, já mudo o anúncio e vc pega lá', `${v(of)} fechado, vou ajustar o anúncio`, 'blz, faço sim, ajusto o preço e vc compra lá']), preco: of }; }
       const n = (st.contras || 0), contra = desce(n === 0 ? P - (P - piso) * 0.5 : n === 1 ? P - (P - piso) * 0.8 : piso); st.contras = n + 1; st.oferta = contra;
       if (of < piso * 0.6) return { resposta: pick([`aí não dá não kk, menor que faço é ${v(contra)}`, `muito baixo, consigo ${v(contra)}`, `por esse não rola, faço ${v(contra)}`]), preco: contra };
       return { resposta: pick([`${v(of)} fica puxado, faço ${v(contra)}`, `consigo ${v(contra)}`, `${v(contra)} eu fecho`, `chega em ${v(contra)}?`]), preco: contra };
     }
+    if (/(quanto|qual (o |e o )?(preco|valor)|ta quanto|valor\??$|preco\??$)/.test(t) && !/(menos|desconto|ultimo|menor)/.test(t)) return { resposta: pick([`tá ${v(P)}${cada}`, `${v(P)}${cada} no mercado`, `${v(P)}${cada}, se quiser negociar fala`]), preco: null };
     if (/(desconto|menos|abaix|baixa|melhor preco|menor preco|negocia|ultimo preco|chorinho)/.test(t)) {
+      if (lote) { const off = desce(P - (P - piso) * 0.7); if (off < P) { st.oferta = off; st.contras = (st.contras || 0) + 1; return { resposta: pick([`pelo lote faço ${v(off)}${cada}`, `levando tudo, ${v(off)}${cada}`]), preco: off }; } }
+      if (/ultimo|menor/.test(t) && st.oferta) { const fim = desce(st.final ? st.oferta : st.oferta - (st.oferta - piso) * 0.5); st.final = true; st.oferta = fim; return { resposta: pick([`último é ${v(fim)}${cada}`, `${v(fim)}${cada}, menos não dá`]), preco: fim < P ? fim : null }; }
       const n = (st.contras || 0), off = desce(P - (P - piso) * (n === 0 ? 0.4 : 0.7)); st.contras = n + 1;
       if (off >= P) return { resposta: pick(['esse já tá no menor que faço', 'já tá no menor, dá não', 'tá no limite já']), preco: null };
       st.oferta = off; return { resposta: pick([`consigo ${v(off)}`, `faço ${v(off)}`, `${v(off)} dá pra fazer`]), preco: off };
@@ -2885,7 +2905,7 @@
     if (/(ainda tem|tem ainda|disponivel|ta a venda|ta vendendo|ainda ta|vende\b|vendendo)/.test(t)) return { resposta: pick(['tem sim', 'tá sim, pode pegar lá', 'tá à venda sim']), preco: null };
     if (/(quando libera|libera quando|que horas|demora)/.test(t)) return { resposta: pick(['já tá liberado no mercado', 'pode comprar já']), preco: null };
     if (/(obrigad|vlw|valeu|tmj|agradec)/.test(t)) return { resposta: pick(['tmj', 'valeu', 'nada, tmj']), preco: null };
-    if (/^(oi|ola|opa|eai|e ai|salve|bom dia|boa tarde|boa noite|fala)\b/.test(t)) return { resposta: pick(['opa, tá à venda sim', 'salve, tá disponível sim', 'opa, fala']), preco: null };
+    if (/^(oi|ola|opa|eai|e ai|salve|bom dia|boa tarde|boa noite|fala)\b/.test(t)) return { resposta: pick(['opa, tá à venda sim', 'salve, tá disponível sim', 'fala! tá à venda sim']), preco: null };
     return { resposta: pick(['tá à venda sim, se quiser é só pegar lá no mercado', 'pode comprar lá no anúncio', 'tá disponível no mercado']), preco: null };
   }
   // as mesmas 6 regras do CONFERENTE, sobre o mesmo dossiê
