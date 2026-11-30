@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.10 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.11 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.10
+// @version      6.11
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.10';
+  const VERSAO_APP = '6.11';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4218,12 +4218,12 @@ contextBridge.executeInMainWorld({
   }
 
   /* ============================== COMPRAR (executor único) ============================== */
-  function cabeNoOrcamento(total, moeda = 'gold', porCompra = null) {
+  function cabeNoOrcamento(total, moeda = 'gold', porCompra = null, semDia = false) {
     novoDia();
     if (moeda === 'orb') {
       if (!CFG.gemasAtivas) return false;
       const saldo = (M.gemas ?? 0) - CFG.reservaGemas;
-      return total <= (porCompra ?? CFG.gemasMaxPorCompra) && E.gemasHoje + total <= CFG.gemasMaxPorDia && total <= saldo;
+      return total <= (porCompra ?? CFG.gemasMaxPorCompra) && (semDia || E.gemasHoje + total <= CFG.gemasMaxPorDia) && total <= saldo;
     }
     const saldo = (M.gold ?? 0) - CFG.reservaCoins;
     return total <= CFG.gastoMaxPorCompra && E.gastoHoje + total <= CFG.gastoMaxPorDia && total <= saldo;
@@ -4294,7 +4294,8 @@ contextBridge.executeInMainWorld({
       }
     }
     const tetoSh = ctx.shinyCasa && moeda === 'orb' ? Math.max(CFG.gemasMaxPorCompra, CFG.casaShinyPrecoMax) : null;   // shiny p/ casa: teto por compra próprio
-    if (!cabeNoOrcamento(total, moeda, tetoSh)) { log(`orçamento: pulei ${ctx.nome} ${qtdM(qtd, a.preco, moeda)}${tetoSh && E.gemasHoje + total > CFG.gemasMaxPorDia ? ` (limite do dia ${fmt(CFG.gemasMaxPorDia)} 🔮, já ${fmt(E.gemasHoje)})` : ''}`); return false; }
+    const tokIlim = ctx.tipo === 'item' && Number(ctx.itemId ?? a.itemId) === ITEM.TOKEN && moeda === 'orb' && tokenIlimitadoAtivo();   // 6.11: token sem limite do dia
+    if (!cabeNoOrcamento(total, moeda, tetoSh, tokIlim)) { log(`orçamento: pulei ${ctx.nome} ${qtdM(qtd, a.preco, moeda)}${tetoSh && E.gemasHoje + total > CFG.gemasMaxPorDia ? ` (limite do dia ${fmt(CFG.gemasMaxPorDia)} 🔮, já ${fmt(E.gemasHoje)})` : ''}`); return false; }
     if (!CFG.simulacao && disjuntor(total, moeda, tetoSh)) return false;
     const limiteClaude = moeda === 'orb' ? CFG.claudeAprovaAcimaGemas : CFG.claudeAprovaAcima;
     const tokenNoSeuPreco = ctx.tipo === 'item' && Number(ctx.itemId ?? a.itemId) === ITEM.TOKEN && (moeda === 'orb' ? CFG.tokenPrecoMaxGemas > 0 : CFG.tokenPrecoMax > 0) && a.preco <= tetoDoJogador(ITEM.TOKEN, moeda);
@@ -5112,6 +5113,7 @@ contextBridge.executeInMainWorld({
    *  - ✨ capturado (sem compra) parado há 24 h+, fora do time e sem ser o seu farmador, também vai (CFG.venderShinyCapturado). */
   function recuperarFila() {
     M.iniEm = M.iniEm || Date.now();
+    if (!CFG.mig611) { CFG.mig611 = true; CFG.tokenIlimitado = true; salvarCfg(); ligarTokenIlimitado(); log('👑 token sem limite do dia: ligado (para sozinho se um drop do Rayquaza cair 15%+ ou se os drops não pagarem os tokens em 200 lutas)', 'ok'); }
     if (!CFG.mig607) { CFG.mig607 = true; CFG.bossFixo = true; if (CFG.bossRegiao !== 'hoenn' || CFG.bossKey !== 'rayquaza') { const antes = `${CFG.bossRegiao}/${CFG.bossKey}`; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; log(`👑 boss: ${antes} → hoenn/rayquaza (pedido seu: Rayquaza sempre)`, 'ok'); } salvarCfg(); }
     if (!CFG.mig606) { CFG.mig606 = true; if (CFG.tokenPrecoMaxGemas === 6) CFG.tokenPrecoMaxGemas = 0; CFG.tokenLucroMinGemas = 2; salvarCfg(); log(`👑 token: teto automático = o que o token rende − 2 🔮 (agora ${tetoTokenGemas() || '—'} 🔮)`, 'ok'); }
     if (!CFG.mig599) { CFG.mig599 = true; CFG.vagasCasaFixas = 0; salvarCfg(); }
@@ -5955,7 +5957,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   function livroBossLuta(drops) {
     const L = livroBoss(); if (L.v !== 2) return;
     const d = livroDia(Date.now());
-    d.lutas++; d.custoUsadosG += gastarToken(L, 1);
+    const cT = gastarToken(L, 1); d.lutas++; d.custoUsadosG += cT;
+    if (tokenIlimitadoAtivo()) { const T = E.tokIlim; T.lutas++; T.custo += cT; for (const x of drops || []) if (x.itemId && DROPS_BOSS().includes(Number(x.itemId))) T.drops[x.itemId] = (T.drops[x.itemId] || 0) + (x.qtd || 1); }
     for (const x of drops || []) if (x.itemId && DROPS_BOSS().includes(Number(x.itemId))) d.drops[x.itemId] = (d.drops[x.itemId] || 0) + (x.qtd || 1);
   }
   function resumoLivroBoss(dias = 14) {
@@ -5966,6 +5969,28 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       out.push({ dia: k, lutas: d.lutas, tokComprados: d.tokComprados, precoMedioCompra: d.tokComprados ? d.tokGastoG / d.tokComprados : null, custoUsados: d.custoUsadosG, dropsGanhos: qg, dropsValor: ganhos, vendidos: qv, recebido: vend, lucroRealizado: vend - d.custoUsadosG, lucroDosDrops: ganhos - d.custoUsadosG, drops: d.drops, vendas: d.vendas });
     }
     const est = estoqueBoss(L); return { dias: out, estoque: { qtd: est.qtd, medio: est.medio, proximo: est.proximo } };
+  }
+  /* 👑 6.11 TOKEN SEM LIMITE DO DIA (pedido do jogador: "enquanto continuar tendo lucro e os preços dos itens de boss não forem caindo,
+   * coloque ilimitado a compra, para ir fazendo os boss e já vendendo os itens; se em algum momento der prejuízo, pare").
+   * Sem o limite de Gemas por dia SÓ para token (o teto por token, a reserva de Gemas e o disjuntor de 10 min continuam). Para sozinho e
+   * segura a compra de token por 24 h se: (1) algum drop do Rayquaza (Mega, Mega Shiny, TM, AoE TM) cair 15%+ abaixo do preço de quando
+   * o modo ligou; ou (2) depois de 200 lutas no modo, os drops que saíram (pelo preço de agora, sem a comissão) não pagarem os tokens usados. */
+  const DROPS_RAY = () => [ITEM.MEGA, ITEM.MEGASH, ITEM.ZFRAG, ITEM.AOE];
+  function tokenIlimitadoAtivo() { return !!CFG.tokenIlimitado && !!E.tokIlim && Date.now() >= (E.tokenPausaAte || 0); }
+  function ligarTokenIlimitado() {
+    E.tokIlim = { desde: Date.now(), ref: Object.fromEntries(DROPS_RAY().map((id) => [id, M.resumo?.[id]?.minOrb || precoGemaItem(id) || 0])), lutas: 0, custo: 0, drops: {} };
+    persistir();
+  }
+  function pararTokenIlimitado(motivo) {
+    CFG.tokenIlimitado = false; salvarCfg(); E.tokenPausaAte = Date.now() + 24 * 3600_000; E.tokenPausaMotivo = motivo; persistir();
+    const msg = `👑 parei a compra de token (sem limite) por 24 h: ${motivo}`; log(msg, 'erro'); try { notificar(msg); } catch {}
+  }
+  function vigiarTokenIlimitado() {
+    if (!CFG.tokenIlimitado) return;
+    if (!E.tokIlim) ligarTokenIlimitado();
+    const T = E.tokIlim;
+    for (const id of DROPS_RAY()) { const ref = T.ref[id], cur = M.resumo?.[id]?.minOrb; if (!(ref > 0)) { if (cur > 0) T.ref[id] = cur; continue; } if (cur > 0 && cur < ref * 0.85) return pararTokenIlimitado(`${E.nomesItens?.[id] || 'drop ' + id} caiu de ${fmt(ref)} para ${fmt(cur)} 🔮 (−${Math.round((1 - cur / ref) * 100)}%)`); }
+    if (T.lutas >= 200) { const valor = Object.entries(T.drops).reduce((t, [id, n]) => t + n * (precoGemaItem(id) || 0) * (1 - COMISSAO), 0); if (valor < T.custo) return pararTokenIlimitado(`em ${fmt(T.lutas)} lutas os drops valem ${fmt(Math.round(valor))} 🔮 e os tokens custaram ${fmt(Math.round(T.custo))} 🔮`); }
   }
   function registrarLutaBoss(venceu, drops) {
     try { livroBossLuta(drops); } catch (e) { console.warn('[PKApp] livro do boss', e); }
@@ -6078,6 +6103,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   }
   // compra todo token anunciado abaixo do teto: lucro esperado do boss (preço de agora dos drops) menos o seu lucro mínimo
   async function comprarTokens() {
+    if (Date.now() < (E.tokenPausaAte || 0)) return avisoRaro('tokPausa', `👑 compra de token parada até ${new Date(E.tokenPausaAte).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${E.tokenPausaMotivo || ''}`, 120);
     const moedas = CFG.bossTokenMoeda === 'ambas' ? ['orb', 'gold'] : [CFG.bossTokenMoeda === 'orb' ? 'orb' : 'gold'];
     if (Date.now() - M.mediasEm > 10 * 60_000) await pedirM({ t: 'market.medias' }, 'medias');
     if (Date.now() - (M.resumoEm || 0) > 2 * 60_000) await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens');
@@ -6153,6 +6179,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       persistir();
     }
     let bloqueado = false; try { bloqueado = bossDaConta(); } catch (e) { console.warn('[PKApp] boss da conta', e); }
+    try { vigiarTokenIlimitado(); } catch (e) { console.warn('[PKApp] token sem limite', e); }
     // drops que ficaram no inventário (o inventário às vezes chega depois do aviso do drop): anuncia a cada 2 min
     if (CFG.bossVenderDrops && Date.now() - (M._dropsEm || 0) > 120_000) { M._dropsEm = Date.now(); try { await venderDropsBoss(); } catch (e) { log('👑 venda dos drops: ' + e.message, 'erro'); } }
     { const r = resultadoBossDia(); if (r && r.lutas >= 20 && Date.now() - (M._ritmoBossLog || 0) > 3600_000) { M._ritmoBossLog = Date.now(); log(`👑 boss hoje: ${fmt(r.lutas)} lutas (${Math.round(r.vitPct * 100)}% vitórias), ~${Math.round(r.porHora)}/h${r.seg ? `, ${r.seg} s/luta` : ''}; ${r.dropados} drops, ${fmt(Math.round(r.recebido))} 🔮 recebidas + ~${fmt(Math.round(r.pendente))} 🔮 à venda − tokens ~${fmt(Math.round(r.custo))} 🔮 = lucro ~${fmt(Math.round(r.lucro))} 🔮`, 'ok'); } }
@@ -8101,6 +8128,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     if (/(deslig\w*|desativ\w*|pare de|para de) negocia/.test(x)) cfg.negociar = false;
     if ('casaBarata' in cfg && !/\bas casas\b/.test(x)) delete a.mods.casas;                 // "casa barata" não é o módulo das casas
     if (/(pausa|pausar|pare|para|desliga\w*) (as )?compras/.test(x) && !/\bo app\b/.test(x)) delete a.ligado;   // "pausar compras" não pausa o app
+    if (/token (sem limite|ilimitado)/.test(x)) cfg.tokenIlimitado = !/(deslig|desativ|pare|para|sem)\w* (o |a compra de )?token (sem limite|ilimitado)/.test(x);
     if (Object.keys(cfg).length) a.cfg = cfg;
     return Object.keys(a.mods).length || 'ligado' in a || a.cfg ? a : null;
   }
@@ -8140,11 +8168,11 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
       return { cond: r.cond || { tipo: 'sempre', rot: 'a partir de agora' }, fazer: r.fazer || {}, depois: r.depois || null, resposta: r.resposta, como: 'claude' };
     } catch (e) { return { erro: 'não consegui interpretar agora: ' + e.message }; }
   }
-  const txtAcao = (a) => { if (!a) return 'nada'; const L = []; if ('ligado' in a) L.push(a.ligado ? 'ligar o app' : 'pausar o app'); for (const [k, v] of Object.entries(a.mods || {})) L.push(`${v ? 'ligar' : 'desligar'} ${({ boss: 'o boss', casas: 'as casas', sniperPk: 'o sniper de pokémon', sniperIt: 'o sniper de itens', compras: 'a lista de compras', claude: 'o Claude', prey: 'o Prey', hunt: 'a hunt automática' })[k] || k}`); for (const [k, v] of Object.entries(a.cfg || {})) L.push(k === 'casaBarata' ? `${v ? 'ligar' : 'desligar'} a casa barata` : k === 'venderEmGemas' ? `vender ${v === 'nunca' ? 'em Coins' : v === 'sempre' ? 'em Gemas' : 'na moeda que render mais'}` : k === 'reservaCoins' ? `reserva de Coins em ${curto(v)}` : k === 'negociar' ? `${v ? 'ligar' : 'desligar'} a negociação no chat` : k); return L.join(', ') || 'nada'; };
+  const txtAcao = (a) => { if (!a) return 'nada'; const L = []; if ('ligado' in a) L.push(a.ligado ? 'ligar o app' : 'pausar o app'); for (const [k, v] of Object.entries(a.mods || {})) L.push(`${v ? 'ligar' : 'desligar'} ${({ boss: 'o boss', casas: 'as casas', sniperPk: 'o sniper de pokémon', sniperIt: 'o sniper de itens', compras: 'a lista de compras', claude: 'o Claude', prey: 'o Prey', hunt: 'a hunt automática' })[k] || k}`); for (const [k, v] of Object.entries(a.cfg || {})) L.push(k === 'casaBarata' ? `${v ? 'ligar' : 'desligar'} a casa barata` : k === 'venderEmGemas' ? `vender ${v === 'nunca' ? 'em Coins' : v === 'sempre' ? 'em Gemas' : 'na moeda que render mais'}` : k === 'reservaCoins' ? `reserva de Coins em ${curto(v)}` : k === 'negociar' ? `${v ? 'ligar' : 'desligar'} a negociação no chat` : k === 'tokenIlimitado' ? `${v ? 'ligar' : 'desligar'} a compra de token sem limite do dia` : k); return L.join(', ') || 'nada'; };
   function aplicarAcao(a, regra, fase) {
     if (!a) return;
     for (const [k, v] of Object.entries(a.mods || {})) if (Object.prototype.hasOwnProperty.call(CFG.mod, k)) CFG.mod[k] = !!v;
-    for (const [k, v] of Object.entries(a.cfg || {})) if (['casaBarata', 'venderEmGemas', 'reservaCoins', 'negociar'].includes(k)) CFG[k] = v;   // 🧩 6.05: ajustes pedidos por texto
+    for (const [k, v] of Object.entries(a.cfg || {})) if (['casaBarata', 'venderEmGemas', 'reservaCoins', 'negociar', 'tokenIlimitado'].includes(k)) { CFG[k] = v; if (k === 'tokenIlimitado' && v) { E.tokenPausaAte = 0; ligarTokenIlimitado(); } }   // 🧩 6.05: ajustes pedidos por texto
     salvarCfg();
     // boss desligado no meio de uma série: encerra a série (o app volta para a hunt quando o jogo confirma)
     if (a.mods && a.mods.boss === false && (M.bossAuto || M.emBoss) && !CFG.simulacao) { enviar({ t: 'boss.auto', ativo: false, key: CFG.bossKey }); setTimeout(() => { try { if (E.huntSlug && !M.emBoss) enviar({ t: 'hunt.select', slug: E.huntSlug }); } catch {} }, 8000); }
