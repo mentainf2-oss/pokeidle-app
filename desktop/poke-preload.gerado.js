@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.01 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.02 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.01
+// @version      6.02
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.01';
+  const VERSAO_APP = '6.02';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4757,8 +4757,16 @@ contextBridge.executeInMainWorld({
   function casaFicouVazia(key, cid, p) {
     if (!p?.pokemonId) { E.postos[key] = null; return; }
     if (Date.now() - (p.em || 0) < 3 * 60_000) return;                                  // acabou de ser colocado: o jogo ainda não mostrou
-    E.postos[key] = null;
     const k = String(p.pokemonId), pk = (M.pokemons || []).find((x) => String(x.id) === k);
+    // 6.02: a casa 4698 da Fernan "ficava vazia" a cada 5 min e o app recolocava o mesmo Garchomp (52 vezes) — mas ele seguia subindo de
+    // nível (435 → 439): o jogo só não o mostrava na lista. Se o pokémon solto continua ganhando XP, ele está na casa: mantém.
+    if (pk && pk.slot == null && pk.xp != null) {
+      const vx = (M.xpCasaVisto ||= {})[k];
+      if (!vx || Date.now() - vx.em > 30 * 60_000) { M.xpCasaVisto[k] = { xp: pk.xp, em: Date.now() }; return; }   // olha de novo na próxima leitura
+      if (pk.xp > vx.xp) { M.xpCasaVisto[k] = { xp: pk.xp, em: Date.now() }; if (!p.fantasma) { p.fantasma = true; log(`🏠 casa ${cid}: o jogo não mostra ${p.nome || pk.nome} na lista, mas ele continua subindo (Nv ${pk.level}) — mantenho ele na casa`, 'info'); persistir(); } return; }
+      delete M.xpCasaVisto[k];
+    }
+    E.postos[key] = null;
     const nv = pk?.level ?? (p.xp != null ? nivelDeXp(p.xp) : '?'), nome = String(pk?.nome || p.nome || '?').replace(/^✨\s*/, '').replace(/\s+Nv\s.*$/, '');
     const listado = (M.meus || []).some((a) => String(a.pokemonId) === k) || (E.filaVenda || []).some((x) => String(x.pokemonId) === k) || !!(E.anunciosPk || {})[k];
     if (!pk) E.filaCasa = (E.filaCasa || []).filter((x) => String(x.pokemonId) !== k);   // 5.88: não é da conta: não volta para a casa
@@ -4828,7 +4836,8 @@ contextBridge.executeInMainWorld({
     if (CFG.simulacao && M.simCasa[key]) return true;                 // na simulação a casa "já recebeu" (não repete o log)
     // 5.64: o mesmo alvo que decide quando vender (no giro o teto é menor) — senão coloca um Nv 510 e já vende, em loop
     const alvo0 = alvoDaCasa(cid), alvo = Math.min(CFG.nivelMaxCasa, Math.max(CFG.nivelMinVenda || 0, emGiro() ? Math.min(alvo0, CFG.giroNivelMax) : alvo0));
-    const ocupados = new Set([...Object.values(E.postos).filter(Boolean).map((p) => p.pokemonId), ...M.meus.map((a) => a.pokemonId), ...Object.keys(E.anunciosPk || {}), M.activeId, ...(E.filaVenda || []).map((x) => x.pokemonId), ...Object.values(M.simCasa)].filter((x) => x != null).map(String));
+    // 6.02: quem saiu da casa 3 vezes não volta para casa nenhuma (fim do vai-e-volta)
+    const ocupados = new Set([...Object.entries(E.casaFalhas || {}).filter(([, n]) => n > 2).flatMap(([k]) => [k, Number(k)]), ...Object.values(E.postos).filter(Boolean).map((p) => p.pokemonId), ...M.meus.map((a) => a.pokemonId), ...Object.keys(E.anunciosPk || {}), M.activeId, ...(E.filaVenda || []).map((x) => x.pokemonId), ...Object.values(M.simCasa)].filter((x) => x != null).map(String));
     // primeiro os que esperam casa (comprados para revender abaixo do Nv 500); depois o melhor da coleção
     // 5.62: quem acabou de ser comprado pode ainda não ter chegado na lista da coleção — não sai da fila por isso; usa o que a fila guardou
     const pkDe = (id) => (M.pokemons || []).find((p) => String(p.id) === String(id));
