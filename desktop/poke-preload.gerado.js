@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.17 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.18 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.17
+// @version      6.18
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.17';
+  const VERSAO_APP = '6.18';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5140,6 +5140,7 @@ contextBridge.executeInMainWorld({
   function recuperarFila() {
     M.iniEm = M.iniEm || Date.now();
     // 6.17 (pedido do jogador: "o bot de negociação está muito ruim, deixe que somente eu negocie"): negociação automática desligada em todas as contas
+    if (!CFG.mig618) { CFG.mig618 = true; CFG.mod.boss = true; CFG.tokenAutoCompra = true; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; CFG.bossFixo = true; salvarCfg(); }   // 6.18: todas as contas no Rayquaza; as alts esperam o Nv 3.100 caçando
     if (!CFG.mig617) { CFG.mig617 = true; CFG.negociar = false; salvarCfg(); log('🤝 negociação automática desligada — as conversas ficam com você', 'ok'); }
     if (!CFG.mig614 && M.nick) { CFG.mig614 = true; if (/^hrnf$/i.test(String(M.nick || '')) && !(CFG.casasReservadas || []).length) { CFG.casasReservadas = [2975]; log('🏠 casa 2975 (a do seu Vaporeon) fica de fora do app', 'ok'); } salvarCfg(); }
     if (!CFG.mig611) { CFG.mig611 = true; CFG.tokenIlimitado = true; salvarCfg(); ligarTokenIlimitado(); log('👑 token sem limite do dia: ligado (para sozinho se um drop do Rayquaza cair 15%+ ou se os drops não pagarem os tokens em 200 lutas)', 'ok'); }
@@ -6247,7 +6248,13 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   // sem XP — o plano das alts é subir até o 3.100 e só então fazer boss. Agora a conta espera a região configurada liberar.
   // (Quem quiser Johto escolhe Johto na aba Boss: aí ela vale.)
   function bossDaConta() {
-    if (!M.nivel || regiaoLiberada(CFG.bossRegiao)) return false;
+    if (!M.nivel) return false;
+    if (regiaoLiberada(CFG.bossRegiao)) {
+      // 6.18 (pedido do jogador: "quando as alts chegarem no Nv 3.100 coloque elas para farmar o Rayquaza"): avisa na hora que libera
+      if (E.bossBloqueado) { E.bossBloqueado = false; persistir(); const msg = `👑 Nv ${fmt(M.nivel)}: ${CFG.bossRegiao} liberado — começando o boss ${CFG.bossKey}`; log(msg, 'ok'); try { notificar(msg); } catch {} }
+      return false;
+    }
+    if (!E.bossBloqueado) { E.bossBloqueado = true; persistir(); }
     if (!M._avisoRegiao || Date.now() - M._avisoRegiao > 6 * 3600_000) {
       M._avisoRegiao = Date.now();
       log(`👑 boss em ${CFG.bossRegiao} pede Nv ${fmt(nivelRegiao(REGIOES[CFG.bossRegiao] ?? 0))} e a conta é Nv ${fmt(M.nivel)} — fica caçando (XP) até liberar; não compra token para isso`, 'ok');
