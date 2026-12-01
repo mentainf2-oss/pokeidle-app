@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.22 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.23 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.22
+// @version      6.23
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.22';
+  const VERSAO_APP = '6.23';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4723,7 +4723,7 @@ contextBridge.executeInMainWorld({
     const c = E.custosItens[ck(id, moeda)]; if (!c?.qtd) return;
     await atualizarMeus();
     if (M.meus.length >= 20 || (!outroAnuncio && M.meus.some((a) => a.itemId === id))) return;   // drop de boss pode ter mais de um anúncio
-    const piso = c.custoMedio ? Math.ceil(c.custoMedio / (1 - COMISSAO) * 1.01) : 0;
+    const piso = Math.max(c.custoMedio ? Math.ceil(c.custoMedio / (1 - COMISSAO) * 1.01) : 0, moeda === 'orb' ? pisoDropBoss(id) : 0);   // 6.23: drop de boss não sai abaixo do piso do token
     const preco = Math.max(Math.round(precoForcado || (CFG.vendaRapida ? precoRapidoItem(id, moeda) ?? M.medias[id]?.[moeda]?.media : M.medias[id]?.[moeda]?.media) || 0), piso, 1);
     if (preco <= 1 && !precoForcado) return;
     if (moeda === 'orb' && CFG.venderEmGemas === 'nunca') return;
@@ -5152,6 +5152,7 @@ contextBridge.executeInMainWorld({
     // 6.20 (pedido do jogador: "ligue o token sem limite até 8 gemas"): religa em todas as contas, teto fixo de 8 🔮, referência de preço dos drops = agora
     // 6.21 (pedido do jogador: "abaixe a reserva delas até 0, pode gastar tudo em boss token em todas as contas"): só para Boss Token
     // 6.22 (pedido do jogador: "coloque o limite para 9 gemas em todas as contas"): teto do Boss Token 8 → 9 🔮
+    if (!CFG.mig623) { CFG.mig623 = true; CFG.dropCustoToken = 9; salvarCfg(); log('👑 drops do boss: só vendo com lucro sobre o token a 9 🔮 (piso por drop na aba Boss)', 'ok'); }
     if (!CFG.mig622) { CFG.mig622 = true; CFG.tokenPrecoMaxGemas = 9; salvarCfg(); log('👑 Boss Token: teto de compra agora 9 🔮 por token', 'ok'); }
     if (!CFG.mig621) { CFG.mig621 = true; CFG.reservaGemasToken = 0; CFG.tokenGemasSempre = true; salvarCfg(); log('👑 Boss Token: reserva de Gemas 0 — pode gastar todas as Gemas em token (até o teto do token); o resto das compras em Gemas segue a reserva de ' + fmt(CFG.reservaGemas) + ' 🔮', 'ok'); }
     if (!CFG.mig620) { CFG.mig620 = true; CFG.tokenIlimitado = true; CFG.tokenPrecoMaxGemas = 8; salvarCfg(); E.tokenPausaAte = 0; E.tokenPausaMotivo = ''; ligarTokenIlimitado(); log('👑 token sem limite do dia: religado, até 8 🔮 por token', 'ok'); }
@@ -5561,6 +5562,7 @@ contextBridge.executeInMainWorld({
       if (a.tipo === 'pokemon' && semCusto && alvo.justo && compraDeIrma(a.pokemonId)) piso = Math.round(alvo.justo * (ag - desdeQuando(a) > 24 * 3600_000 ? 0.9 : 1));
       if (a.tipo === 'pokemon' && !semCusto && a.moeda === 'gold' && E.baratoPk?.[String(a.pokemonId)]) piso = Math.ceil(c.custo / (1 - COMISSAO) * 1.05);   // 🪙 casa barata
       if (gpA) { piso = pisoGemaParada(gpA.custo); if (alvo.shiny) alvo = { ...alvo, shiny: false }; }   // custo pelo livro/compra em Gemas: + comissão + 2%
+      if (a.tipo === 'item' && a.moeda === 'orb') { const pd = pisoDropBoss(a.itemId); if (pd > piso) piso = pd; }   // 👑 6.23: drop de boss só com lucro sobre o token a 9 🔮
       // acima do preço rápido: baixa até ele (nunca abaixo do piso); bem abaixo dele: sobe até ele (está deixando dinheiro na mesa)
       const desce = Math.max(alvo.preco, piso), sobe = !semCusto ? Math.max(alvo.preco, piso) : Math.max(alvo.preco, a.tipo === 'pokemon' ? piso : 0);
       let novo = a.preco > desce ? desce : a.preco < sobe * 0.97 ? sobe : a.preco;
@@ -5952,6 +5954,19 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   }
   // 6.06 (pedido do jogador: "enquanto der lucro de 2 gemas por token pode aumentar o preço de compra"): o teto automático é o que o
   // token rende líquido no melhor dos próximos 3 dias do seu boss MENOS o lucro mínimo (tokenLucroMinGemas, 2 🔮) — sobe e desce com os drops
+  /* 👑 6.23 (pedido do jogador: "comprei boss token a 9 gemas — só revenda os itens dos boss se der lucro a 9 gemas cada"): piso de venda
+   * de cada drop. Num dia de prêmio (TM ou Mega) cada token dá chance de cada drop; o piso de um drop é o preço que faz o token pagar
+   * CFG.dropCustoToken (9 🔮) com todos os drops daquele prêmio vendidos na mesma proporção de preço de hoje (o maior entre o menor
+   * anúncio e a média de 7 dias), já sem a comissão de 15% e com a sua taxa de vitória. Abaixo do piso o app não anuncia nem baixa.
+   * Safari Ticket fica fora: sai no dia de Tickets, em que o app não luta (token nesse dia nunca paga 9 🔮). */
+  function pisoDropBoss(id) {
+    const custo = CFG.dropCustoToken || 0; if (!(custo > 0)) return 0;
+    const par = REGIOES[CFG.bossRegiao] ?? 2;
+    const premio = ['tm', 'mega'].find((p) => DROPS_DO_PREMIO(p, par).some(([j]) => j === Number(id))); if (!premio) return 0;
+    const ref = (j) => Math.max(M.medias[j]?.orb?.media || 0, precoGemaItem(j) || 0);
+    const ev = DROPS_DO_PREMIO(premio, par).reduce((t, [j, ch]) => t + ch * ref(j), 0) * (1 - COMISSAO) * Math.max(0.5, taxaVitoria());
+    return ev > 0 && ref(Number(id)) > 0 ? Math.ceil(ref(Number(id)) * custo / ev) : 0;
+  }
   const tetoTokenGemas = () => { const e = evTokenGemas(); const t = e && e.liq > 0 ? e.liq - (CFG.tokenLucroMinGemas ?? 2) : 0; return t > 0 ? Math.floor(t * 10) / 10 : 0; };
   /* 📒 6.09 LIVRO DO BOSS (pedido do jogador: "vá anotando pelo histórico dos tokens o preço deles e o lucro real pelo custo dos boss
    * tokens e quanto foram vendidos os itens"). Dia a dia: tokens comprados (pelo histórico do jogo, inclusive os do Rotom), o custo
@@ -6238,7 +6253,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       const tem = Number(M.itens[id] || 0), nome = (E.nomesItens[id] || id).toString();
       const abertos = M.meus.filter((x) => x.itemId === id && x.moeda === 'orb').length;
       if (tem && CFG.bossVenderDrops && CFG.gemasAtivas && abertos < CFG.bossAnunciosPorItem && M.meus.length < 20 && !esperaRevenda(id)) achados.push(`${tem}× ${nome} no inventário sem anúncio`);
-      for (const a of M.meus.filter((x) => x.itemId === id && x.moeda === 'orb')) { const menor = menorListadoItem(id, 'orb', a.id); if (menor && a.preco > menor) achados.push(`${nome} anunciado a ${fmt(a.preco)} 🔮, acima do menor listado (${fmt(menor)})`); }
+      for (const a of M.meus.filter((x) => x.itemId === id && x.moeda === 'orb')) { const menor = menorListadoItem(id, 'orb', a.id); if (menor && a.preco > menor && a.preco > pisoDropBoss(id)) achados.push(`${nome} anunciado a ${fmt(a.preco)} 🔮, acima do menor listado (${fmt(menor)})`); }
     }
     for (const a of M.meus) {
       const c = custoDoAnuncio(a); if (!c || !(c.custo > 0)) continue;
@@ -6348,6 +6363,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       const med = M.medias[id]?.orb?.media, menor = menorListadoItem(id, 'orb') ?? med;   // pedido do jogador: pelo menor preço listado, não pela média
       let preco = Math.round(Math.max(menor || 0, med && CFG.bossDropPisoMedia ? med * CFG.bossDropPisoMedia : 0));
       if (!preco) preco = Math.round(fonteGemaItem(id)?.preco || 0);                          // sem anúncio e sem média: o preço que o app usa no boss
+      { const pd = pisoDropBoss(id); if (pd > preco) { avisoRaro('dropPiso' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: o menor anúncio (${fmt(preco)} 🔮) não paga o token a ${fmt(CFG.dropCustoToken)} 🔮 — anuncio a ${fmt(pd)} 🔮 (piso) e espero o preço subir`, 120); preco = pd; } }
       if (!preco) { avisoRaro('dropSemPreco' + id, `👑 ${tem}× ${E.nomesItens[id] || id} sem preço de referência — anuncio quando aparecer um anúncio ou a média`, 60); continue; }
       // 5.88: o jogo pode recusar o anúncio (a HRNF repetia "ANUNCIAR 3× TM Disk Piece" a cada 2–3 min e as peças seguiam no inventário).
       // Se a última tentativa não tirou nada do inventário, conta como recusa; depois de 2, espera 30 min e diz o motivo que o jogo deu.
@@ -7934,6 +7950,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       const t = Date.now(), q = quadroBoss(t), troca = proximaTroca(t), par = REGIOES[CFG.bossRegiao] ?? 2, cb = cambioImplicito();
       $('#b-num').innerHTML = `<span>Tokens no inventário</span><b>${M.tokens ?? '?'}</b><span>Token agora</span><b>${curto(tokenPreco())}${M.resumo[ITEM.TOKEN]?.minOrb ? ' · ' + fmt(M.resumo[ITEM.TOKEN].minOrb) + ' 🔮' : ''}</b>
         <span>Câmbio usado</span><b>${cb ? curto(cb.taxa) + ' Coins/🔮' : '—'}</b><span>Teto de compra de token</span><b>${(() => { const tg = tetoDoJogador(ITEM.TOKEN, 'orb'), tc = tetoDoJogador(ITEM.TOKEN, 'gold'), ev = evTokenGemas(); return `${tg ? tg.toFixed(1) + ' 🔮' : '—'} · ${tc ? curto(tc) : '—'}${CFG.tokenPrecoMaxGemas ? ' <span class="mudo">(seu preço)</span>' : ev ? ` <span class="mudo">(automático: ${NOME_PREMIO[ev.premio]} rende ${ev.liq.toFixed(1)} 🔮)</span>` : ''}`; })()}</b>
+        <span>Piso de venda (token a ${fmt(CFG.dropCustoToken || 0)} 🔮)</span><b class="mudo">${CFG.dropCustoToken ? [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH].map((id) => `${esc((E.nomesItens[id] || id).toString().replace(' Stone Fragment', '').replace(' TM Disk Piece', ' TM'))} ${fmt(pisoDropBoss(id))}`).join(' · ') + ' 🔮' : 'desligado'}</b>
         <span>Preço dos drops</span><b class="mudo">${[ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI].map((id) => { const f = fonteGemaItem(id); return `${esc((E.nomesItens[id] || id).toString().replace(' Stone Fragment', '').replace(' TM Disk Piece', ' TM'))} ${fmt(Math.round(f.preco))}`; }).join(' · ')} 🔮 <br>(${esc(fonteGemaItem(ITEM.MEGA).como)}${M.resumoEm ? ', lido ' + new Date(M.resumoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''})</b>
         <span>Próxima troca da rotação</span><b>${new Date(troca).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</b>
         <span>Venda dos drops</span><b>${CFG.gemasAtivas ? 'em Gemas 🔮' : '<span class="ruim">Gemas desligadas</span>'}</b>

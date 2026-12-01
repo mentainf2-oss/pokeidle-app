@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 6.23 | 01/12/2026 | 👑 Drops do boss só são vendidos com lucro sobre o token a 9 🔮 (pedido do jogador). Cada drop de dia de TM ou de Mega ganha um piso: o preço que faz o token pagar 9 🔮, sem a comissão e com a taxa de vitória. Abaixo dele o app não anuncia nem baixa o preço. O piso aparece na aba Boss. Safari Ticket fica de fora. |
 | 6.22 | 01/12/2026 | 👑 Teto de compra do Boss Token passa de 8 para 9 🔮 em todas as contas (pedido do jogador). |
 | 6.21 | 01/12/2026 | 👑 Boss Token pode usar todas as Gemas em todas as contas (pedido do jogador): reserva de Gemas 0 só para token, e a compra de token em Gemas funciona mesmo com "Operar em Gemas" desligado (Fernan). O resto das compras em Gemas segue a reserva e a chave de antes. |
 | 6.20 | 01/12/2026 | 👑 Token sem limite do dia religado em todas as contas, com teto fixo de 8 🔮 por token (pedido do jogador). A referência de preço dos drops para a parada automática passa a ser a de agora (o Mega tinha caído de 160 para 130 em parte pelas próprias contas brigando pelo preço, já corrigido na 6.19). |
