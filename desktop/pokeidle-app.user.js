@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.16
+// @version      6.17
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.16';
+  const VERSAO_APP = '6.17';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -75,7 +75,7 @@
     maxPorEspecie: 3, maxPorEspecieShiny: 1, snipeDiasVendaMax: 3, snipeDiasVendaMaxShiny: 6,   // 5.71: giro de verdade antes de comprar
                                                  // no máximo N da mesma espécie entre casas, fila e vitrine (não inundar o próprio mercado)
     giro: 'auto', giroFator: 0.82, giroFatorGemas: 0.9, giroNivelMax: 500, giroTrocaH: 2, giroPasso: 0.06, giroMargem: 0.10, giroCasaFator: 0.8,
-    negociar: true, negociarMaxRespostas: 8,
+    negociar: false, negociarMaxRespostas: 8,
     // shiny nas casas (em Gemas): desligado até você ligar
     casaShiny: true, casaShinyPrecoMax: 5000, casaShinyNvMax: 300, casaShinyLucroMin: 800, casaShinyMargemMin: 0.35, casaShinyDia: 0, casaShinyVendasMin: 40, casaShinyBuscas: 2,
 
@@ -2435,6 +2435,8 @@
    *  - ✨ capturado (sem compra) parado há 24 h+, fora do time e sem ser o seu farmador, também vai (CFG.venderShinyCapturado). */
   function recuperarFila() {
     M.iniEm = M.iniEm || Date.now();
+    // 6.17 (pedido do jogador: "o bot de negociação está muito ruim, deixe que somente eu negocie"): negociação automática desligada em todas as contas
+    if (!CFG.mig617) { CFG.mig617 = true; CFG.negociar = false; salvarCfg(); log('🤝 negociação automática desligada — as conversas ficam com você', 'ok'); }
     if (!CFG.mig614 && M.nick) { CFG.mig614 = true; if (/^hrnf$/i.test(String(M.nick || '')) && !(CFG.casasReservadas || []).length) { CFG.casasReservadas = [2975]; log('🏠 casa 2975 (a do seu Vaporeon) fica de fora do app', 'ok'); } salvarCfg(); }
     if (!CFG.mig611) { CFG.mig611 = true; CFG.tokenIlimitado = true; salvarCfg(); ligarTokenIlimitado(); log('👑 token sem limite do dia: ligado (para sozinho se um drop do Rayquaza cair 15%+ ou se os drops não pagarem os tokens em 200 lutas)', 'ok'); }
     if (!CFG.mig607) { CFG.mig607 = true; CFG.bossFixo = true; if (CFG.bossRegiao !== 'hoenn' || CFG.bossKey !== 'rayquaza') { const antes = `${CFG.bossRegiao}/${CFG.bossKey}`; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; log(`👑 boss: ${antes} → hoenn/rayquaza (pedido seu: Rayquaza sempre)`, 'ok'); } salvarCfg(); }
