@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.23
+// @version      6.24
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.23';
+  const VERSAO_APP = '6.24';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3645,6 +3645,72 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   }
   // o jogo não deixa anunciar de novo um item por 30 min depois que ele vendeu (avisado pelo jogador com a Mega Shiny Stone)
   const esperaRevenda = (id) => { const t = Math.max(E.vendaItemEm?.[id] || 0, ...((E.real?.vendas || []).filter((v) => Number(v.itemId) === Number(id)).map((v) => v.em || 0))); return Math.max(0, t + 31 * 60_000 - Date.now()); };
+  /* 📈 6.24 MERCADO DO BOSS (pedido do jogador: "analise quantos boss tokens saem no dia e itens de boss, e se o preço deve continuar
+   * subindo ou descer"). Lê as vendas de itens que o coletor guarda (todas as vendas do jogo) e agrupa por dia de rotação. */
+  const ITENS_MERC_BOSS = () => [ITEM.TOKEN, ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI];
+  async function mercadoBoss() {
+    const ids = ITENS_MERC_BOSS(), nomeDe = {};
+    for (const id of ids) { const n = E.nomesItens?.[id] || (id === ITEM.TOKEN ? 'Bronze Boss Token' : null); if (n) nomeDe[norm2(n)] = id; }
+    const meus = new Set([...(M.irmas?.nicks || [])].map((x) => String(x).toLowerCase())); if (M.nick) meus.add(String(M.nick).toLowerCase());
+    const ag = Date.now(), lim = ag - 15 * 86400_000, pos = BOSSES[CFG.bossRegiao]?.indexOf(CFG.bossKey) ?? 0;
+    const V = (await tudo('itensVendas')).filter((v) => v.em >= lim && nomeDe[norm2(v.nome)] != null);
+    const dias = {}, ult = {}, base = {}, primeiro = V.length ? Math.min(...V.map((v) => v.em)) : ag;
+    for (const v of V) {
+      const id = nomeDe[norm2(v.nome)], k = chaveDia(v.em), q = Number(v.qtd) || 1, u = Number(v.unitario) || (Number(v.preco) || 0) / q;
+      const d = ((dias[k] ||= { k, t: Date.parse(k + 'T00:00:00Z') + DESL + 3600_000, itens: {} }).itens[id] ||= { orb: { q: 0, p: [] }, gold: { q: 0, p: [] }, meusCompra: 0, meusVenda: 0 });
+      const m = v.moeda === 'orb' ? 'orb' : 'gold'; d[m].q += q; for (let i = 0; i < Math.min(q, 50); i++) d[m].p.push(u);
+      if (meus.has(String(v.comprador || '').toLowerCase())) d.meusCompra += q; if (meus.has(String(v.vendedor || '').toLowerCase())) d.meusVenda += q;
+      const alvo = v.em >= ag - 86400_000 ? ult : v.em >= ag - 8 * 86400_000 ? base : null;
+      if (alvo) { const x = ((alvo[id] ||= {})[m] ||= { q: 0, p: [], meus: 0 }); x.q += q; for (let i = 0; i < Math.min(q, 50); i++) x.p.push(u); if (meus.has(String(v.comprador || '').toLowerCase())) x.meus += q; }
+    }
+    const lista = Object.values(dias).sort((a, z) => z.k.localeCompare(a.k)).map((d) => ({ ...d, premio: premioDe(pos, d.t) }));
+    const agora = ids.map((id) => {
+      const L = M.listaItem?.[id + ':orb']?.linhas || [], alheios = L.filter((a) => !ehIrma(a));
+      const fx = (o, m) => o?.[m] ? { q: o[m].q, med: mediana(o[m].p) || 0, meus: o[m].meus || 0 } : { q: 0, med: 0, meus: 0 };
+      const u = fx(ult[id], 'orb'), b = fx(base[id], 'orb'), diasBase = Math.max(1, Math.min(7, (ag - 86400_000 - Math.max(primeiro, ag - 8 * 86400_000)) / 86400_000));
+      return { id, nome: E.nomesItens?.[id] || (id === ITEM.TOKEN ? 'Bronze Boss Token' : String(id)), u, b: { ...b, porDia: b.q / diasBase }, ug: fx(ult[id], 'gold'),
+        min: M.resumo?.[id]?.minOrb || 0, listado: alheios.reduce((t, a) => t + (Number(a.qtd) || 0), 0), anuncios: alheios.length, listaEm: M.listaItem?.[id + ':orb']?.em || 0,
+        ate: (p) => alheios.filter((a) => a.preco <= p).reduce((t, a) => t + (Number(a.qtd) || 0), 0), med7: M.medias?.[id]?.orb?.media || 0, un7: M.medias?.[id]?.orb?.unidades || 0 };
+    });
+    return { em: ag, desde: primeiro, n: V.length, dias: lista, agora };
+  }
+  function leituraMercadoBoss(r) {
+    const out = [], A = Object.fromEntries(r.agora.map((x) => [x.id, x])), pct = (a, b) => (b > 0 ? (a / b - 1) * 100 : null), f = (v) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${Math.round(v)}%`);
+    const tk = A[ITEM.TOKEN];
+    if (tk) {
+      const dp = pct(tk.u.med, tk.b.med), dv = pct(tk.u.q, tk.b.porDia), share = tk.u.q ? tk.u.meus / tk.u.q : 0;
+      const ev = (() => { try { return evTokenGemas(); } catch { return null; } })(), teto = tetoDoJogador(ITEM.TOKEN, 'orb');
+      let txt = `<b>Boss Token</b>: ${fmt(tk.u.q)} vendidos nas últimas 24 h em 🔮 (${f(dv)} vs a média de ${fmt(Math.round(tk.b.porDia))}/dia), mediana ${fmt(tk.u.med)} 🔮 (${f(dp)} vs ${fmt(tk.b.med)}). Suas contas compraram ${fmt(tk.u.meus)} (${Math.round(share * 100)}%). À venda agora: ${fmt(tk.listado)} tokens de outros, ${fmt(tk.ate(teto || 0))} até o seu teto de ${fmt(teto)} 🔮.`;
+      if (share >= 0.5 && dp != null && dp > 5) txt += ` → <b class="ruim">o preço sobe porque você é o comprador principal</b>: subir o teto só aumenta o seu próprio custo. Segurar ou baixar o teto faz o preço voltar.`;
+      else if (dp != null && dp > 10 && dv != null && dv > 0) txt += ` → <b>demanda de outros jogadores subindo</b>: o preço tende a continuar subindo; compre no menor anúncio e não suba o teto além do que o token rende.`;
+      else if (dp != null && dp < -10) txt += ` → <b class="bom">preço caindo</b>: há mais token do que comprador; espere, o teto pode descer.`;
+      else txt += ` → <b>estável</b>.`;
+      if (ev?.liq) txt += ` O token rende ~${ev.liq.toFixed(1)} 🔮 (${NOME_PREMIO[ev.premio] || ev.premio}, preços de agora).`;
+      out.push(txt);
+    }
+    for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI]) {
+      const x = A[id]; if (!x || (!x.u.q && !x.b.q && !x.min)) continue;
+      const dp = pct(x.u.med || x.min, x.b.med || x.med7), dv = pct(x.u.q, x.b.porDia), dias = x.u.q > 0 ? x.listado / x.u.q : x.b.porDia > 0 ? x.listado / x.b.porDia : null;
+      let t = `<b>${esc(x.nome)}</b>: ${fmt(x.u.q)} vendidos em 24 h (média ${x.b.porDia.toFixed(1)}/dia), ${x.u.med ? `mediana ${fmt(x.u.med)}` : `menor anúncio ${fmt(x.min)}`} 🔮 (${f(dp)} vs ${fmt(x.b.med || x.med7)}); à venda ${fmt(x.listado)} de outros${dias != null ? ` (~${dias.toFixed(1)} dia(s) de vendas)` : ''}.`;
+      if (dias != null && dias > 3 && (dp == null || dp <= 0)) t += ` → <b class="ruim">tende a descer</b>: muito estoque para a procura.`;
+      else if (dias != null && dias < 1 && (dp == null || dp >= 0)) t += ` → <b class="bom">tende a subir</b>: pouco estoque, vende rápido.`;
+      else if (dp != null && dp < -10) t += ` → <b class="ruim">caindo</b>.`;
+      else if (dp != null && dp > 10) t += ` → <b class="bom">subindo</b>.`;
+      else t += ` → <b>estável</b>.`;
+      const pd = pisoDropBoss(id); if (pd) t += ` Piso (token a ${fmt(CFG.dropCustoToken)} 🔮): ${fmt(pd)} 🔮.`;
+      out.push(t);
+    }
+    return out;
+  }
+  function pintarMercadoBoss(r) {
+    if (!r) { $('#bm-num').innerHTML = '<span>Calculando…</span><b>lendo as vendas guardadas</b>'; return; }
+    const h = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    $('#bm-num').innerHTML = `<span>Vendas lidas</span><b>${fmt(r.n)} (desde ${h(r.desde)})</b><span>Calculado</span><b>${h(r.em)}</b><span>Prêmio do Rayquaza</span><b>hoje ${esc(NOME_PREMIO[premioDe(BOSSES[CFG.bossRegiao]?.indexOf(CFG.bossKey) ?? 0, Date.now())] || '')}, troca ${h(proximaTroca(Date.now()))}</b>`;
+    $('#bm-ler').innerHTML = leituraMercadoBoss(r).map((x) => `<p>${x}</p>`).join('') || '<span class="mudo">sem vendas de itens do boss guardadas ainda (o coletor de itens precisa estar ligado na conta líder)</span>';
+    $('#bm-agora').innerHTML = `<table><tr><th>Item</th><th class="num">24 h: vendidos 🔮</th><th class="num">mediana</th><th class="num">suas contas</th><th class="num">7 dias: por dia</th><th class="num">mediana</th><th class="num">jogo (7 d)</th><th class="num">menor agora</th><th class="num">à venda (outros)</th><th class="num">24 h em Coins</th></tr>${r.agora.map((x) => `<tr><td>${esc(x.nome)}</td><td class="num">${fmt(x.u.q)}</td><td class="num">${x.u.med ? fmt(x.u.med) : '—'}</td><td class="num">${fmt(x.u.meus)}</td><td class="num">${x.b.porDia.toFixed(1)}</td><td class="num">${x.b.med ? fmt(x.b.med) : '—'}</td><td class="num">${x.med7 ? `${fmt(Math.round(x.med7))} · ${fmt(x.un7)} un.` : '—'}</td><td class="num">${x.min ? fmt(x.min) : '—'}</td><td class="num">${x.listaEm ? `${fmt(x.listado)} (${x.anuncios})` : '—'}</td><td class="num">${x.ug.q ? `${fmt(x.ug.q)} · ${curto(x.ug.med)}` : '—'}</td></tr>`).join('')}</table>`;
+    const ids = ITENS_MERC_BOSS();
+    $('#bm-dia').innerHTML = r.dias.length ? `<table><tr><th>Dia (18h→18h)</th><th>Prêmio</th>${ids.map((id) => `<th class="num">${esc(String(E.nomesItens?.[id] || (id === ITEM.TOKEN ? 'Token' : id)).replace('Bronze Boss Token', 'Token').replace(' Stone Fragment', '').replace(' TM Disk Piece', ' TM'))}</th>`).join('')}</tr>${r.dias.map((d) => `<tr><td>${d.k.slice(8, 10)}/${d.k.slice(5, 7)}</td><td>${esc(NOME_PREMIO[d.premio] || d.premio)}</td>${ids.map((id) => { const x = d.itens[id]; if (!x || !x.orb.q) return '<td class="num mudo">—</td>'; return `<td class="num">${fmt(x.orb.q)} · ${fmt(mediana(x.orb.p))} 🔮${x.meusCompra ? `<br><span class="mudo">você comprou ${fmt(x.meusCompra)}</span>` : ''}${x.meusVenda ? `<br><span class="mudo">você vendeu ${fmt(x.meusVenda)}</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</table><p class="mudo">Cada célula: unidades vendidas em 🔮 · preço mediano por unidade. O dia de hoje ainda está aberto. Se o coletor ficou desligado em algum período, aquele dia aparece menor.</p>` : '<span class="mudo">sem dados</span>';
+  }
   async function venderDropsBoss() {
     // 6.19 (pedido do jogador: "até agora tive que colocar os itens à venda manualmente"): vender drop por Gemas é RECEBER Gemas, não gastar —
     // não depende mais de "Operar em Gemas" (que estava desligado nas alts e guardava os drops)
@@ -4520,9 +4586,9 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
   };
   const ico = (k) => `<svg class="ic" viewBox="0 0 24 24">${ICO[k] || ''}</svg>`;
   // abas em grupos: 7 no topo, sub-abas dentro de Mercado, Boss e Análise
-  const GRUPOS = [['inicio', 'Início', ['inicio']], ['mercado', 'Mercado', ['compras', 'sniperPk', 'sniperIt']], ['casas', 'Casas', ['casas']], ['lucro', 'Lucro', ['opPk', 'opIt']], ['boss', 'Boss', ['boss', 'bossVendas', 'prey']],
+  const GRUPOS = [['inicio', 'Início', ['inicio']], ['mercado', 'Mercado', ['compras', 'sniperPk', 'sniperIt']], ['casas', 'Casas', ['casas']], ['lucro', 'Lucro', ['opPk', 'opIt']], ['boss', 'Boss', ['boss', 'bossVendas', 'bossMerc', 'prey']],
     ['analise', 'Análise', ['analise', 'estudo', 'avaliar', 'investir']], ['claude', 'Claude', ['claude']], ['config', 'Config', ['config']]];
-  const NOME_ABA = { estudo: 'Estudo', opPk: 'Pokémon', opIt: 'Itens', inicio: 'Início', compras: 'Lista de compras', sniperPk: 'Sniper pokémon', sniperIt: 'Sniper itens', casas: 'Casas', boss: 'Boss', bossVendas: 'Vendas dos drops', prey: 'Prey', analise: 'Mercado', avaliar: 'Avaliar', investir: 'Investir', claude: 'Claude', config: 'Config' };
+  const NOME_ABA = { estudo: 'Estudo', opPk: 'Pokémon', opIt: 'Itens', inicio: 'Início', compras: 'Lista de compras', sniperPk: 'Sniper pokémon', sniperIt: 'Sniper itens', casas: 'Casas', boss: 'Boss', bossVendas: 'Vendas dos drops', bossMerc: 'Mercado do boss', prey: 'Prey', analise: 'Mercado', avaliar: 'Avaliar', investir: 'Investir', claude: 'Claude', config: 'Config' };
   const ABAS = GRUPOS.flatMap(([, , s]) => s).map((k) => [k, NOME_ABA[k]]);
   const grupoDe = (aba) => GRUPOS.find(([, , s]) => s.includes(aba)) || GRUPOS[0];
   const MOD_DO_GRUPO = { mercado: ['compras', 'sniperPk', 'sniperIt'], casas: ['casas'], boss: ['boss', 'prey'], claude: ['claude'] };
@@ -4856,6 +4922,12 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       <div class="cart"><h4>Por item</h4><div id="bv-item"></div></div>
       <div class="cart"><h4>Por dia</h4><div id="bv-dia"></div></div>
       <div class="cart"><h4>Log das vendas</h4><div id="bv-log"></div></div>`;
+    $('#sec-bossMerc').innerHTML = `
+      <div class="aviso">Quanto sai por dia no mercado (todas as vendas do jogo, pela planilha que o app coleta): Boss Token e drops do boss, por dia de rotação (18:00 → 18:00, com o prêmio do Rayquaza do dia), preço mediano por unidade, quanto disso foram as suas contas e o que está à venda agora. No fim, a leitura: o preço deve subir ou descer.</div>
+      <div class="kv" id="bm-num"></div>
+      <div class="cart"><h4>Leitura</h4><div id="bm-ler"></div></div>
+      <div class="cart"><h4>Agora (últimas 24 h × média dos 7 dias antes)</h4><div id="bm-agora"></div></div>
+      <div class="cart"><h4>Por dia de rotação</h4><div id="bm-dia"></div></div>`;
     $('#sec-prey').innerHTML = `
       <div class="aviso">Todo dia, depois das 18:00, o app faz a roletada grátis, escolhe a espécie da sua hunt (rolando a lista se precisar, dentro do orçamento) e só rerola bônus ou estrelas quando o ganho esperado até a virada paga o custo.</div>
       <div class="form">
@@ -5307,6 +5379,10 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     if (abaAtual === 'config') {
       const g = $('#g-gemas'); g.textContent = CFG.gemasAtivas ? '🔮 Operar em Gemas: LIGADO' : '🔮 Operar em Gemas: desligado'; g.className = 'bt ' + (CFG.gemasAtivas ? 'lar' : 'cinza');
       const c = $('#g-cgemas'); c.textContent = CFG.claudePodeGemas ? '🧠 Claude em Gemas: sim' : '🧠 Claude em Gemas: não'; c.className = 'bt ' + (CFG.claudePodeGemas ? 'lar' : 'cinza');
+    }
+    if (abaAtual === 'bossMerc') {
+      if (!M._bmCalc || Date.now() - M._bmCalc.em > 60_000) { M._bmCalc = { em: Date.now(), r: null }; mercadoBoss().then((r) => { M._bmCalc = { em: Date.now(), r }; if (abaAtual === 'bossMerc') pintar(); }).catch((e) => { $('#bm-num').textContent = 'mercado do boss: ' + e.message; }); }
+      try { pintarMercadoBoss(M._bmCalc.r); } catch (e) { $('#bm-num').textContent = 'mercado do boss: ' + e.message; }
     }
     if (abaAtual === 'bossVendas') {
       try {
@@ -5796,7 +5872,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));

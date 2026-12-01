@@ -425,7 +425,7 @@ async function pkRelBoss(root, c) {
 // conta e vale de verdade. Confirmações (ex.: sair da simulação, ativar Gemas) aparecem aqui antes de valer.
 const PK_ESP = {
   compras: [['compras', 'Lista de compras'], ['sniperPk', 'Sniper pokémon'], ['sniperIt', 'Sniper itens']],
-  casasA: [['casas', 'Casas']], lucro: [['opPk', 'Pokémon'], ['opIt', 'Itens']], bossA: [['boss', 'Boss'], ['bossVendas', 'Vendas dos drops'], ['prey', 'Prey']],
+  casasA: [['casas', 'Casas']], lucro: [['opPk', 'Pokémon'], ['opIt', 'Itens']], bossA: [['boss', 'Boss'], ['bossVendas', 'Vendas dos drops'], ['bossMerc', 'Mercado do boss'], ['prey', 'Prey']],
   analise: [['analise', 'Mercado'], ['estudo', 'Estudo'], ['avaliar', 'Avaliar'], ['investir', 'Investir']], claude: [['claude', 'Claude']],
   avancado: [['config', 'Config'], ['inicio', 'Início e log']],
 };

@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 6.24 | 01/12/2026 | 📈 Nova aba Boss → **Mercado do boss** (pedido do jogador): quantos Boss Tokens e drops saem por dia no jogo inteiro, por dia de rotação com o prêmio do Rayquaza, o preço mediano, quanto foram as suas contas e o que está à venda agora. Fecha com uma leitura de cada item: o preço tende a subir, cair ou ficar estável. |
 | 6.23 | 01/12/2026 | 👑 Drops do boss só são vendidos com lucro sobre o token a 9 🔮 (pedido do jogador). Cada drop de dia de TM ou de Mega ganha um piso: o preço que faz o token pagar 9 🔮, sem a comissão e com a taxa de vitória. Abaixo dele o app não anuncia nem baixa o preço. O piso aparece na aba Boss. Safari Ticket fica de fora. |
 | 6.22 | 01/12/2026 | 👑 Teto de compra do Boss Token passa de 8 para 9 🔮 em todas as contas (pedido do jogador). |
 | 6.21 | 01/12/2026 | 👑 Boss Token pode usar todas as Gemas em todas as contas (pedido do jogador): reserva de Gemas 0 só para token, e a compra de token em Gemas funciona mesmo com "Operar em Gemas" desligado (Fernan). O resto das compras em Gemas segue a reserva e a chave de antes. |
