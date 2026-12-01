@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.19 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.20 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.19
+// @version      6.20
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.19';
+  const VERSAO_APP = '6.20';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5146,6 +5146,8 @@ contextBridge.executeInMainWorld({
   function recuperarFila() {
     M.iniEm = M.iniEm || Date.now();
     // 6.17 (pedido do jogador: "o bot de negociação está muito ruim, deixe que somente eu negocie"): negociação automática desligada em todas as contas
+    // 6.20 (pedido do jogador: "ligue o token sem limite até 8 gemas"): religa em todas as contas, teto fixo de 8 🔮, referência de preço dos drops = agora
+    if (!CFG.mig620) { CFG.mig620 = true; CFG.tokenIlimitado = true; CFG.tokenPrecoMaxGemas = 8; salvarCfg(); E.tokenPausaAte = 0; E.tokenPausaMotivo = ''; ligarTokenIlimitado(); log('👑 token sem limite do dia: religado, até 8 🔮 por token', 'ok'); }
     if (!CFG.mig618) { CFG.mig618 = true; CFG.mod.boss = true; CFG.tokenAutoCompra = true; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; CFG.bossFixo = true; salvarCfg(); }   // 6.18: todas as contas no Rayquaza; as alts esperam o Nv 3.100 caçando
     if (!CFG.mig617) { CFG.mig617 = true; CFG.negociar = false; salvarCfg(); log('🤝 negociação automática desligada — as conversas ficam com você', 'ok'); }
     if (!CFG.mig614 && M.nick) { CFG.mig614 = true; if (/^hrnf$/i.test(String(M.nick || '')) && !(CFG.casasReservadas || []).length) { CFG.casasReservadas = [2975]; log('🏠 casa 2975 (a do seu Vaporeon) fica de fora do app', 'ok'); } salvarCfg(); }
