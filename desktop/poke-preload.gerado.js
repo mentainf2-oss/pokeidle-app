@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.24 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.25 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.24
+// @version      6.25
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.24';
+  const VERSAO_APP = '6.25';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5949,7 +5949,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const evs = [0, 1].map((d) => { const p = premioDe(pos, Date.now() + d * 86400_000); return { premio: p, d, liq: evBoss(p, par).liquidoG }; });
     // o token comprado hoje pode ser usado hoje ou amanhã: vale o PIOR dos dias bons (dia de Tickets o app caça, não usa token) — assim
     // os 2 🔮 de lucro ficam garantidos em qualquer um dos dois
-    const bons = evs.filter((x) => x.liq >= 3);
+    const bons = evs.filter((x) => x.premio !== 'tickets' && x.liq >= 3);   // 6.25: dia de Tickets nunca é "bom" (o Safari a 599 fazia o Tickets passar de 3 🔮 e virar a referência)
     return bons.length ? bons.sort((a, z) => a.liq - z.liq)[0] : evs.sort((a, z) => z.liq - a.liq)[0];
   }
   // 6.06 (pedido do jogador: "enquanto der lucro de 2 gemas por token pode aumentar o preço de compra"): o teto automático é o que o
@@ -6357,6 +6357,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     for (const id of ids) { const n = E.nomesItens?.[id] || (id === ITEM.TOKEN ? 'Bronze Boss Token' : null); if (n) nomeDe[norm2(n)] = id; }
     const meus = new Set([...(M.irmas?.nicks || [])].map((x) => String(x).toLowerCase())); if (M.nick) meus.add(String(M.nick).toLowerCase());
     const ag = Date.now(), lim = ag - 15 * 86400_000, pos = BOSSES[CFG.bossRegiao]?.indexOf(CFG.bossKey) ?? 0;
+    for (const id of ids) if (Date.now() - (M.listaItem?.[id + ':orb']?.em || 0) > 10 * 60_000) { try { await pedirM({ t: 'market.item', itemId: id, moeda: 'orb' }, 'item', (m) => m.itemId === id && m.moeda === 'orb'); } catch {} }   // 6.25: o que está à venda de cada drop
     const V = (await tudo('itensVendas')).filter((v) => v.em >= lim && nomeDe[norm2(v.nome)] != null);
     const dias = {}, ult = {}, base = {}, primeiro = V.length ? Math.min(...V.map((v) => v.em)) : ag;
     for (const v of V) {
@@ -6394,8 +6395,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     }
     for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI]) {
       const x = A[id]; if (!x || (!x.u.q && !x.b.q && !x.min)) continue;
-      const dp = pct(x.u.med || x.min, x.b.med || x.med7), dv = pct(x.u.q, x.b.porDia), dias = x.u.q > 0 ? x.listado / x.u.q : x.b.porDia > 0 ? x.listado / x.b.porDia : null;
-      let t = `<b>${esc(x.nome)}</b>: ${fmt(x.u.q)} vendidos em 24 h (média ${x.b.porDia.toFixed(1)}/dia), ${x.u.med ? `mediana ${fmt(x.u.med)}` : `menor anúncio ${fmt(x.min)}`} 🔮 (${f(dp)} vs ${fmt(x.b.med || x.med7)}); à venda ${fmt(x.listado)} de outros${dias != null ? ` (~${dias.toFixed(1)} dia(s) de vendas)` : ''}.`;
+      const dp = pct(x.u.med || x.min, x.b.med || x.med7), dv = pct(x.u.q, x.b.porDia), dias = !x.listaEm ? null : x.u.q > 0 ? x.listado / x.u.q : x.b.porDia > 0 ? x.listado / x.b.porDia : null;   // 6.25: sem a lista lida, estoque desconhecido (não "zero")
+      let t = `<b>${esc(x.nome)}</b>: ${fmt(x.u.q)} vendidos em 24 h (média ${x.b.porDia.toFixed(1)}/dia), ${x.u.med ? `mediana ${fmt(x.u.med)}` : `menor anúncio ${fmt(x.min)}`} 🔮 (${f(dp)} vs ${fmt(x.b.med || x.med7)}); ${x.listaEm ? `à venda ${fmt(x.listado)} de outros${dias != null ? ` (~${dias.toFixed(1)} dia(s) de vendas)` : ''}` : 'estoque à venda ainda não lido'}.`;
       if (dias != null && dias > 3 && (dp == null || dp <= 0)) t += ` → <b class="ruim">tende a descer</b>: muito estoque para a procura.`;
       else if (dias != null && dias < 1 && (dp == null || dp >= 0)) t += ` → <b class="bom">tende a subir</b>: pouco estoque, vende rápido.`;
       else if (dp != null && dp < -10) t += ` → <b class="ruim">caindo</b>.`;
