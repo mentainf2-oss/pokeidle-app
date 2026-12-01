@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.18
+// @version      6.19
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.18';
+  const VERSAO_APP = '6.19';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -1994,15 +1994,20 @@
     const lista = M.listaItem?.[id + ':' + moeda];
     const outros = (lista?.linhas || []).filter((a) => a.id !== meuId && !M.meus.some((x) => x.id === a.id) && !ehIrma(a)).map((a) => a.preco);
     if (outros.length) return Math.min(...outros);
+    const irmas = (lista?.linhas || []).filter((a) => a.id !== meuId && !M.meus.some((x) => x.id === a.id) && ehIrma(a)).map((a) => a.preco);
+    if (irmas.length) return Math.min(...irmas);   // 6.19: só contas suas — iguala, não desce
     return (moeda === 'orb' ? M.resumo[id]?.minOrb : M.resumo[id]?.minGold) || null;
   }
   function precoRapidoItem(id, moeda, meuId = null) {
     const med = M.medias[id]?.[moeda]?.media, min = moeda === 'orb' ? M.resumo[id]?.minOrb : M.resumo[id]?.minGold;
     if (!med && !min) return null;
     const lista = M.listaItem?.[id + ':' + moeda]; if (!lista) return null;               // sem a lista dos outros vendedores não dá para saber o degrau
-    const outros = lista.linhas.filter((a) => a.id !== meuId && !M.meus.some((x) => x.id === a.id) && !ehIrma(a)).map((a) => a.preco);
-    const menor = outros.length ? Math.min(...outros) : min || med;
-    const degrau = moeda === 'orb' ? (menor > 20 ? 1 : 0) : Math.max(1, Math.round(menor * 0.005));
+    // 6.19 (pedido do jogador: "nenhuma conta fique abaixando o preço dos itens de boss mais que a outra"): as contas suas não contam como
+    // concorrência — fica 1 degrau abaixo do menor de OUTRO vendedor; se só tem conta sua anunciando, iguala o menor delas (não desce)
+    const linhas = lista.linhas.filter((a) => a.id !== meuId && !M.meus.some((x) => x.id === a.id));
+    const outros = linhas.filter((a) => !ehIrma(a)).map((a) => a.preco), irmas = linhas.filter((a) => ehIrma(a)).map((a) => a.preco);
+    const menor = outros.length ? Math.min(...outros) : irmas.length ? Math.min(...irmas) : min || med;
+    const degrau = !outros.length && irmas.length ? 0 : moeda === 'orb' ? (menor > 20 ? 1 : 0) : Math.max(1, Math.round(menor * 0.005));
     let p = Math.min(menor - degrau, med || Infinity);
     if (med) p = Math.max(p, med * 0.85);
     return Math.max(1, Math.round(p));
@@ -2350,8 +2355,9 @@
     return !!ok;
   }
   // 👥 contas irmãs (app de PC com várias contas): anúncio de uma conta sua não é concorrência nem oportunidade
-  M.irmas = { ids: new Set(), nicks: new Set() };
-  const ehIrma = (a) => !!a && ((a.vendedorId != null && M.irmas.ids.has(String(a.vendedorId))) || (a.vendedor && M.irmas.nicks.has(String(a.vendedor).toLowerCase())));
+  M.irmas = { ids: new Set(), nicks: new Set(), anuncios: new Set() };
+  // 6.19: também pelo id do anúncio (o app de PC passa a lista de anúncios de cada conta — a lista de itens do mercado nem sempre traz o vendedor)
+  const ehIrma = (a) => !!a && ((a.vendedorId != null && M.irmas.ids.has(String(a.vendedorId))) || (a.vendedor && M.irmas.nicks.has(String(a.vendedor).toLowerCase())) || (a.id != null && M.irmas.anuncios?.has(String(a.id))));
   // quantos da mesma espécie o app já tem em andamento (casas, fila de venda, vitrine e compras pendentes)
   // 🔁 5.71 (pedido do jogador: comprava shiny sem saída — 3 Numel ✨ parados e sem favorito): quantas desta espécie (e shiny ou não)
   // vendem por dia no mercado, pelo banco de vendas dos últimos 14 dias, na moeda da compra
@@ -3616,7 +3622,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   // o jogo não deixa anunciar de novo um item por 30 min depois que ele vendeu (avisado pelo jogador com a Mega Shiny Stone)
   const esperaRevenda = (id) => { const t = Math.max(E.vendaItemEm?.[id] || 0, ...((E.real?.vendas || []).filter((v) => Number(v.itemId) === Number(id)).map((v) => v.em || 0))); return Math.max(0, t + 31 * 60_000 - Date.now()); };
   async function venderDropsBoss() {
-    if (!CFG.gemasAtivas) { if (!M._avisoDropG) { M._avisoDropG = 1; log('👑 drops de boss ficam guardados: a venda é só em Gemas e "Operar em Gemas" está desligado', 'erro'); } return; }
+    // 6.19 (pedido do jogador: "até agora tive que colocar os itens à venda manualmente"): vender drop por Gemas é RECEBER Gemas, não gastar —
+    // não depende mais de "Operar em Gemas" (que estava desligado nas alts e guardava os drops)
     await atualizarMeus();
     if (!E.mig590) { E.mig590 = true; E.dropTent = {}; persistir(); }   // as pausas de 4 h da 5.89 vieram do freio do servidor, não de recusa: libera
     for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI]) {
@@ -5678,7 +5685,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
       const r24 = resumoReal(24), r7 = resumoReal(168), cb = cambioImplicito()?.taxa || 0, vg = vagasPk(), bd = (() => { try { return resultadoBossDia(); } catch { return null; } })();
       const rv = (() => { try { return revendasDoApp(7); } catch { return []; } })();
       return JSON.parse(JSON.stringify({
-        nick: M.nick || null, vendedorId: meuId(), versao: VERSAO_APP, ligado: !!M.ligado, simulacao: !!CFG.simulacao, papel: CFG.papel || 'tudo', mod: CFG.mod,
+        nick: M.nick || null, vendedorId: meuId(), anuncios: (M.meus || []).map((a) => String(a.id)), versao: VERSAO_APP, ligado: !!M.ligado, simulacao: !!CFG.simulacao, papel: CFG.papel || 'tudo', mod: CFG.mod,
         coins: M.gold ?? null, gemas: M.gemas ?? null, tokens: M.tokens ?? null, gemasHoje: E.gemasHoje, gastoHoje: E.gastoHoje, limiteGemasDia: CFG.gemasMaxPorDia, cambio: cb || null,
         vitrine: { usadas: vg.usadas, livres: vg.livres, fila: (E.filaVenda || []).length, filaCasa: (E.filaCasa || []).length }, giro: (() => { try { return emGiro(); } catch { return false; } })(),
         real: E.real ? { em: E.real.em, d1: r24, d7: r7 } : null,
@@ -5744,6 +5751,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
       return LIVRO.slice(0, 3000).map((x) => (x.venda ? x : { ...x, onde: casa.has(String(x.pid)) ? 'casa' : vit.has(String(x.pid)) ? 'vitrine' : fila.has(String(x.pid)) ? 'fila de venda' : ondeNaConta(x.pid) })); },
     estudoEspecies: () => ({ total: Object.keys(E.estudoEsp || {}).length, itens: Object.values(E.estudoEsp || {}) }),
     relatorioBoss: () => { if (!M.relBossRodando) relatorioBoss().catch((e) => log('relatório do boss: ' + e.message, 'erro')); return { iniciado: true }; },
+    bossResumo: () => { try { const lv = resumoLivroBoss(60), L = livroBoss(), vend = (L.vendasLog || []).reduce((t, x) => t + x.liqG, 0), custo = lv.dias.reduce((t, d) => t + d.custoUsados, 0), lutas = lv.dias.reduce((t, d) => t + d.lutas, 0), ids = DROPS_BOSS(); const naMao = (id) => Number(M.itens?.[id] || 0) + (M.meus || []).filter((a) => a.tipo === 'item' && Number(a.itemId) === id).reduce((t, a) => t + (Number(a.qtd) || 0), 0); const estoqueDrops = ids.reduce((t, id) => t + naMao(id) * (precoGemaItem(id) || 0) * (1 - COMISSAO), 0); return JSON.parse(JSON.stringify({ nick: M.nick, nivel: M.nivel, desde: L.desde, lutas, vendido: vend, custo, estoqueDrops, tokens: estoqueBoss(L), dias: lv.dias.map((d) => ({ dia: d.dia, lutas: d.lutas, custo: d.custoUsados, vendido: d.recebido, dropsValor: d.dropsValor })), tokenPausaAte: E.tokenPausaAte || 0, tokenPausaMotivo: E.tokenPausaMotivo || '', boss: `${CFG.bossRegiao}/${CFG.bossKey}`, liberado: regiaoLiberada(CFG.bossRegiao) })); } catch (e) { return { erro: e.message }; } },
     relatorioBossUltimo: () => ({ ultimo: E.relBoss || null, rodando: M.relBossRodando ? M.relBossProg : null }),
     painelEspelho: (aba) => painelEspelho(aba),
     painelEvento: (aba, pkx, tipo, valor, confirmado) => painelEvento(aba, pkx, tipo, valor, confirmado),
@@ -5752,7 +5760,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     livroDaColecao: () => livroDaColecao(true),
     livroImportar: (arr) => { let n = 0; for (const x of Array.isArray(arr) ? arr : []) { if (!x || x.pid == null || !x.em) continue; const i = LIVRO.findIndex((y) => String(y.pid) === String(x.pid) && Math.abs(y.em - x.em) < 60_000); if (i < 0) { LIVRO.push(x); n++; } else if (x.venda && !LIVRO[i].venda) { LIVRO[i] = x; n++; } } if (n) { LIVRO.sort((a, z) => z.em - a.em); if (LIVRO.length > 3000) LIVRO.length = 3000; livroSujo = true; } return n; },
     definirIrmas(lista) {
-      M.irmas = { ids: new Set((lista || []).map((x) => x && x.vendedorId).filter((x) => x != null).map(String)), nicks: new Set((lista || []).map((x) => x && x.nick).filter(Boolean).map((x) => String(x).toLowerCase())) };
+      M.irmas = { ids: new Set((lista || []).map((x) => x && x.vendedorId).filter((x) => x != null).map(String)), nicks: new Set((lista || []).map((x) => x && x.nick).filter(Boolean).map((x) => String(x).toLowerCase())), anuncios: new Set((lista || []).flatMap((x) => (x && x.anuncios) || []).map(String)) };
       return { ids: M.irmas.ids.size, nicks: M.irmas.nicks.size };
     },
     aplicarPapel(papel) {

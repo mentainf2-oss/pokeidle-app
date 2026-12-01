@@ -158,10 +158,10 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
 
   // contas irmãs: cada conta recebe a lista das OUTRAS (id de vendedor e nick)
   async function avisarIrmas() {
-    const todas = [...resumos.entries()].map(([id, x]) => ({ id, vendedorId: x.r.vendedorId, nick: x.r.nick })).filter((x) => x.vendedorId != null || x.nick);
+    const todas = [...resumos.entries()].map(([id, x]) => ({ id, vendedorId: x.r.vendedorId, nick: x.r.nick, anuncios: x.r.anuncios || [] })).filter((x) => x.vendedorId != null || x.nick);
     for (const [id] of resumos) {
       const v = views.get(id); if (!v || v.webContents.isDestroyed()) continue;
-      const outras = todas.filter((x) => x.id !== id).map(({ vendedorId, nick }) => ({ vendedorId, nick }));
+      const outras = todas.filter((x) => x.id !== id).map(({ vendedorId, nick, anuncios }) => ({ vendedorId, nick, anuncios }));
       await v.webContents.executeJavaScript(`window.__PKAPP_PONTE && window.__PKAPP_PONTE.definirIrmas(${JSON.stringify(outras)})`).catch(() => {});
     }
   }
@@ -273,6 +273,11 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
   // 🪞 painel antigo espelhado no Painel do app (5.70): HTML de uma aba e os cliques/mudanças devolvidos à conta
   ipcMain.handle('poke:pkapp:espelho', async (_e, id, aba) => ponte(id, 'painelEspelho', aba));
   ipcMain.handle('poke:pkapp:estudoEsp', async (_e, id) => ponte(id, 'estudoEspecies'));
+  ipcMain.handle('poke:pkapp:bossTodas', async () => {
+    const out = [];
+    for (const [id] of views) { const r = await ponte(id, 'bossResumo'); out.push({ id, nome: resumos.get(id)?.r?.nick || id, r }); }
+    return out;
+  });
   ipcMain.handle('poke:pkapp:relBoss', async (_e, id, iniciar) => ponte(id, iniciar ? 'relatorioBoss' : 'relatorioBossUltimo'));
   ipcMain.handle('poke:pkapp:espelhoEvento', async (_e, id, aba, pkx, tipo, valor, confirmado) => ponte(id, 'painelEvento', aba, pkx, tipo, valor, !!confirmado));
   ipcMain.handle('poke:pkapp:espelhoCss', async (_e, id) => ponte(id, 'painelCss'));

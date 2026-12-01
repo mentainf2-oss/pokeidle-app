@@ -2,7 +2,7 @@
 // Uma conta por vez (troca no topo): estado e controles grandes, os 4 números do dia e as abas Resumo, Decisões, Parecer, Farm e Ajustes.
 // Os números vêm do app que roda dentro de cada conta (lido a cada 30 s pelo pkapp-main.js).
 let pkEstado = null;
-let pkTab = (() => { try { const t = localStorage.getItem('pkTab'); return ['hoje', 'parecer', 'decisoes', 'mercado', 'farm', 'controle', 'compras', 'casasA', 'lucro', 'bossA', 'analise', 'claude'].includes(t) ? t : 'hoje'; } catch { return 'hoje'; } })();
+let pkTab = (() => { try { const t = localStorage.getItem('pkTab'); return ['hoje', 'parecer', 'decisoes', 'mercado', 'farm', 'controle', 'compras', 'casasA', 'lucro', 'bossA', 'bossTodas', 'analise', 'claude'].includes(t) ? t : 'hoje'; } catch { return 'hoje'; } })();
 let pkFarm = null, pkFarmConta = null, pkFarmCarregando = false;
 // ícones de traço (mesmo estilo da barra lateral)
 const PK_ICO = {
@@ -14,6 +14,7 @@ const PK_ICO = {
   casasA: '<path d="M4 11.5 12 5l8 6.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/>',
   lucro: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
   bossA: '<path d="M4 8l4.2 4L12 5.5 15.8 12 20 8l-2 10H6z"/><path d="M6 21h12"/>',
+  bossTodas: '<path d="M4 8l4.2 4L12 5.5 15.8 12 20 8l-2 10H6z"/><path d="M4 21h4M10 21h4M16 21h4"/>',
   analise: '<path d="M4 20h16"/><path d="M7 17v-6"/><path d="M12 17V6"/><path d="M17 17v-9"/>',
   claude: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>',
   farm: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
@@ -64,7 +65,7 @@ function pkSwitch(on, rot, onchange, dica) {
 
 const pkPedidos = {};
 let pkConta = (() => { try { return localStorage.getItem('pkConta') || null; } catch { return null; } })();
-const PK_ABAS = [['hoje', 'Resumo'], ['mercado', 'Mercado'], ['compras', 'Compras'], ['casasA', 'Casas'], ['lucro', 'Lucro'], ['bossA', 'Boss'], ['analise', 'Análise'], ['claude', 'Claude'], ['decisoes', 'Decisões'], ['parecer', 'Parecer'], ['farm', 'Farm'], ['controle', 'Ajustes']];
+const PK_ABAS = [['hoje', 'Resumo'], ['mercado', 'Mercado'], ['compras', 'Compras'], ['casasA', 'Casas'], ['lucro', 'Lucro'], ['bossA', 'Boss'], ['bossTodas', 'Boss (todas)'], ['analise', 'Análise'], ['claude', 'Claude'], ['decisoes', 'Decisões'], ['parecer', 'Parecer'], ['farm', 'Farm'], ['controle', 'Ajustes']];
 function pkIr(k) { pkTab = k; try { localStorage.setItem('pkTab', k); } catch {} if (k === 'parecer') pkRel = null; if (k === 'decisoes') pkDec = null; if (k === 'mercado') pkLivro = null; if (k === 'farm') pkFarm = null; renderTrader(); }
 
 // Uma página só, de uma conta por vez: troca de conta no topo; embaixo, o estado, os números do dia e as abas.
@@ -167,6 +168,7 @@ async function renderTrader() {
   if (pkTab === 'decisoes') await pkDecisoes(root, s, c);
   if (pkTab === 'mercado') await pkMercado(root, s, c);
   if (pkTab === 'bossA') await pkRelBoss(root, c);
+  if (pkTab === 'bossTodas') await pkBossTodas(root);
   if (pkTab === 'analise') await pkEstudoEsp(root, c);
   if (PK_ESP[pkTab]) await pkEspelho(root, c, pkTab);
   if (pkTab === 'farm') await pkFarmTela(root, s);
@@ -338,6 +340,42 @@ async function pkEstudoEsp(root, c) {
 
 // ---------- 👑 Boss pelo histórico completo (tokens comprados, preço médio, drops vendidos, lucro) ----------
 let pkRelTimer = null;
+// Boss em todas as contas (pedido do jogador): o ganho real de cada uma e o total, pelo livro do boss de cada conta
+async function pkBossTodas(root) {
+  const card = el('div', 'card'); root.append(card);
+  card.append(el('h2', 'section first', 'Boss em todas as contas — ganho real'));
+  const box = el('div'); card.append(box); box.append(el('div', 'muted', 'lendo as contas…'));
+  const lista = await window.idle.invoke('poke:pkapp:bossTodas').catch(() => null);
+  box.textContent = '';
+  if (!Array.isArray(lista) || !lista.length) { box.append(el('div', 'muted', 'Nenhuma conta respondeu (abra as contas no PokeIdle).')); return; }
+  const g = (v) => `${Math.round(v || 0).toLocaleString('pt-BR')} 🔮`, sg = (v) => { const e = el('b', v >= 0 ? 'pk-bom' : 'pk-ruim', `${v >= 0 ? '+' : '−'}${Math.abs(Math.round(v || 0)).toLocaleString('pt-BR')} 🔮`); return e; };
+  const tab = el('table', 'pk-tab'); const cab = el('tr'); for (const t of ['Conta', 'Boss', 'Lutas', 'Custo real dos tokens', 'Drops vendidos', 'Ganho real', 'Drops à venda / na mão', 'Ganho com o que falta vender', 'Tokens no estoque']) cab.append(el('th', null, t)); tab.append(cab);
+  const tot = { lutas: 0, custo: 0, vendido: 0, estoque: 0, tokens: 0 };
+  for (const x of lista) {
+    const tr = el('tr'); const r = x.r || {};
+    if (r.erro || !r.nick && !x.nome) { tr.append(el('td', null, x.nome || '?'), el('td', 'muted', r.erro || 'sem resposta')); tab.append(tr); continue; }
+    tot.lutas += r.lutas || 0; tot.custo += r.custo || 0; tot.vendido += r.vendido || 0; tot.estoque += r.estoqueDrops || 0; tot.tokens += r.tokens?.qtd || 0;
+    const boss = r.liberado ? (r.boss || '').split('/')[1] || '' : `caçando até o Nv 3.100 (Nv ${Math.round(r.nivel || 0).toLocaleString('pt-BR')})`;
+    const tdG = el('td'); tdG.append(sg((r.vendido || 0) - (r.custo || 0)));
+    const tdG2 = el('td'); tdG2.append(sg((r.vendido || 0) + (r.estoqueDrops || 0) - (r.custo || 0)));
+    tr.append(el('td', null, r.nick || x.nome), el('td', null, boss + (r.tokenPausaAte > Date.now() ? ` · compra de token parada: ${r.tokenPausaMotivo}` : '')), el('td', null, (r.lutas || 0).toLocaleString('pt-BR')), el('td', null, g(r.custo)), el('td', null, g(r.vendido)), tdG, el('td', null, '~' + g(r.estoqueDrops)), tdG2, el('td', null, `${(r.tokens?.qtd || 0).toLocaleString('pt-BR')}${r.tokens?.medio != null ? ` a ${r.tokens.medio.toFixed(2)} 🔮` : ''}`));
+    tab.append(tr);
+  }
+  const tr = el('tr', 'pk-total'); const t1 = el('td'); t1.append(sg(tot.vendido - tot.custo)); const t2 = el('td'); t2.append(sg(tot.vendido + tot.estoque - tot.custo));
+  tr.append(el('th', null, 'Total'), el('td'), el('th', null, tot.lutas.toLocaleString('pt-BR')), el('th', null, g(tot.custo)), el('th', null, g(tot.vendido)), t1, el('th', null, '~' + g(tot.estoque)), t2, el('th', null, tot.tokens.toLocaleString('pt-BR')));
+  tab.append(tr); box.append(tab);
+  // por dia, somando as contas
+  const dias = {}; for (const x of lista) for (const d of x.r?.dias || []) { const k = d.dia; const o = (dias[k] ||= { lutas: 0, custo: 0, vendido: 0, valor: 0 }); o.lutas += d.lutas || 0; o.custo += d.custo || 0; o.vendido += d.vendido || 0; o.valor += d.dropsValor || 0; }
+  const ks = Object.keys(dias).sort().reverse();
+  if (ks.length) {
+    card.append(el('h2', 'section', 'Por dia (todas as contas)'));
+    const t2b = el('table', 'pk-tab'); const c2 = el('tr'); for (const t of ['Dia', 'Lutas', 'Custo dos tokens', 'Vendido', 'Ganho real', 'Drops do dia (preço de agora)']) c2.append(el('th', null, t)); t2b.append(c2);
+    for (const k of ks) { const o = dias[k]; const r2 = el('tr'); const tg = el('td'); tg.append(sg(o.vendido - o.custo)); r2.append(el('td', null, `${k.slice(8, 10)}/${k.slice(5, 7)}`), el('td', null, o.lutas.toLocaleString('pt-BR')), el('td', null, g(o.custo)), el('td', null, g(o.vendido)), tg, el('td', null, '~' + g(o.valor))); t2b.append(r2); }
+    card.append(t2b);
+  }
+  card.append(el('div', 'muted', 'Ganho real = o que os drops renderam de verdade (sem a comissão) − o que os tokens usados custaram de verdade (cada token pelo preço da compra dele). Desde 29/11, pelo livro do boss de cada conta.'));
+}
+
 async function pkRelBoss(root, c) {
   const card = el('div', 'card');
   const topo = el('div', 'pk-barra'); topo.append(el('h2', 'section first', 'Boss pelo histórico completo da conta'));

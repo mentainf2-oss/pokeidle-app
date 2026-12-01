@@ -1290,3 +1290,8 @@ input, select { background: var(--s3); border: 1px solid var(--line-2); border-r
 .tx-tab tr.tx-eu td { background: color-mix(in srgb, var(--brand) 14%, transparent); }
 .tx-tab tr.tx-eu .tx-jog b::after { content: ' (você)'; color: var(--brand); font-weight: 600; }
 .tx-tab tr.tx-parado td { opacity: .55; }
+
+/* Boss (todas): ganho positivo/negativo */
+.pk-bom { color: #4ade80; }
+.pk-ruim { color: #f87171; }
+.pk-total th, .pk-total td { border-top: 2px solid var(--line); }
