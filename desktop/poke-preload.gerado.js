@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.20 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.21 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.20
+// @version      6.21
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.20';
+  const VERSAO_APP = '6.21';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4243,8 +4243,10 @@ contextBridge.executeInMainWorld({
   function cabeNoOrcamento(total, moeda = 'gold', porCompra = null, semDia = false) {
     novoDia();
     if (moeda === 'orb') {
-      if (!CFG.gemasAtivas) return false;
-      const saldo = (M.gemas ?? 0) - CFG.reservaGemas;
+      const token = semDia === 'token' || semDia === 'tokenIlim';   // 6.21: compra de Boss Token tem reserva própria (pedido do jogador: reserva 0, gastar tudo em token)
+      if (!CFG.gemasAtivas && !(token && CFG.tokenGemasSempre)) return false;
+      if (semDia === 'token') semDia = false; else if (semDia === 'tokenIlim') semDia = true;
+      const saldo = (M.gemas ?? 0) - (token ? (CFG.reservaGemasToken ?? CFG.reservaGemas) : CFG.reservaGemas);
       return total <= (porCompra ?? CFG.gemasMaxPorCompra) && (semDia || E.gemasHoje + total <= CFG.gemasMaxPorDia) && total <= saldo;
     }
     const saldo = (M.gold ?? 0) - CFG.reservaCoins;
@@ -4294,7 +4296,8 @@ contextBridge.executeInMainWorld({
   const podeMoeda = (moeda, escolha) => (moeda === 'gold' ? escolha !== 'orb' : CFG.gemasAtivas && escolha !== 'gold');
   async function comprar(a, ctx) {
     if (a.moeda !== 'gold' && a.moeda !== 'orb') return false;
-    if (a.moeda === 'orb' && !CFG.gemasAtivas) return false;   // Gemas só com a chave de Gemas ligada
+    const ehTokenOrb = a.moeda === 'orb' && ctx.tipo === 'item' && Number(ctx.itemId ?? a.itemId) === ITEM.TOKEN;
+    if (a.moeda === 'orb' && !CFG.gemasAtivas && !(ehTokenOrb && CFG.tokenGemasSempre)) return false;   // Gemas só com a chave de Gemas ligada (6.21: Boss Token liberado à parte)
     if (ehIrma(a)) { avisoRaro('irma' + a.id, `👥 ${ctx.nome}: o anúncio é de outra conta sua — não compro`, 60); return false; }
     if (M.agendados.has(a.id)) return false;
     // 5.90: no app de PC, a primeira conta sua que pede o anúncio fica com ele — as irmãs não disputam o mesmo pokémon
@@ -4317,7 +4320,7 @@ contextBridge.executeInMainWorld({
     }
     const tetoSh = ctx.shinyCasa && moeda === 'orb' ? Math.max(CFG.gemasMaxPorCompra, CFG.casaShinyPrecoMax) : null;   // shiny p/ casa: teto por compra próprio
     const tokIlim = ctx.tipo === 'item' && Number(ctx.itemId ?? a.itemId) === ITEM.TOKEN && moeda === 'orb' && tokenIlimitadoAtivo();   // 6.11: token sem limite do dia
-    if (!cabeNoOrcamento(total, moeda, tetoSh, tokIlim)) { log(`orçamento: pulei ${ctx.nome} ${qtdM(qtd, a.preco, moeda)}${tetoSh && E.gemasHoje + total > CFG.gemasMaxPorDia ? ` (limite do dia ${fmt(CFG.gemasMaxPorDia)} 🔮, já ${fmt(E.gemasHoje)})` : ''}`); return false; }
+    if (!cabeNoOrcamento(total, moeda, tetoSh, ehTokenOrb ? (tokIlim ? 'tokenIlim' : 'token') : tokIlim)) { log(`orçamento: pulei ${ctx.nome} ${qtdM(qtd, a.preco, moeda)}${tetoSh && E.gemasHoje + total > CFG.gemasMaxPorDia ? ` (limite do dia ${fmt(CFG.gemasMaxPorDia)} 🔮, já ${fmt(E.gemasHoje)})` : ''}`); return false; }
     if (!CFG.simulacao && disjuntor(total, moeda, tetoSh)) return false;
     const limiteClaude = moeda === 'orb' ? CFG.claudeAprovaAcimaGemas : CFG.claudeAprovaAcima;
     const tokenNoSeuPreco = ctx.tipo === 'item' && Number(ctx.itemId ?? a.itemId) === ITEM.TOKEN && (moeda === 'orb' ? CFG.tokenPrecoMaxGemas > 0 : CFG.tokenPrecoMax > 0) && a.preco <= tetoDoJogador(ITEM.TOKEN, moeda);
@@ -5147,6 +5150,8 @@ contextBridge.executeInMainWorld({
     M.iniEm = M.iniEm || Date.now();
     // 6.17 (pedido do jogador: "o bot de negociação está muito ruim, deixe que somente eu negocie"): negociação automática desligada em todas as contas
     // 6.20 (pedido do jogador: "ligue o token sem limite até 8 gemas"): religa em todas as contas, teto fixo de 8 🔮, referência de preço dos drops = agora
+    // 6.21 (pedido do jogador: "abaixe a reserva delas até 0, pode gastar tudo em boss token em todas as contas"): só para Boss Token
+    if (!CFG.mig621) { CFG.mig621 = true; CFG.reservaGemasToken = 0; CFG.tokenGemasSempre = true; salvarCfg(); log('👑 Boss Token: reserva de Gemas 0 — pode gastar todas as Gemas em token (até 8 🔮 cada); o resto das compras em Gemas segue a reserva de ' + fmt(CFG.reservaGemas) + ' 🔮', 'ok'); }
     if (!CFG.mig620) { CFG.mig620 = true; CFG.tokenIlimitado = true; CFG.tokenPrecoMaxGemas = 8; salvarCfg(); E.tokenPausaAte = 0; E.tokenPausaMotivo = ''; ligarTokenIlimitado(); log('👑 token sem limite do dia: religado, até 8 🔮 por token', 'ok'); }
     if (!CFG.mig618) { CFG.mig618 = true; CFG.mod.boss = true; CFG.tokenAutoCompra = true; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; CFG.bossFixo = true; salvarCfg(); }   // 6.18: todas as contas no Rayquaza; as alts esperam o Nv 3.100 caçando
     if (!CFG.mig617) { CFG.mig617 = true; CFG.negociar = false; salvarCfg(); log('🤝 negociação automática desligada — as conversas ficam com você', 'ok'); }
@@ -6202,7 +6207,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (Date.now() - M.mediasEm > 10 * 60_000) await pedirM({ t: 'market.medias' }, 'medias');
     if (Date.now() - (M.resumoEm || 0) > 2 * 60_000) await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens');
     for (const tm of moedas) {
-      if (tm === 'orb' && !CFG.gemasAtivas) continue;
+      if (tm === 'orb' && !CFG.gemasAtivas && !CFG.tokenGemasSempre) continue;
       const teto = tetoDoJogador(ITEM.TOKEN, tm); if (!(teto > 0)) continue;
       const minAgora = tm === 'orb' ? M.resumo[ITEM.TOKEN]?.minOrb : M.resumo[ITEM.TOKEN]?.minGold;
       if (minAgora && minAgora > teto) continue;                                   // nada abaixo do teto: nem abre a lista
