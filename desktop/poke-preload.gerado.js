@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.27 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.28 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.27
+// @version      6.28
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.27';
+  const VERSAO_APP = '6.28';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2968,8 +2968,11 @@ contextBridge.executeInMainWorld({
   const pkDe = (id) => (id == null ? null : (M.pokemons || []).find((p) => String(p.id) === String(id)) || null);   // 5.98: global (o da 5.95/5.97 só existia dentro de encherComColecao)
   const livroAberto = (pid) => (pid == null ? null : LIVRO.find((x) => String(x.pid) === String(pid) && !x.venda) || null);
   const livroConv = (v, de, para) => { if (v == null || de === para) return v; const cb = cambioImplicito()?.taxa || 0; if (!cb) return null; return de === 'orb' ? v * cb : v / cb; };
+  // 6.28: "compra" que é a própria venda (mesmo pokémon, mesmo preço, mesma hora) — virava 11 "prejuízos" falsos na HrnFarm (só a comissão)
+  const compraFantasma = (pid, custo, moeda, em) => (E.real?.vendas || []).some((v) => v.pokemonId != null && String(v.pokemonId) === String(pid) && Number(v.bruto) === Number(custo) && (v.moeda === 'orb' ? 'orb' : 'gold') === (moeda === 'orb' ? 'orb' : 'gold') && Math.abs((v.em || 0) - (em || 0)) < 5 * 60_000);
   function livroCompra({ pid, nome, nv, custo, moeda, em, origem, shiny }) {
     if (pid == null || !(custo > 0) || !nome || nome === '?') return;
+    if (origem === 'histórico' && compraFantasma(pid, custo, moeda, em)) return;
     if (livroAberto(pid)) return;                                                     // já anotado (e ainda não vendido)
     if (LIVRO.some((x) => String(x.pid) === String(pid) && x.venda && (em || Date.now()) <= x.venda.em)) return;   // compra antiga, já fechada
     LIVRO.unshift({ pid: String(pid), nome: String(nome).replace(/^✨\s*/, '').replace(/\s+Nv\s.*$/, ''), nv: nv || null, custo: Math.round(custo), moeda: moeda === 'orb' ? 'orb' : 'gold', em: em || Date.now(), origem: origem || 'app', shiny: !!shiny });
@@ -2979,7 +2982,7 @@ contextBridge.executeInMainWorld({
     let x = livroAberto(pid);
     if (!x && nome) { const ab = LIVRO.filter((y) => !y.venda && norm2(y.nome) === norm2(nome) && (!nv || !y.nv || y.nv <= nv) && y.em < (em || Date.now())); if (ab.length === 1) x = ab[0]; }
     if (!x) return null;
-    moeda = moeda === 'orb' ? 'orb' : 'gold';
+    moeda = moeda === 'orb' && !(bruto > 1_000_000) ? 'orb' : 'gold';   // 6.28: venda de 210M marcada como Gemas (o Abomasnow da HrnFarm virou +178 milhões de 🔮)
     x.venda = { bruto: bruto != null ? Math.round(bruto) : null, recebe: recebe != null ? Math.round(recebe) : null, moeda, nv: nv || null, em: em || Date.now() };
     const c = livroConv(x.custo, x.moeda, moeda); x.lucro = c != null && recebe != null ? Math.round(recebe - c) : null;
     livroSujo = true; return x;
@@ -5164,6 +5167,16 @@ contextBridge.executeInMainWorld({
   // 6.26: migrações num lugar que roda sempre (antes ficavam em recuperarFila, que só roda com Casas/Sniper ligados ou fila de venda —
   // a HrnFarm com papel Boss nunca passava por elas) e na ordem em que foram feitas (a 6.20 punha o teto em 8 depois de a 6.22 pôr em 9)
   function migracoesApp() {
+    if (!E.mig628 && LIVRO?.length) {   // 6.28: limpa do livro as compras fantasmas e as vendas em Coins marcadas como Gemas
+      E.mig628 = true; let f = 0, m = 0;
+      for (let i = LIVRO.length - 1; i >= 0; i--) {
+        const x = LIVRO[i];
+        if (x.venda && x.venda.moeda === 'orb' && x.venda.bruto > 1_000_000) { x.venda.moeda = 'gold'; const c = livroConv(x.custo, x.moeda, 'gold'); x.lucro = c != null && x.venda.recebe != null ? Math.round(x.venda.recebe - c) : null; m++; }
+        if (x.origem === 'histórico' && x.venda && x.venda.bruto === x.custo && x.venda.moeda === x.moeda && Math.abs(x.venda.em - x.em) < 5 * 60_000) { LIVRO.splice(i, 1); f++; }
+      }
+      if (f || m) { livroSujo = true; log(`📗 livro: ${f} compra(s) fantasma(s) removida(s) (a própria venda lida como compra) e ${m} venda(s) em Coins que estavam como Gemas corrigida(s)`, 'ok'); }
+      persistir();
+    }
     if (!CFG.mig593) { CFG.mig593 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 10, 30, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: até domingo 29/11 às 22:00 todo pokémon comprado em Gemas vai para a venda, sem prejuízo', 'ok'); }
     if (!CFG.mig597) { CFG.mig597 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 11, 1, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: prazo estendido até segunda 30/11 às 22:00', 'ok'); }
     if (!CFG.mig599) { CFG.mig599 = true; CFG.vagasCasaFixas = 0; salvarCfg(); }
@@ -5544,9 +5557,12 @@ contextBridge.executeInMainWorld({
     const r = precoMercado(f.nome, f.level, f.nota, f.potencia, f.ivTotal); if (!r || !String(r.como || '').startsWith('espécie') || r.n < 3) return false;   // sem referência em Coins: fica em Gemas
     const c = custoDoAnuncio(a), cb = cambioImplicito()?.taxa || 0; if (!cb) return false;
     const custoC = c ? c.custo * cb : 0;                                     // custo do anúncio vem na moeda dele (Gemas)
-    const piso = Math.ceil((custoC * 1.03 + PENSAO_DIA * CFG.vendaDias) / (1 - COMISSAO));
+    const piso = Math.ceil((custoC * 1.15 + PENSAO_DIA * CFG.vendaDias) / (1 - COMISSAO));   // 6.28: +15% como as outras vendas (era +3%)
     const preco = Math.max(Math.round(r.preco * fatorRapidoAgora()), piso);
     const liqG = liquidoVenda(a.preco, 'orb', 'pokemon') * cb, liqC = liquidoVenda(preco, 'gold', 'pokemon');
+    // 6.28 (pergunta do jogador: "por que a HrnFarm está vendendo abaixo do preço"): o Gengar Nv 505 foi para Coins a 146M (~124M líquido)
+    // valendo ~249M em Gemas. Com custo conhecido também: se em Coins rende menos de 70% do que em Gemas, fica em Gemas e desce lá.
+    if (c?.custo > 0 && liqC < liqG * 0.7) { avisoRaro('trocaBaixa' + a.id, `🔁 ${nome}: em Coins renderia ~${curto(liqC)}, bem menos que ~${curto(liqG)} em Gemas — fica em Gemas e o preço desce lá`, 180); return false; }
     if (!(c?.custo > 0) && liqC < liqG * 0.7) { avisoRaro('trocaBaixa' + a.id, `🔁 ${nome}: em Coins renderia ~${curto(liqC)}, bem menos que ~${curto(liqG)} em Gemas e o custo é desconhecido — fica em Gemas`, 180); return false; }
     E.trocas[a.id] = { em: ag, custoC }; (E.editados = E.editados || {})[a.id] = ag; persistir();
     log(`${sim()}🔁 ${nome}: ${((ag - desdeQuando(a)) / 3600_000).toFixed(0)} h sem vender em Gemas → Coins a ${curto(preco)} (recebe ~${curto(liqC)} agora vs ~${curto(liqG)} em Gemas parado)`, 'venda');
@@ -5570,9 +5586,14 @@ contextBridge.executeInMainWorld({
       let alvo = alvoRapidoAnuncio(a); if (!alvo) continue;
       const favSegura = favoritosSeguram(a, ag);
       const gpA = a.tipo === 'pokemon' && a.moeda === 'orb' ? gemaParada(a.pokemonId) : null;   // 💎 5.92: comprado em Gemas e parado
-      if (a.tipo === 'pokemon' && a.ficha && (gpA || (CFG.vendaRapida && !alvo.shiny && (alvo.h ?? 99) >= (a.moeda === 'gold' ? 6 : 24)))) {   // 5.67: só segue o concorrente depois de 24 h (6.04: em Coins, 6 h)
+      /* 🚪 6.28 VITRINE TRAVADA (pedido do jogador: "analise por que as casas não estão funcionando direito"): o jogo só deixa 10 anúncios,
+       * as casas produzem mais do que a vitrine vende e a fila chegou a 15 na HRNF, com os prontos ficando nas casas acima do alvo
+       * (Metagross Nv 866 → 750). Com 5+ na fila, anúncio de pokémon parado há 24 h+ segue o menor anúncio parecido mesmo bem abaixo
+       * do "preço justo" (Blaziken a 296M com a espécie vendendo 50–144M) e desce um degrau a cada 6 h — sempre acima do piso (custo + margem). */
+      const travada = a.tipo === 'pokemon' && !gpA && !a.ficha?.shiny && (E.filaVenda || []).length >= (CFG.filaTravada ?? 5) && ag - desdeQuando(a) > 24 * 3600_000;
+      if (a.tipo === 'pokemon' && a.ficha && (gpA || travada || (CFG.vendaRapida && !alvo.shiny && (alvo.h ?? 99) >= (a.moeda === 'gold' ? 6 : 24)))) {   // 5.67: só segue o concorrente depois de 24 h (6.04: em Coins, 6 h)
         const cc = await menorConcorrentePk(a.ficha.nome, a.ficha.level, a.ficha.nota, a.ficha.potencia, a.moeda, a.ficha.shiny);
-        if (cc?.preco && degrauAbaixo(cc.preco, a.moeda) < alvo.preco && (gpA || degrauAbaixo(cc.preco, a.moeda) >= Math.round((alvo.rapido || alvo.preco) * 0.85))) alvo = { ...alvo, preco: degrauAbaixo(cc.preco, a.moeda), ref: `${alvo.ref}; abaixo do menor anúncio parecido (${curtoM(cc.preco, a.moeda)}, Nv ${cc.nv}, ${cc.n} à venda)` };
+        if (cc?.preco && degrauAbaixo(cc.preco, a.moeda) < alvo.preco && (gpA || travada || degrauAbaixo(cc.preco, a.moeda) >= Math.round((alvo.rapido || alvo.preco) * 0.85))) alvo = { ...alvo, preco: degrauAbaixo(cc.preco, a.moeda), ref: `${alvo.ref}; abaixo do menor anúncio parecido (${curtoM(cc.preco, a.moeda)}, Nv ${cc.nv}, ${cc.n} à venda)` };
       }
       const c = custoDoAnuncio(a), tipoV = a.tipo === 'pokemon' ? 'pokemon' : 'item';
       // lucro de pelo menos 3% sobre o custo; pokémon de custo desconhecido (pode ter sido comprado) não desce abaixo de 95% do preço justo
@@ -5594,8 +5615,8 @@ contextBridge.executeInMainWorld({
       if (a.tipo === 'pokemon' && a.moeda === 'gold' && novo > a.preco && a.preco >= piso) novo = a.preco;
       if (favSegura && novo < a.preco) { avisoRaro('fav' + a.id, `❤️ ${a.ficha?.nome || E.nomesItens?.[a.itemId] || 'anúncio'}: ${favSegura} favorito(s) — seguro o preço (quem favorita quer comprar)`, 180); continue; }
       // giro: já está no preço rápido e não vendeu em 30+ min → desce mais um degrau, até o piso (sempre com lucro)
-      if ((giro || gpA) && !favSegura && !alvo.shiny && novo >= a.preco * 0.97 && ag - desdeQuando(a) > (gpA ? (prazoGemas() ? 2 : 12) : 24) * 3600_000 && (!gpA || ag - ((E.degrauGema ||= {})[a.id] || 0) > 2 * 3600_000)) {   // 💎 5.96: um degrau a cada 2 h (descia a cada 30 min)
-        if (gpA) E.degrauGema[a.id] = ag; const passo = Math.max(piso, Math.round(a.preco * (1 - CFG.giroPasso)), 1); if (passo < a.preco) novo = passo; }   // só desce
+      if ((giro || gpA || travada) && !favSegura && !alvo.shiny && novo >= a.preco * 0.97 && ag - desdeQuando(a) > (gpA ? (prazoGemas() ? 2 : 12) : 24) * 3600_000 && (!gpA || ag - ((E.degrauGema ||= {})[a.id] || 0) > 2 * 3600_000) && (!travada || giro || ag - ((E.degrauVit ||= {})[a.id] || 0) > 6 * 3600_000)) {   // 💎 5.96: um degrau a cada 2 h (descia a cada 30 min); 🚪 6.28: vitrine travada, a cada 6 h
+        if (gpA) E.degrauGema[a.id] = ag; if (travada) (E.degrauVit ||= {})[a.id] = ag; const passo = Math.max(piso, Math.round(a.preco * (1 - (travada && !giro ? Math.max(0.1, CFG.giroPasso) : CFG.giroPasso))), 1); if (passo < a.preco) novo = passo; }   // só desce
       if (Math.abs(novo - a.preco) / a.preco < 0.03 || (a.moeda === 'orb' && Math.abs(novo - a.preco) < 1)) continue;
       const nome = a.tipo === 'pokemon' && a.ficha ? `${a.ficha.nome} Nv ${a.ficha.level}` : E.nomesItens[a.itemId] || a.ficha?.nome || 'item ' + a.itemId;
       log(`${sim()}${novo < a.preco ? 'BAIXAR' : 'SUBIR'} ${nome}: ${curtoM(a.preco, a.moeda)} → ${curtoM(novo, a.moeda)} (vender rápido: ${alvo.ref}; ${c ? `custo ~${curtoM(Math.round(c.custo), a.moeda)} pelo ${c.fonte}` : a.tipo === 'pokemon' ? `custo desconhecido: não desce de ${giro ? 75 : 90}% do justo` : 'custo desconhecido: não desce do preço rápido'})`, 'venda');
