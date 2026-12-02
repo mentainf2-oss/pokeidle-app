@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.29 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.30 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.29
+// @version      6.30
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.29';
+  const VERSAO_APP = '6.30';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5580,6 +5580,9 @@ contextBridge.executeInMainWorld({
     return true;
   }
   // todos os seus anúncios (também os que você criou): preço de venda rápida, nunca abaixo do custo; sem custo conhecido, nunca abaixo do preço rápido de mercado
+  // 🚪 vitrine travada: pokémon (não shiny) anunciado há 24 h+ com a fila de venda em 3+ (6.30: era 5 — a Fernan ficou com 3 na fila e 2
+  // casas vazias) ou com a conta sem Coins acima da reserva (o dinheiro está preso nos anúncios)
+  const pkTravado = (a, ag = Date.now()) => a.tipo === 'pokemon' && !!a.ficha && !a.ficha.shiny && ag - desdeQuando(a) > 24 * 3600_000 && ((E.filaVenda || []).length >= (CFG.filaTravada ?? 3) || (M.gold ?? Infinity) < (CFG.reservaCoins || 0));
   async function reajustarAnuncios() {
     if (Date.now() - (M.reajTodosEm || 0) < 5 * 60_000) return;
     M.reajTodosEm = Date.now();
@@ -5592,14 +5595,18 @@ contextBridge.executeInMainWorld({
       if (ag - ult < 31 * 60_000 || ag < (a.editavelEm || 0)) continue;                 // o jogo só deixa mudar o preço a cada 30 min
       if (a.tipo === 'item' && Date.now() - (M.listaItem?.[a.itemId + ':' + a.moeda]?.em || 0) > 10 * 60_000) await pedirM({ t: 'market.item', itemId: Number(a.itemId), moeda: a.moeda }, 'item', (m) => m.itemId === Number(a.itemId) && m.moeda === a.moeda);
       if (await trocarParaCoins(a, ag)) continue;
-      let alvo = alvoRapidoAnuncio(a); if (!alvo) continue;
+      let alvo = alvoRapidoAnuncio(a);
+      // 🚪 6.30: sem preço de referência (nível alto com poucas vendas parecidas — Blaziken Nv 850 a 296M) o anúncio nunca era revisto.
+      // Com a vitrine travada, usa o que a espécie vende (p75 do estudo de 14 dias) e desce em degraus dali, sempre acima do piso.
+      if (!alvo && pkTravado(a, ag)) { const es = estudoDe(a.ficha.nome, a.ficha.shiny, a.moeda); if (es?.p75) alvo = { preco: Math.round(es.p75), justo: Math.round(es.p75), rapido: Math.round(es.p50 || es.p75), h: (ag - desdeQuando(a)) / 3600_000, ref: `vitrine travada: a espécie vende ${curtoM(es.p25, a.moeda)}–${curtoM(es.p75, a.moeda)} (14 dias)` }; }
+      if (!alvo) continue;
       const favSegura = favoritosSeguram(a, ag);
       const gpA = a.tipo === 'pokemon' && a.moeda === 'orb' ? gemaParada(a.pokemonId) : null;   // 💎 5.92: comprado em Gemas e parado
       /* 🚪 6.28 VITRINE TRAVADA (pedido do jogador: "analise por que as casas não estão funcionando direito"): o jogo só deixa 10 anúncios,
        * as casas produzem mais do que a vitrine vende e a fila chegou a 15 na HRNF, com os prontos ficando nas casas acima do alvo
        * (Metagross Nv 866 → 750). Com 5+ na fila, anúncio de pokémon parado há 24 h+ segue o menor anúncio parecido mesmo bem abaixo
        * do "preço justo" (Blaziken a 296M com a espécie vendendo 50–144M) e desce um degrau a cada 6 h — sempre acima do piso (custo + margem). */
-      const travada = a.tipo === 'pokemon' && !gpA && !a.ficha?.shiny && (E.filaVenda || []).length >= (CFG.filaTravada ?? 5) && ag - desdeQuando(a) > 24 * 3600_000;
+      const travada = !gpA && pkTravado(a, ag);
       if (a.tipo === 'pokemon' && a.ficha && (gpA || travada || (CFG.vendaRapida && !alvo.shiny && (alvo.h ?? 99) >= (a.moeda === 'gold' ? 6 : 24)))) {   // 5.67: só segue o concorrente depois de 24 h (6.04: em Coins, 6 h)
         const cc = await menorConcorrentePk(a.ficha.nome, a.ficha.level, a.ficha.nota, a.ficha.potencia, a.moeda, a.ficha.shiny);
         if (cc?.preco && degrauAbaixo(cc.preco, a.moeda) < alvo.preco && (gpA || travada || degrauAbaixo(cc.preco, a.moeda) >= Math.round((alvo.rapido || alvo.preco) * 0.85))) alvo = { ...alvo, preco: degrauAbaixo(cc.preco, a.moeda), ref: `${alvo.ref}; abaixo do menor anúncio parecido (${curtoM(cc.preco, a.moeda)}, Nv ${cc.nv}, ${cc.n} à venda)` };
