@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.26 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.27 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.26
+// @version      6.27
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.26';
+  const VERSAO_APP = '6.27';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2763,7 +2763,7 @@ contextBridge.executeInMainWorld({
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
     // vitrine: até 10 pokémon anunciados; anúncio parado baixa um pouco de preço (nunca abaixo do custo)
-    vagasPk: 10, pkReajusteH: 8, pkReajustePct: 0.04, pkReajusteCadaMin: 120,
+    vagasPk: 10, limiteAnuncios: 10, pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
     // ritmo de pedidos ao servidor (ele segura rajadas por conta)
     pedidoMinMs: 1500, pedidosPorMin: 24,
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
@@ -4640,7 +4640,7 @@ contextBridge.executeInMainWorld({
   const ehRevendavel = (id) => REVENDAVEIS.includes(M.cats[id] || E.catsItens?.[id]) && !/Stone$/i.test(E.nomesItens[id] || '') && Number(id) !== ITEM.TOKEN && ![70040, 70041, 70042, 70043, 70044, 70080, 70081, 70082, 70083, 70084].includes(Number(id));
   async function snipeItens() {
     const regrasIt = E.regras.some((r) => r.tipo === 'item' && r.ativa);
-    if (M.meus.length >= 20 && !regrasIt) return avisoRaro('it20', '🔮 20 anúncios abertos — sniper de itens esperando vaga');
+    if (M.meus.length >= limiteAnuncios() && !regrasIt) return avisoRaro('it20', `🔮 ${limiteAnuncios()} anúncios abertos — sniper de itens esperando vaga`);
     await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens');
     if (Date.now() - M.mediasEm > 10 * 60_000) await pedirM({ t: 'market.medias' }, 'medias');
     const regrasItem = E.regras.filter((r) => r.tipo === 'item' && r.ativa);
@@ -4722,7 +4722,7 @@ contextBridge.executeInMainWorld({
   async function revenderItem(id, precoForcado, moeda = 'gold', outroAnuncio = false) {
     const c = E.custosItens[ck(id, moeda)]; if (!c?.qtd) return;
     await atualizarMeus();
-    if (M.meus.length >= 20 || (!outroAnuncio && M.meus.some((a) => a.itemId === id))) return;   // drop de boss pode ter mais de um anúncio
+    if (M.meus.length >= limiteAnuncios() || (!outroAnuncio && M.meus.some((a) => a.itemId === id))) return;   // drop de boss pode ter mais de um anúncio
     const piso = Math.max(c.custoMedio ? Math.ceil(c.custoMedio / (1 - COMISSAO) * 1.01) : 0, moeda === 'orb' ? pisoDropBoss(id) : 0);   // 6.23: drop de boss não sai abaixo do piso do token
     const preco = Math.max(Math.round(precoForcado || (CFG.vendaRapida ? precoRapidoItem(id, moeda) ?? M.medias[id]?.[moeda]?.media : M.medias[id]?.[moeda]?.media) || 0), piso, 1);
     if (preco <= 1 && !precoForcado) return;
@@ -5122,8 +5122,23 @@ contextBridge.executeInMainWorld({
     }
     return n;
   }
+  /* 6.27 (pergunta do jogador: "por que na aba Boss (todas) aparece itens para a venda, mas não tem nada para vender"): o jogo aceita
+   * 10 anúncios no total, pokémon e itens juntos. Com os 10 de pokémon, todo drop do boss era recusado ("o jogo não aceitou o anúncio
+   * 2 vezes") e ficava no inventário. Agora o drop que espera anúncio guarda até 2 das 10 vagas: o próximo pokémon vendido abre a vaga dele. */
+  function dropsEsperandoVaga() {
+    let n = 0;
+    try { for (const id of DROPS_BOSS()) {
+      if (!(Number(M.itens?.[id] || 0) > 0) || esperaRevenda(id)) continue;
+      if ((M.meus || []).filter((a) => a.itemId === id && a.moeda === 'orb').length >= (CFG.bossAnunciosPorItem || 1)) continue;
+      n++;
+    } } catch { return 0; }
+    return CFG.bossVenderDrops ? Math.min(2, n) : 0;
+  }
+  const limiteAnuncios = () => CFG.limiteAnuncios || 10;
   function vagasPk() {
-    const usadas = pkAnunciados(), livres = Math.max(0, CFG.vagasPk - usadas);
+    const itensAbertos = (M.meus || []).filter((a) => a.tipo === 'item').length;
+    const tetoPk = Math.max(0, Math.min(CFG.vagasPk, limiteAnuncios() - itensAbertos - dropsEsperandoVaga()));
+    const usadas = pkAnunciados(), livres = Math.max(0, tetoPk - usadas);
     const aCaminho = Object.values(E.pendentes).filter((x) => x.tipo === 'pokemon' && x.depois === 'revender').length + (E.filaVenda || []).length;
     // 5.72 (pedido do jogador): sempre 2 vagas para o que sai das casas (o XP Share sobe quem está nelas) — o sniper não ocupa tudo
     const deCasa = (M.meus || []).filter((a) => a.tipo === 'pokemon' && E.anunciosPk?.[idPkAnuncio(a)]?.deCasa).length;
@@ -6259,7 +6274,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     for (const id of drops) {
       const tem = Number(M.itens[id] || 0), nome = (E.nomesItens[id] || id).toString();
       const abertos = M.meus.filter((x) => x.itemId === id && x.moeda === 'orb').length;
-      if (tem && CFG.bossVenderDrops && CFG.gemasAtivas && abertos < CFG.bossAnunciosPorItem && M.meus.length < 20 && !esperaRevenda(id)) achados.push(`${tem}× ${nome} no inventário sem anúncio`);
+      if (tem && CFG.bossVenderDrops && CFG.gemasAtivas && abertos < CFG.bossAnunciosPorItem && M.meus.length < limiteAnuncios() && !esperaRevenda(id)) achados.push(`${tem}× ${nome} no inventário sem anúncio`);
       for (const a of M.meus.filter((x) => x.itemId === id && x.moeda === 'orb')) { const menor = menorListadoItem(id, 'orb', a.id); if (menor && a.preco > menor && a.preco > pisoDropBoss(id)) achados.push(`${nome} anunciado a ${fmt(a.preco)} 🔮, acima do menor listado (${fmt(menor)})`); }
     }
     for (const a of M.meus) {
@@ -6431,7 +6446,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI]) {
       const tem = Number(M.itens[id] || 0);
       // cada leva de drop vira um anúncio próprio (até bossAnunciosPorItem por item): vende aos poucos, sem despejar tudo de uma vez
-      if (!tem || M.meus.filter((a) => a.itemId === id && a.moeda === 'orb').length >= CFG.bossAnunciosPorItem || M.meus.length >= 20) continue;
+      if (!tem || M.meus.filter((a) => a.itemId === id && a.moeda === 'orb').length >= CFG.bossAnunciosPorItem) continue;
+      if (M.meus.length >= limiteAnuncios()) { avisoRaro('dropSemVaga' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: os ${limiteAnuncios()} anúncios que o jogo permite estão ocupados — o próximo pokémon vendido abre a vaga para o drop`, 60); continue; }
       if (esperaRevenda(id)) { avisoRaro('dropEspera' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: vendeu há pouco — o jogo libera anunciar de novo em ${Math.ceil(esperaRevenda(id) / 60000)} min`, 30); continue; }
       if (Date.now() - (M.listaItem?.[id + ':orb']?.em || 0) > 10 * 60_000) await pedirM({ t: 'market.item', itemId: id, moeda: 'orb' }, 'item', (m) => m.itemId === id && m.moeda === 'orb');
       const med = M.medias[id]?.orb?.media, menor = menorListadoItem(id, 'orb') ?? med;   // pedido do jogador: pelo menor preço listado, não pela média
@@ -8566,7 +8582,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
       return LIVRO.slice(0, 3000).map((x) => (x.venda ? x : { ...x, onde: casa.has(String(x.pid)) ? 'casa' : vit.has(String(x.pid)) ? 'vitrine' : fila.has(String(x.pid)) ? 'fila de venda' : ondeNaConta(x.pid) })); },
     estudoEspecies: () => ({ total: Object.keys(E.estudoEsp || {}).length, itens: Object.values(E.estudoEsp || {}) }),
     relatorioBoss: () => { if (!M.relBossRodando) relatorioBoss().catch((e) => log('relatório do boss: ' + e.message, 'erro')); return { iniciado: true }; },
-    bossResumo: () => { try { const lv = resumoLivroBoss(60), L = livroBoss(), vend = (L.vendasLog || []).reduce((t, x) => t + x.liqG, 0), custo = lv.dias.reduce((t, d) => t + d.custoUsados, 0), lutas = lv.dias.reduce((t, d) => t + d.lutas, 0), ids = DROPS_BOSS(); const naMao = (id) => Number(M.itens?.[id] || 0) + (M.meus || []).filter((a) => a.tipo === 'item' && Number(a.itemId) === id).reduce((t, a) => t + (Number(a.qtd) || 0), 0); const estoqueDrops = ids.reduce((t, id) => t + naMao(id) * (precoGemaItem(id) || 0) * (1 - COMISSAO), 0); return JSON.parse(JSON.stringify({ nick: M.nick, nivel: M.nivel, desde: L.desde, lutas, vendido: vend, custo, estoqueDrops, tokens: estoqueBoss(L), dias: lv.dias.map((d) => ({ dia: d.dia, lutas: d.lutas, custo: d.custoUsados, vendido: d.recebido, dropsValor: d.dropsValor })), tokenPausaAte: E.tokenPausaAte || 0, tokenPausaMotivo: E.tokenPausaMotivo || '', boss: `${CFG.bossRegiao}/${CFG.bossKey}`, liberado: regiaoLiberada(CFG.bossRegiao) })); } catch (e) { return { erro: e.message }; } },
+    bossResumo: () => { try { const lv = resumoLivroBoss(60), L = livroBoss(), vend = (L.vendasLog || []).reduce((t, x) => t + x.liqG, 0), custo = lv.dias.reduce((t, d) => t + d.custoUsados, 0), lutas = lv.dias.reduce((t, d) => t + d.lutas, 0), ids = DROPS_BOSS(); const naMao = (id) => Number(M.itens?.[id] || 0) + (M.meus || []).filter((a) => a.tipo === 'item' && Number(a.itemId) === id).reduce((t, a) => t + (Number(a.qtd) || 0), 0); const estoqueDrops = ids.reduce((t, id) => t + naMao(id) * (precoGemaItem(id) || 0) * (1 - COMISSAO), 0); const vale = (id) => (precoGemaItem(id) || 0) * (1 - COMISSAO); const dropsInv = ids.reduce((t, id) => t + Number(M.itens?.[id] || 0) * vale(id), 0), dropsAnun = estoqueDrops - dropsInv, dropsQtd = { inv: ids.reduce((t, id) => t + Number(M.itens?.[id] || 0), 0), anun: (M.meus || []).filter((a) => a.tipo === 'item' && ids.includes(Number(a.itemId))).reduce((t, a) => t + (Number(a.qtd) || 0), 0) }; return JSON.parse(JSON.stringify({ dropsInv, dropsAnun, dropsQtd, nick: M.nick, nivel: M.nivel, desde: L.desde, lutas, vendido: vend, custo, estoqueDrops, tokens: estoqueBoss(L), dias: lv.dias.map((d) => ({ dia: d.dia, lutas: d.lutas, custo: d.custoUsados, vendido: d.recebido, dropsValor: d.dropsValor })), tokenPausaAte: E.tokenPausaAte || 0, tokenPausaMotivo: E.tokenPausaMotivo || '', boss: `${CFG.bossRegiao}/${CFG.bossKey}`, liberado: regiaoLiberada(CFG.bossRegiao) })); } catch (e) { return { erro: e.message }; } },
     relatorioBossUltimo: () => ({ ultimo: E.relBoss || null, rodando: M.relBossRodando ? M.relBossProg : null }),
     painelEspelho: (aba) => painelEspelho(aba),
     painelEvento: (aba, pkx, tipo, valor, confirmado) => painelEvento(aba, pkx, tipo, valor, confirmado),

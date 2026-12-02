@@ -349,7 +349,7 @@ async function pkBossTodas(root) {
   box.textContent = '';
   if (!Array.isArray(lista) || !lista.length) { box.append(el('div', 'muted', 'Nenhuma conta respondeu (abra as contas no PokeIdle).')); return; }
   const g = (v) => `${Math.round(v || 0).toLocaleString('pt-BR')} 🔮`, sg = (v) => { const e = el('b', v >= 0 ? 'pk-bom' : 'pk-ruim', `${v >= 0 ? '+' : '−'}${Math.abs(Math.round(v || 0)).toLocaleString('pt-BR')} 🔮`); return e; };
-  const tab = el('table', 'pk-tab'); const cab = el('tr'); for (const t of ['Conta', 'Boss', 'Lutas', 'Custo real dos tokens', 'Drops vendidos', 'Ganho real', 'Drops à venda / na mão', 'Ganho com o que falta vender', 'Tokens no estoque']) cab.append(el('th', null, t)); tab.append(cab);
+  const tab = el('table', 'pk-tab'); const cab = el('tr'); for (const t of ['Conta', 'Boss', 'Lutas', 'Custo real dos tokens', 'Drops vendidos', 'Ganho real', 'Drops: anunciados · no inventário', 'Ganho com o que falta vender', 'Tokens no estoque']) cab.append(el('th', null, t)); tab.append(cab);
   const tot = { lutas: 0, custo: 0, vendido: 0, estoque: 0, tokens: 0 };
   for (const x of lista) {
     const tr = el('tr'); const r = x.r || {};
@@ -358,7 +358,7 @@ async function pkBossTodas(root) {
     const boss = r.liberado ? (r.boss || '').split('/')[1] || '' : `caçando até o Nv 3.100 (Nv ${Math.round(r.nivel || 0).toLocaleString('pt-BR')})`;
     const tdG = el('td'); tdG.append(sg((r.vendido || 0) - (r.custo || 0)));
     const tdG2 = el('td'); tdG2.append(sg((r.vendido || 0) + (r.estoqueDrops || 0) - (r.custo || 0)));
-    tr.append(el('td', null, r.nick || x.nome), el('td', null, boss + (r.tokenPausaAte > Date.now() ? ` · compra de token parada: ${r.tokenPausaMotivo}` : '')), el('td', null, (r.lutas || 0).toLocaleString('pt-BR')), el('td', null, g(r.custo)), el('td', null, g(r.vendido)), tdG, el('td', null, '~' + g(r.estoqueDrops)), tdG2, el('td', null, `${(r.tokens?.qtd || 0).toLocaleString('pt-BR')}${r.tokens?.medio != null ? ` a ${r.tokens.medio.toFixed(2)} 🔮` : ''}`));
+    tr.append(el('td', null, r.nick || x.nome), el('td', null, boss + (r.tokenPausaAte > Date.now() ? ` · compra de token parada: ${r.tokenPausaMotivo}` : '')), el('td', null, (r.lutas || 0).toLocaleString('pt-BR')), el('td', null, g(r.custo)), el('td', null, g(r.vendido)), tdG, el('td', null, r.dropsQtd ? `${r.dropsQtd.anun} anunciados (~${g(r.dropsAnun)}) · ${r.dropsQtd.inv} no inventário (~${g(r.dropsInv)})` : '~' + g(r.estoqueDrops)), tdG2, el('td', null, `${(r.tokens?.qtd || 0).toLocaleString('pt-BR')}${r.tokens?.medio != null ? ` a ${r.tokens.medio.toFixed(2)} 🔮` : ''}`));
     tab.append(tr);
   }
   const tr = el('tr', 'pk-total'); const t1 = el('td'); t1.append(sg(tot.vendido - tot.custo)); const t2 = el('td'); t2.append(sg(tot.vendido + tot.estoque - tot.custo));
