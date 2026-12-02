@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.25 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.26 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.25
+// @version      6.26
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.25';
+  const VERSAO_APP = '6.26';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5146,25 +5146,32 @@ contextBridge.executeInMainWorld({
    *  - comprado há menos de 1 h fica (outro fluxo ainda pode estar cuidando dele);
    *  - comprado À MÃO (histórico) com nível perto do limite da conta é farmador seu: fica;
    *  - ✨ capturado (sem compra) parado há 24 h+, fora do time e sem ser o seu farmador, também vai (CFG.venderShinyCapturado). */
+  // 6.26: migrações num lugar que roda sempre (antes ficavam em recuperarFila, que só roda com Casas/Sniper ligados ou fila de venda —
+  // a HrnFarm com papel Boss nunca passava por elas) e na ordem em que foram feitas (a 6.20 punha o teto em 8 depois de a 6.22 pôr em 9)
+  function migracoesApp() {
+    if (!CFG.mig593) { CFG.mig593 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 10, 30, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: até domingo 29/11 às 22:00 todo pokémon comprado em Gemas vai para a venda, sem prejuízo', 'ok'); }
+    if (!CFG.mig597) { CFG.mig597 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 11, 1, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: prazo estendido até segunda 30/11 às 22:00', 'ok'); }
+    if (!CFG.mig599) { CFG.mig599 = true; CFG.vagasCasaFixas = 0; salvarCfg(); }
+    if (!CFG.mig606) { CFG.mig606 = true; if (CFG.tokenPrecoMaxGemas === 6) CFG.tokenPrecoMaxGemas = 0; CFG.tokenLucroMinGemas = 2; salvarCfg(); log(`👑 token: teto automático = o que o token rende − 2 🔮 (agora ${tetoTokenGemas() || '—'} 🔮)`, 'ok'); }
+    if (!CFG.mig607) { CFG.mig607 = true; CFG.bossFixo = true; if (CFG.bossRegiao !== 'hoenn' || CFG.bossKey !== 'rayquaza') { const antes = `${CFG.bossRegiao}/${CFG.bossKey}`; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; log(`👑 boss: ${antes} → hoenn/rayquaza (pedido seu: Rayquaza sempre)`, 'ok'); } salvarCfg(); }
+    if (!CFG.mig611) { CFG.mig611 = true; CFG.tokenIlimitado = true; salvarCfg(); ligarTokenIlimitado(); log('👑 token sem limite do dia: ligado (para sozinho se um drop do Rayquaza cair 15%+ ou se os drops não pagarem os tokens em 200 lutas)', 'ok'); }
+    if (!CFG.mig614 && M.nick) { CFG.mig614 = true; if (/^hrnf$/i.test(String(M.nick || '')) && !(CFG.casasReservadas || []).length) { CFG.casasReservadas = [2975]; log('🏠 casa 2975 (a do seu Vaporeon) fica de fora do app', 'ok'); } salvarCfg(); }
+    if (!CFG.mig617) { CFG.mig617 = true; CFG.negociar = false; salvarCfg(); log('🤝 negociação automática desligada — as conversas ficam com você', 'ok'); }
+    if (!CFG.mig618) { CFG.mig618 = true; CFG.mod.boss = true; CFG.tokenAutoCompra = true; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; CFG.bossFixo = true; salvarCfg(); }   // 6.18: todas as contas no Rayquaza; as alts esperam o Nv 3.100 caçando
+    if (!CFG.mig620) { CFG.mig620 = true; CFG.tokenIlimitado = true; CFG.tokenPrecoMaxGemas = 8; salvarCfg(); E.tokenPausaAte = 0; E.tokenPausaMotivo = ''; ligarTokenIlimitado(); log('👑 token sem limite do dia: religado, até 8 🔮 por token', 'ok'); }
+    if (!CFG.mig621) { CFG.mig621 = true; CFG.reservaGemasToken = 0; CFG.tokenGemasSempre = true; salvarCfg(); log('👑 Boss Token: reserva de Gemas 0 — pode gastar todas as Gemas em token (até o teto do token); o resto das compras em Gemas segue a reserva de ' + fmt(CFG.reservaGemas) + ' 🔮', 'ok'); }
+    if (!CFG.mig622) { CFG.mig622 = true; CFG.tokenPrecoMaxGemas = 9; salvarCfg(); log('👑 Boss Token: teto de compra agora 9 🔮 por token', 'ok'); }
+    if (!CFG.mig623) { CFG.mig623 = true; CFG.dropCustoToken = 9; salvarCfg(); log('👑 drops do boss: só vendo com lucro sobre o token a 9 🔮 (piso por drop na aba Boss)', 'ok'); }
+    if (!CFG.mig626) { CFG.mig626 = true; if (!CFG.mod.casas && ['boss', 'mercado'].includes(CFG.papel)) { CFG.mod.casas = true; log('🏠 módulo Casas religado: o papel ' + CFG.papel + ' desligava as casas e elas ficavam vazias', 'ok'); } salvarCfg(); }
+  }
   function recuperarFila() {
     M.iniEm = M.iniEm || Date.now();
     // 6.17 (pedido do jogador: "o bot de negociação está muito ruim, deixe que somente eu negocie"): negociação automática desligada em todas as contas
     // 6.20 (pedido do jogador: "ligue o token sem limite até 8 gemas"): religa em todas as contas, teto fixo de 8 🔮, referência de preço dos drops = agora
     // 6.21 (pedido do jogador: "abaixe a reserva delas até 0, pode gastar tudo em boss token em todas as contas"): só para Boss Token
     // 6.22 (pedido do jogador: "coloque o limite para 9 gemas em todas as contas"): teto do Boss Token 8 → 9 🔮
-    if (!CFG.mig623) { CFG.mig623 = true; CFG.dropCustoToken = 9; salvarCfg(); log('👑 drops do boss: só vendo com lucro sobre o token a 9 🔮 (piso por drop na aba Boss)', 'ok'); }
-    if (!CFG.mig622) { CFG.mig622 = true; CFG.tokenPrecoMaxGemas = 9; salvarCfg(); log('👑 Boss Token: teto de compra agora 9 🔮 por token', 'ok'); }
-    if (!CFG.mig621) { CFG.mig621 = true; CFG.reservaGemasToken = 0; CFG.tokenGemasSempre = true; salvarCfg(); log('👑 Boss Token: reserva de Gemas 0 — pode gastar todas as Gemas em token (até o teto do token); o resto das compras em Gemas segue a reserva de ' + fmt(CFG.reservaGemas) + ' 🔮', 'ok'); }
-    if (!CFG.mig620) { CFG.mig620 = true; CFG.tokenIlimitado = true; CFG.tokenPrecoMaxGemas = 8; salvarCfg(); E.tokenPausaAte = 0; E.tokenPausaMotivo = ''; ligarTokenIlimitado(); log('👑 token sem limite do dia: religado, até 8 🔮 por token', 'ok'); }
-    if (!CFG.mig618) { CFG.mig618 = true; CFG.mod.boss = true; CFG.tokenAutoCompra = true; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; CFG.bossFixo = true; salvarCfg(); }   // 6.18: todas as contas no Rayquaza; as alts esperam o Nv 3.100 caçando
-    if (!CFG.mig617) { CFG.mig617 = true; CFG.negociar = false; salvarCfg(); log('🤝 negociação automática desligada — as conversas ficam com você', 'ok'); }
-    if (!CFG.mig614 && M.nick) { CFG.mig614 = true; if (/^hrnf$/i.test(String(M.nick || '')) && !(CFG.casasReservadas || []).length) { CFG.casasReservadas = [2975]; log('🏠 casa 2975 (a do seu Vaporeon) fica de fora do app', 'ok'); } salvarCfg(); }
-    if (!CFG.mig611) { CFG.mig611 = true; CFG.tokenIlimitado = true; salvarCfg(); ligarTokenIlimitado(); log('👑 token sem limite do dia: ligado (para sozinho se um drop do Rayquaza cair 15%+ ou se os drops não pagarem os tokens em 200 lutas)', 'ok'); }
-    if (!CFG.mig607) { CFG.mig607 = true; CFG.bossFixo = true; if (CFG.bossRegiao !== 'hoenn' || CFG.bossKey !== 'rayquaza') { const antes = `${CFG.bossRegiao}/${CFG.bossKey}`; CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; log(`👑 boss: ${antes} → hoenn/rayquaza (pedido seu: Rayquaza sempre)`, 'ok'); } salvarCfg(); }
-    if (!CFG.mig606) { CFG.mig606 = true; if (CFG.tokenPrecoMaxGemas === 6) CFG.tokenPrecoMaxGemas = 0; CFG.tokenLucroMinGemas = 2; salvarCfg(); log(`👑 token: teto automático = o que o token rende − 2 🔮 (agora ${tetoTokenGemas() || '—'} 🔮)`, 'ok'); }
-    if (!CFG.mig599) { CFG.mig599 = true; CFG.vagasCasaFixas = 0; salvarCfg(); }
-    if (!CFG.mig597) { CFG.mig597 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 11, 1, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: prazo estendido até segunda 30/11 às 22:00', 'ok'); }
-    if (!CFG.mig593) { CFG.mig593 = true; CFG.gemasPrazo = Math.max(CFG.gemasPrazo || 0, Date.UTC(2026, 10, 30, 1, 0)); salvarCfg(); log('⏰ girar as Gemas: até domingo 29/11 às 22:00 todo pokémon comprado em Gemas vai para a venda, sem prejuízo', 'ok'); }
+    // 6.26 (pedido do jogador: "por que tem casas de novo sem pokémon"): o papel Boss/Mercado desligava o módulo Casas — HrnFarm e Fernan com casa vazia
+    migracoesApp();
     if (Date.now() - (M._recFilaEm || 0) < 10 * 60_000 || !(M.pokemons || []).length) return;
     M._recFilaEm = Date.now();
     const ag = Date.now();
@@ -6309,7 +6316,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens');
     const par = REGIOES[CFG.bossRegiao] ?? 2, pos = BOSSES[CFG.bossRegiao].indexOf(CFG.bossKey);
     const premioHoje = premioDe(pos, Date.now()), ev = evBoss(premioHoje, par);
-    const bom = ev.pct != null && ev.pct >= CFG.bossEvMinPct;
+    const bom = premioHoje !== 'tickets' && ev.pct != null && ev.pct >= CFG.bossEvMinPct;   // 6.26: dia de Tickets nunca entra (o token a 9 🔮 rende ~3,8 nele; o custo médio antigo fazia parecer +139%)
 
     if (bloqueado) { if (M.bossAuto && CFG.bossModo === 'auto' && !CFG.simulacao) enviar({ t: 'boss.auto', ativo: false, key: CFG.bossKey }); return; }   // 5.83: região ainda não liberada
     // 1) tokens: com o módulo Boss ligado e sem a compra automática, segue o estoque-alvo
@@ -7048,6 +7055,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     loopSniper(); loopSniperItens(); loopColetor();
     while (M.ligado) {
       try {
+        try { migracoesApp(); } catch (e) { console.warn('[PKApp] migrações', e); }
         novoDia();
         try { bossDaConta(); } catch {}                                                // boss e teto do token pelo nível desta conta
         if (CFG.mod.analise) { pedirPlanilhaSeHora(); await retratoItens(); }
@@ -8441,9 +8449,9 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
   // ---- ponte com o app de PC (várias contas): resumo da conta, contas irmãs e papel de cada conta ----
   const PAPEIS = {
     tudo: { compras: true, sniperPk: true, sniperIt: true, casas: true, boss: true },
-    boss: { compras: true, sniperPk: false, sniperIt: false, casas: false, boss: true },
+    boss: { compras: true, sniperPk: false, sniperIt: false, casas: true, boss: true },   // 6.26: casa não fica vazia em papel nenhum (as casas sobem sozinhas, não atrapalham o boss)
     casas: { compras: true, sniperPk: true, sniperIt: false, casas: true, boss: false },
-    mercado: { compras: true, sniperPk: true, sniperIt: true, casas: false, boss: false },
+    mercado: { compras: true, sniperPk: true, sniperIt: true, casas: true, boss: false },
   };
   /* 🪞 ESPELHO DO PAINEL (5.70): o painel antigo saiu do jogo e mora no Painel do app de PC. O app de PC pede o HTML de uma aba
    * (com os valores dos campos) e devolve cada clique/mudança, que é aplicado no painel de verdade (escondido) — assim TODAS

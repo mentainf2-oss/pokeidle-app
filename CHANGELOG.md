@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 6.26 | 01/12/2026 | 🏠 Casa não fica mais vazia por causa do papel da conta (pergunta do jogador): os papéis Boss e Mercado desligavam o módulo Casas, e a HrnFarm e a Fernan ficaram com casas vazias. Agora todo papel mantém as casas, e quem estava com elas desligadas é religado. ⚙️ Os ajustes de versão passam a valer sempre, na ordem em que foram feitos. 👑 O dia de Tickets nunca entra na série do boss (ela entrava e saía em 1 min). |
 | 6.25 | 01/12/2026 | 📈 Mercado do boss: lê o que está à venda de cada drop. Antes, sem a lista lida, mostrava "0 à venda" e dizia "tende a subir". 👑 O dia de Tickets não conta mais como dia bom no cálculo do quanto o token rende. Com o Safari a 599, o Tickets passava de 3 🔮 e virava a referência. |
 | 6.24 | 01/12/2026 | 📈 Nova aba Boss → **Mercado do boss** (pedido do jogador): quantos Boss Tokens e drops saem por dia no jogo inteiro, por dia de rotação com o prêmio do Rayquaza, o preço mediano, quanto foram as suas contas e o que está à venda agora. Fecha com uma leitura de cada item: o preço tende a subir, cair ou ficar estável. |
 | 6.23 | 01/12/2026 | 👑 Drops do boss só são vendidos com lucro sobre o token a 9 🔮 (pedido do jogador). Cada drop de dia de TM ou de Mega ganha um piso: o preço que faz o token pagar 9 🔮, sem a comissão e com a taxa de vitória. Abaixo dele o app não anuncia nem baixa o preço. O piso aparece na aba Boss. Safari Ticket fica de fora. |
