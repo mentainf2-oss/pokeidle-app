@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.31 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.32 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.31
+// @version      6.32
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.31';
+  const VERSAO_APP = '6.32';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2763,7 +2763,7 @@ contextBridge.executeInMainWorld({
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
     // vitrine: até 10 pokémon anunciados; anúncio parado baixa um pouco de preço (nunca abaixo do custo)
-    vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.5, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
+    dropSegurarDiaRay: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.5, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
     // ritmo de pedidos ao servidor (ele segura rajadas por conta)
     pedidoMinMs: 1500, pedidosPorMin: 24,
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
@@ -5640,7 +5640,7 @@ contextBridge.executeInMainWorld({
       if (a.tipo === 'pokemon' && semCusto && alvo.justo && compraDeIrma(a.pokemonId)) piso = Math.round(alvo.justo * (ag - desdeQuando(a) > 24 * 3600_000 ? 0.9 : 1));
       if (a.tipo === 'pokemon' && !semCusto && a.moeda === 'gold' && E.baratoPk?.[String(a.pokemonId)]) piso = Math.ceil(c.custo / (1 - COMISSAO) * 1.05);   // 🪙 casa barata
       if (gpA) { piso = pisoGemaParada(gpA.custo); if (alvo.shiny) alvo = { ...alvo, shiny: false }; }   // custo pelo livro/compra em Gemas: + comissão + 2%
-      if (a.tipo === 'item' && a.moeda === 'orb') { const pd = pisoDropBoss(a.itemId); if (pd > piso) piso = pd; }   // 👑 6.23: drop de boss só com lucro sobre o token a 9 🔮
+      if (a.tipo === 'item' && a.moeda === 'orb') { const pd = Math.max(pisoDropBoss(a.itemId), seguraDropDiaRay(a.itemId)?.alvo || 0); if (pd > piso) piso = pd; }   // 📉 6.32: no dia do Rayquaza não desce abaixo do preço dos outros dias   // 👑 6.23: drop de boss só com lucro sobre o token a 9 🔮
       // acima do preço rápido: baixa até ele (nunca abaixo do piso); bem abaixo dele: sobe até ele (está deixando dinheiro na mesa)
       const desce = Math.max(alvo.preco, piso), sobe = !semCusto ? Math.max(alvo.preco, piso) : Math.max(alvo.preco, a.tipo === 'pokemon' ? piso : 0);
       let novo = a.preco > desce ? desce : a.preco < sobe * 0.97 ? sobe : a.preco;
@@ -6331,7 +6331,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       const tem = Number(M.itens[id] || 0), nome = (E.nomesItens[id] || id).toString();
       const abertos = M.meus.filter((x) => x.itemId === id && x.moeda === 'orb').length;
       if (tem && CFG.bossVenderDrops && CFG.gemasAtivas && abertos < CFG.bossAnunciosPorItem && M.meus.length < limiteAnuncios() && !esperaRevenda(id)) achados.push(`${tem}× ${nome} no inventário sem anúncio`);
-      for (const a of M.meus.filter((x) => x.itemId === id && x.moeda === 'orb')) { const menor = menorListadoItem(id, 'orb', a.id); if (menor && a.preco > menor && a.preco > pisoDropBoss(id)) achados.push(`${nome} anunciado a ${fmt(a.preco)} 🔮, acima do menor listado (${fmt(menor)})`); }
+      for (const a of M.meus.filter((x) => x.itemId === id && x.moeda === 'orb')) { const menor = menorListadoItem(id, 'orb', a.id); if (menor && a.preco > menor && a.preco > Math.max(pisoDropBoss(id), seguraDropDiaRay(id)?.alvo || 0)) achados.push(`${nome} anunciado a ${fmt(a.preco)} 🔮, acima do menor listado (${fmt(menor)})`); }
     }
     for (const a of M.meus) {
       const c = custoDoAnuncio(a); if (!c || !(c.custo > 0)) continue;
@@ -6456,6 +6456,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
         min: M.resumo?.[id]?.minOrb || 0, listado: alheios.reduce((t, a) => t + (Number(a.qtd) || 0), 0), anuncios: alheios.length, listaEm: M.listaItem?.[id + ':orb']?.em || 0,
         ate: (p) => alheios.filter((a) => a.preco <= p).reduce((t, a) => t + (Number(a.qtd) || 0), 0), med7: M.medias?.[id]?.orb?.media || 0, un7: M.medias?.[id]?.orb?.unidades || 0 };
     });
+    try { await estudoDiaRay(true); } catch {}
     return { em: ag, desde: primeiro, n: V.length, dias: lista, agora };
   }
   function leituraMercadoBoss(r) {
@@ -6493,9 +6494,41 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     $('#bm-ler').innerHTML = leituraMercadoBoss(r).map((x) => `<p>${x}</p>`).join('') || '<span class="mudo">sem vendas de itens do boss guardadas ainda (o coletor de itens precisa estar ligado na conta líder)</span>';
     $('#bm-agora').innerHTML = `<table><tr><th>Item</th><th class="num">24 h: vendidos 🔮</th><th class="num">mediana</th><th class="num">suas contas</th><th class="num">7 dias: por dia</th><th class="num">mediana</th><th class="num">jogo (7 d)</th><th class="num">menor agora</th><th class="num">à venda (outros)</th><th class="num">24 h em Coins</th></tr>${r.agora.map((x) => `<tr><td>${esc(x.nome)}</td><td class="num">${fmt(x.u.q)}</td><td class="num">${x.u.med ? fmt(x.u.med) : '—'}</td><td class="num">${fmt(x.u.meus)}</td><td class="num">${x.b.porDia.toFixed(1)}</td><td class="num">${x.b.med ? fmt(x.b.med) : '—'}</td><td class="num">${x.med7 ? `${fmt(Math.round(x.med7))} · ${fmt(x.un7)} un.` : '—'}</td><td class="num">${x.min ? fmt(x.min) : '—'}</td><td class="num">${x.listaEm ? `${fmt(x.listado)} (${x.anuncios})` : '—'}</td><td class="num">${x.ug.q ? `${fmt(x.ug.q)} · ${curto(x.ug.med)}` : '—'}</td></tr>`).join('')}</table>`;
     const ids = ITENS_MERC_BOSS();
+    { const R = M._estRay?.itens || {}, ids2 = Object.keys(PREMIO_DO_ITEM()).map(Number).filter((id) => R[id]);
+      $('#bm-ray').innerHTML = ids2.length ? `<table><tr><th>Drop</th><th>Rayquaza dá</th><th class="num">mediana no dia do Rayquaza</th><th class="num">nos outros dias</th><th class="num">diferença</th><th class="num">vendas (dia · outros)</th><th>Agora</th></tr>${ids2.map((id) => { const x = R[id], sg = seguraDropDiaRay(id); return `<tr><td>${esc(E.nomesItens?.[id] || id)}</td><td>${esc(NOME_PREMIO[x.premio] || x.premio)}</td><td class="num">${x.dia ? fmt(Math.round(x.dia)) : '—'}</td><td class="num">${x.fora ? fmt(Math.round(x.fora)) : '—'}</td><td class="num ${x.queda >= 0.05 ? 'ruim' : x.queda <= -0.05 ? 'bom' : ''}">${x.queda == null ? '—' : `${x.queda > 0 ? '−' : '+'}${Math.abs(Math.round(x.queda * 100))}%`}</td><td class="num">${fmt(x.qDia)} · ${fmt(x.qFora)}</td><td>${sg ? `segurando até 18:00 (mín. ${fmt(sg.alvo)} 🔮)` : '<span class="mudo">vende normal</span>'}</td></tr>`; }).join('')}</table><p class="mudo">Dia do Rayquaza = de 18:00 a 18:00 em que o prêmio dele é aquele drop. Se no dia dele o drop vende 5%+ mais barato (com 30+ vendas de cada lado), o app não anuncia nem baixa abaixo do preço dos outros dias −3% e vende depois da troca. Desligar: dropSegurarDiaRay em Ajustes.</p>` : '<span class="mudo">calculando…</span>'; }
     $('#bm-dia').innerHTML = r.dias.length ? `<table><tr><th>Dia (18h→18h)</th><th>Prêmio</th>${ids.map((id) => `<th class="num">${esc(String(E.nomesItens?.[id] || (id === ITEM.TOKEN ? 'Token' : id)).replace('Bronze Boss Token', 'Token').replace(' Stone Fragment', '').replace(' TM Disk Piece', ' TM'))}</th>`).join('')}</tr>${r.dias.map((d) => `<tr><td>${d.k.slice(8, 10)}/${d.k.slice(5, 7)}</td><td>${esc(NOME_PREMIO[d.premio] || d.premio)}</td>${ids.map((id) => { const x = d.itens[id]; if (!x || !x.orb.q) return '<td class="num mudo">—</td>'; return `<td class="num">${fmt(x.orb.q)} · ${fmt(mediana(x.orb.p))} 🔮${x.meusCompra ? `<br><span class="mudo">você comprou ${fmt(x.meusCompra)}</span>` : ''}${x.meusVenda ? `<br><span class="mudo">você vendeu ${fmt(x.meusVenda)}</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</table><p class="mudo">Cada célula: unidades vendidas em 🔮 · preço mediano por unidade. O dia de hoje ainda está aberto. Se o coletor ficou desligado em algum período, aquele dia aparece menor.</p>` : '<span class="mudo">sem dados</span>';
   }
+  /* 📉 6.32 DIA DO RAYQUAZA (observação do jogador: "nos dias de Rayquaza o que dropa dele diminui de preço, mas no outro dia volta a
+   * subir"). O Rayquaza é o boss mais farmado: no dia em que o prêmio dele é um drop, sai muito daquele drop e o preço cai. Compara,
+   * nas vendas do jogo inteiro dos últimos 14 dias, a mediana de cada drop nos dias do Rayquaza com a dos outros dias. Se cair 5%+
+   * (com 30+ vendas de cada lado), o drop daquele prêmio não é anunciado nem baixado abaixo do preço dos outros dias (−3%) até a troca
+   * das 18:00 — vende no dia seguinte, quando o preço volta. */
+  const PREMIO_DO_ITEM = () => ({ [ITEM.ZFRAG]: 'tm', [ITEM.AOE]: 'tm', [ITEM.MEGA]: 'mega', [ITEM.MEGASH]: 'mega', [ITEM.SAFARI]: 'tickets' });
+  const posRayquaza = () => Math.max(0, (BOSSES.hoenn || []).indexOf('rayquaza'));
+  async function estudoDiaRay(forcar) {
+    if (!forcar && M._estRay && Date.now() - M._estRay.em < 30 * 60_000) return M._estRay;
+    const PI = PREMIO_DO_ITEM(), ids = Object.keys(PI).map(Number), nomeDe = {};
+    for (const id of ids) { const n = E.nomesItens?.[id]; if (n) nomeDe[norm2(n)] = id; }
+    const lim = Date.now() - 14 * 86400_000, r = {};
+    for (const v of await tudo('itensVendas')) {
+      if (v.em < lim || v.moeda !== 'orb') continue;
+      const id = nomeDe[norm2(v.nome)]; if (id == null) continue;
+      const q = Number(v.qtd) || 1, u = Number(v.unitario) || (Number(v.preco) || 0) / q; if (!(u > 0)) continue;
+      const dia = premioDe(posRayquaza(), v.em) === PI[id], x = (r[id] ||= { dia: [], fora: [], qDia: 0, qFora: 0 });
+      for (let i = 0; i < Math.min(q, 20); i++) (dia ? x.dia : x.fora).push(u);
+      if (dia) x.qDia += q; else x.qFora += q;
+    }
+    const itens = {};
+    for (const id of ids) { const x = r[id]; if (!x) continue; const mD = mediana(x.dia) || 0, mF = mediana(x.fora) || 0; itens[id] = { premio: PI[id], dia: mD, fora: mF, nDia: x.dia.length, nFora: x.fora.length, qDia: x.qDia, qFora: x.qFora, queda: mD && mF ? 1 - mD / mF : null }; }
+    return (M._estRay = { em: Date.now(), itens });
+  }
+  function seguraDropDiaRay(id) {
+    if (!CFG.dropSegurarDiaRay || premioDe(posRayquaza(), Date.now()) !== PREMIO_DO_ITEM()[Number(id)]) return null;
+    const e = M._estRay?.itens?.[Number(id)]; if (!e || e.nDia < 30 || e.nFora < 30 || !(e.queda >= 0.05)) return null;
+    return { alvo: Math.round(e.fora * 0.97), ate: proximaTroca(Date.now()), queda: e.queda };
+  }
   async function venderDropsBoss() {
+    try { await estudoDiaRay(); } catch {}
     // 6.19 (pedido do jogador: "até agora tive que colocar os itens à venda manualmente"): vender drop por Gemas é RECEBER Gemas, não gastar —
     // não depende mais de "Operar em Gemas" (que estava desligado nas alts e guardava os drops)
     await atualizarMeus();
@@ -6516,6 +6549,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       const med = M.medias[id]?.orb?.media, menor = menorListadoItem(id, 'orb') ?? med;   // pedido do jogador: pelo menor preço listado, não pela média
       let preco = Math.round(Math.max(menor || 0, med && CFG.bossDropPisoMedia ? med * CFG.bossDropPisoMedia : 0));
       if (!preco) preco = Math.round(fonteGemaItem(id)?.preco || 0);                          // sem anúncio e sem média: o preço que o app usa no boss
+      { const sg = seguraDropDiaRay(id); if (sg && sg.alvo > preco) { avisoRaro('dropRay' + id, `📉 ${tem}× ${E.nomesItens[id] || id}: hoje o Rayquaza dá ${NOME_PREMIO[PREMIO_DO_ITEM()[id]]} e esse drop vende ~${Math.round(sg.queda * 100)}% mais barato — anuncio a ${fmt(sg.alvo)} 🔮 (preço dos outros dias) e espero a troca das 18:00`, 120); preco = sg.alvo; } }
       { const pd = pisoDropBoss(id); if (pd > preco) { avisoRaro('dropPiso' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: o menor anúncio (${fmt(preco)} 🔮) não paga o token a ${fmt(CFG.dropCustoToken)} 🔮 — anuncio a ${fmt(pd)} 🔮 (piso) e espero o preço subir`, 120); preco = pd; } }
       if (!preco) { avisoRaro('dropSemPreco' + id, `👑 ${tem}× ${E.nomesItens[id] || id} sem preço de referência — anuncio quando aparecer um anúncio ou a média`, 60); continue; }
       // 5.88: o jogo pode recusar o anúncio (a HRNF repetia "ANUNCIAR 3× TM Disk Piece" a cada 2–3 min e as peças seguiam no inventário).
@@ -7719,6 +7753,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       <div class="kv" id="bm-num"></div>
       <div class="cart"><h4>Leitura</h4><div id="bm-ler"></div></div>
       <div class="cart"><h4>Agora (últimas 24 h × média dos 7 dias antes)</h4><div id="bm-agora"></div></div>
+      <div class="cart"><h4>Dia do Rayquaza × outros dias (14 dias)</h4><div id="bm-ray"></div></div>
       <div class="cart"><h4>Por dia de rotação</h4><div id="bm-dia"></div></div>`;
     $('#sec-prey').innerHTML = `
       <div class="aviso">Todo dia, depois das 18:00, o app faz a roletada grátis, escolhe a espécie da sua hunt (rolando a lista se precisar, dentro do orçamento) e só rerola bônus ou estrelas quando o ganho esperado até a virada paga o custo.</div>
@@ -8664,7 +8699,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
