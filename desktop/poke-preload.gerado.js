@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.33 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.34 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.33
+// @version      6.34
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.33';
+  const VERSAO_APP = '6.34';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2763,7 +2763,7 @@ contextBridge.executeInMainWorld({
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
     // vitrine: até 10 pokémon anunciados; anúncio parado baixa um pouco de preço (nunca abaixo do custo)
-    dropSegurarDiaRay: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.5, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
+    dropSegurarDiaRay: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
     // ritmo de pedidos ao servidor (ele segura rajadas por conta)
     pedidoMinMs: 1500, pedidosPorMin: 24,
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
@@ -4631,7 +4631,10 @@ contextBridge.executeInMainWorld({
       if (diasMax > 0 && (!g || diasPrev > diasMax)) return avisoRaro('giro' + f.nome + !!f.shiny, `🔁 ${f.shiny ? '✨' : ''}${f.nome}: vende ${g ? `${g.n} em ${Math.round(g.dias)} dias (${g.porDia.toFixed(1)}/dia)` : 'sem vendas no banco'} — levaria ${isFinite(diasPrev) ? diasPrev.toFixed(0) + ' dias' : 'tempo demais'} para girar (máx. ${diasMax}); não compro`, 120);
     }
     if (CFG.maxPorEspecie > 0 && desc < 0.6 && emAndamento(f.nome) >= CFG.maxPorEspecie + 1) return avisoRaro('maxEspS' + f.nome, `🎯 ${f.nome}: já tenho ${emAndamento(f.nome)} em andamento — só compro mais com 60%+ de desconto`, 60);
-    const extremo = desc >= (CFG.snipeExtremoDesc ?? 0.5) && lucro >= (a.moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) * (CFG.snipeExtremoLucroX || 3);
+    // 6.35 (pedido do jogador: "compre coisas MUITO abaixo do preço, que mesmo vendendo abaixo do preço eu consiga lucrar"): extremamente
+    // vantajosa = 45%+ abaixo do justo E com lucro mesmo vendendo a 70% do justo (o lucro normal ainda tem que dar 3× o mínimo)
+    const lucro70 = liquidoVenda(ref.preco * 0.7, moedaVenda, 'pokemon') - a.preco - custoPensao;
+    const extremo = desc >= (CFG.snipeExtremoDesc ?? 0.45) && lucro70 >= (a.moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) && lucro >= (a.moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) * (CFG.snipeExtremoLucroX || 3);
     if (M.soExtremo && !extremo) return;                                                      // 🎲 6.29: sem vaga / sniper desligado: só o extremamente vantajoso
     if (naFila && (E.filaVenda || []).length >= (extremo && CFG.snipeExtremo ? (CFG.filaProntosMax ?? 30) : CFG.filaMax)) return;
     const lucroMin = (a.moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) * (vg.paraSnipe <= 2 ? 2 : 1);
@@ -4647,8 +4650,10 @@ contextBridge.executeInMainWorld({
     if (M.sniperItRodando) return;
     M.sniperItRodando = true;
     while (M.ligado) {
-      if (CFG.mod.sniperIt) { try { await snipeItens(); } catch (e) { log('sniper itens: ' + e.message, 'erro'); } }
-      await dormir(CFG.snipeItSeg * 1000 * (0.8 + Math.random() * 0.4));
+      // 6.35: com o sniper de itens desligado, ainda compra item MUITO abaixo do preço (45%+ abaixo da média de 7 dias, lucro vendendo a 70% dela)
+      M.soExtremoIt = !CFG.mod.sniperIt;
+      if (CFG.mod.sniperIt || CFG.snipeExtremo) { try { await snipeItens(); } catch (e) { log('sniper itens: ' + e.message, 'erro'); } }
+      await dormir(Math.max(CFG.snipeItSeg, M.soExtremoIt ? 90 : 0) * 1000 * (0.8 + Math.random() * 0.4));
     }
     M.sniperItRodando = false;
   }
@@ -4665,15 +4670,16 @@ contextBridge.executeInMainWorld({
     for (const id of Object.keys(M.resumo).map(Number)) {
       const r = M.resumo[id];
       for (const moeda of ['gold', 'orb']) {
-        if (!podeMoeda(moeda, CFG.snipeItMoeda) && !(moeda === 'gold' && CFG.cruzarMoedas && CFG.gemasAtivas)) continue;
+        if (!M.soExtremoIt && !podeMoeda(moeda, CFG.snipeItMoeda) && !(moeda === 'gold' && CFG.cruzarMoedas && CFG.gemasAtivas)) continue;
         const min = moeda === 'orb' ? r.minOrb : r.minGold, med = M.medias[id]?.[moeda]?.media;
         const margem = moeda === 'orb' ? CFG.margemMinGemas : CFG.margemMin;
-        const daLista = regrasItem.some((x) => Number(x.itemId) === id && (x.moeda || 'gold') === moeda && min && (!x.precoMax || min <= x.precoMax));
+        const daLista = !M.soExtremoIt && regrasItem.some((x) => Number(x.itemId) === id && (x.moeda || 'gold') === moeda && min && (!x.precoMax || min <= x.precoMax));
         const revendavel = ehRevendavel(id);
-        const flip = podeMoeda(moeda, CFG.snipeItMoeda) && revendavel && med && min && min * (1 + margem) <= med * (1 - COMISSAO);
+        const extIt = revendavel && med && min && (M.medias[id]?.[moeda]?.unidades || 0) >= 20 && min <= med * (1 - (CFG.snipeExtremoDesc ?? 0.45)) && med * 0.7 * (1 - COMISSAO) >= min * 1.1;
+        const flip = M.soExtremoIt ? extIt && (moeda !== 'orb' || CFG.gemasAtivas) : podeMoeda(moeda, CFG.snipeItMoeda) && revendavel && med && min && min * (1 + margem) <= med * (1 - COMISSAO);
         // cruzado: compra em Coins e vende em Gemas, quando a Gema líquida vale mais que o custo pelo câmbio
         const medOrb = M.medias[id]?.orb?.media;
-        const cruz = moeda === 'gold' && CFG.cruzarMoedas && CFG.gemasAtivas && cambio && revendavel && medOrb && min && (M.medias[id]?.orb?.unidades || 0) >= 20 &&
+        const cruz = !M.soExtremoIt && moeda === 'gold' && CFG.cruzarMoedas && CFG.gemasAtivas && cambio && revendavel && medOrb && min && (M.medias[id]?.orb?.unidades || 0) >= 20 &&
           min * (1 + CFG.margemMinGemas) <= medOrb * (1 - COMISSAO) * cambio;
         if (!daLista && !flip && !cruz) continue;
         const resp = await pedirM({ t: 'market.item', itemId: id, moeda }, 'item', (m) => m.itemId === id && m.moeda === moeda);
@@ -4684,6 +4690,8 @@ contextBridge.executeInMainWorld({
           if (regra) { await comprar(a, { ...ctxDaRegra(regra, a), motivo: 'sniper (lista)' }); continue; }
           // revenda realista: um degrau abaixo do próximo anúncio mais caro (é com ele que você vai concorrer), nunca acima da média de 7 dias
           const prox = outros.find((p2) => p2 > a.preco), degrau = (v) => (moeda === 'orb' ? v - 1 : Math.floor(v * 0.99));
+          if (flip && M.soExtremoIt && a.preco > med * (1 - (CFG.snipeExtremoDesc ?? 0.45))) continue;   // 6.35: só o anúncio MUITO abaixo
+          if (flip && M.soExtremoIt) log(`🎲 ${E.nomesItens[id] || id} a ${curtoM(a.preco, moeda)}: ${Math.round((1 - a.preco / med) * 100)}% abaixo da média de 7 dias (${curtoM(Math.round(med), moeda)}) — lucra mesmo vendendo a 70% dela: entro no sorteio`, 'compra');
           if (flip) { const ref = Math.min(med, prox ? degrau(prox) : med); if (moeda === 'orb' && (M.medias[id]?.orb?.unidades || 0) < 20) continue; await flipItem(id, a, ref, moeda, moeda); }
           else if (cruz) await flipItem(id, a, medOrb, 'gold', 'orb', cambio);
         }
@@ -5635,7 +5643,7 @@ contextBridge.executeInMainWorld({
        * as casas produzem mais do que a vitrine vende e a fila chegou a 15 na HRNF, com os prontos ficando nas casas acima do alvo
        * (Metagross Nv 866 → 750). Com 5+ na fila, anúncio de pokémon parado há 24 h+ segue o menor anúncio parecido mesmo bem abaixo
        * do "preço justo" (Blaziken a 296M com a espécie vendendo 50–144M) e desce um degrau a cada 6 h — sempre acima do piso (custo + margem). */
-      const travada = !gpA && pkTravado(a, ag);
+      const travada = !gpA && (pkTravado(a, ag) || (CFG.giroLucroPequeno !== false && a.tipo === 'pokemon' && !!a.ficha && !a.ficha.shiny && ag - desdeQuando(a) > 24 * 3600_000));   // 💸 6.34: todo pokémon parado 24 h+ gira (segue o menor anúncio parecido e desce em degraus até o piso com lucro)
       if (a.tipo === 'pokemon' && a.ficha && (gpA || travada || (CFG.vendaRapida && !alvo.shiny && (alvo.h ?? 99) >= (a.moeda === 'gold' ? 6 : 24)))) {   // 5.67: só segue o concorrente depois de 24 h (6.04: em Coins, 6 h)
         const cc = await menorConcorrentePk(a.ficha.nome, a.ficha.level, a.ficha.nota, a.ficha.potencia, a.moeda, a.ficha.shiny);
         if (cc?.preco && degrauAbaixo(cc.preco, a.moeda) < alvo.preco && (gpA || travada || degrauAbaixo(cc.preco, a.moeda) >= Math.round((alvo.rapido || alvo.preco) * 0.85))) alvo = { ...alvo, preco: degrauAbaixo(cc.preco, a.moeda), ref: `${alvo.ref}; abaixo do menor anúncio parecido (${curtoM(cc.preco, a.moeda)}, Nv ${cc.nv}, ${cc.n} à venda)` };
@@ -5645,7 +5653,12 @@ contextBridge.executeInMainWorld({
       const giro = emGiro() && a.tipo === 'pokemon';
       // custo 0 ("é seu") conta como desconhecido: pode ter sido comprado à mão (o Shedinja de 800 🔮 desceu a 648 achando que era de graça)
       const semCusto = !c || (a.tipo === 'pokemon' && !(c.custo > 0));
-      let piso = !semCusto ? precoParaLiquido(a.tipo === 'pokemon' ? liquidoMinimo(a.pokemonId, c.custo, a.moeda, 1.15) : c.custo * 1.03, a.moeda, tipoV) : a.tipo === 'pokemon' && alvo.justo ? Math.round(alvo.justo * (giro ? 0.75 : 0.9)) : alvo.preco;
+      // 💸 6.34 (pedido do jogador: "faça os pokémon da vitrine girarem dando lucro — vender e ganhar pouco é melhor que não vender nada"):
+      // a margem mínima cai com o tempo parado — até 24 h custo +15%, 24–48 h +8%, 48 h+ +3% (sempre com lucro). Sem custo conhecido
+      // (captura, histórico) o piso vai de 90% a 75% e a 60% do preço justo.
+      const hPar = (ag - desdeQuando(a)) / 3600_000, giroPeq = CFG.giroLucroPequeno !== false && a.tipo === 'pokemon' && !a.ficha?.shiny;
+      const mgPk = giroPeq ? (hPar >= 48 ? 1.03 : hPar >= 24 ? 1.08 : 1.15) : 1.15;
+      let piso = !semCusto ? precoParaLiquido(a.tipo === 'pokemon' ? (giroPeq && hPar >= 24 ? c.custo * mgPk : liquidoMinimo(a.pokemonId, c.custo, a.moeda, 1.15)) : c.custo * 1.03, a.moeda, tipoV) : a.tipo === 'pokemon' && alvo.justo ? Math.round(alvo.justo * (giroPeq ? (hPar >= 48 ? 0.6 : hPar >= 24 ? 0.75 : 0.9) : giro ? 0.75 : 0.9)) : alvo.preco;
       // 👥 5.92: veio de outra conta sua — preço justo nas primeiras 24 h, depois até 90% do justo (o valor da transferência não conta)
       if (a.tipo === 'pokemon' && semCusto && alvo.justo && compraDeIrma(a.pokemonId)) piso = Math.round(alvo.justo * (ag - desdeQuando(a) > 24 * 3600_000 ? 0.9 : 1));
       if (a.tipo === 'pokemon' && !semCusto && a.moeda === 'gold' && E.baratoPk?.[String(a.pokemonId)]) piso = Math.ceil(c.custo / (1 - COMISSAO) * 1.05);   // 🪙 casa barata
