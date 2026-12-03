@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.32 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.33 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.32
+// @version      6.33
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.32';
+  const VERSAO_APP = '6.33';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2789,7 +2789,7 @@ contextBridge.executeInMainWorld({
     // boss
     bossRegiao: 'hoenn', bossKey: 'rayquaza', bossModo: 'avisar',   // 'desligado' | 'avisar' | 'auto'
     bossTokensMin: 20, tokenEstoqueAlvo: 150, tokenPrecoMax: 0, tokenPrecoMaxGemas: 0, tokenAutoCompra: true, tokenLucroMinGemas: 2,   // teto do token em Coins e em 🔮 (0 = automático); vale para TODA compra de token
-    bossVenderDrops: true, bossAnunciosPorItem: 3, bossDropPisoMedia: 0, bossEvMinPct: 0.15, bossSegPorLuta: 0, bossTokenMoeda: 'gold',
+    bossVenderDrops: true, bossAnunciosPorItem: 2, bossDropPisoMedia: 0, bossEvMinPct: 0.15, bossSegPorLuta: 0, bossTokenMoeda: 'gold',
     // investir
     meuAtaque: 0, nivelTreinador: 0, investPaybackDias: 7, fatiaDemanda: 0.25,
     // prey
@@ -4864,6 +4864,13 @@ contextBridge.executeInMainWorld({
         if (ok || !CFG.casaNaoParar) continue;
         // vitrine cheia: a casa não fica parada. O pronto vai para a fila de venda (anuncia quando abrir vaga) e entra outro no lugar.
         // 5.91: pedido do jogador — upar quem já chegou no alvo agrega pouco; o pronto vai para a fila e a casa recebe um novo (trava só em 30)
+        // 🏠 6.33: com a fila de venda grande (a HRNF chegou a 33), comprar outro só aumenta o que espera vaga. O pronto fica na casa e segue
+        // subindo (+250 níveis, até o máximo das casas): a casa não para, ganha valor sem gastar nada, e vai para a fila quando ela andar.
+        if ((E.filaVenda || []).length >= (CFG.filaSegurarNaCasa ?? 10) && nv < (CFG.nivelMaxCasa || 0) - 50 && !(p.shiny || fichaP?.shiny)) {
+          p.alvoNv = Math.min(CFG.nivelMaxCasa, nv + (CFG.passoReupar ?? 250)); persistir();
+          log(`${sim()}🏠 casa ${cid}: ${p.nome} Nv ${nv} pronto, mas a fila de venda tem ${(E.filaVenda || []).length} — fica na casa subindo até o Nv ${p.alvoNv} (ganha valor sem comprar outro)`, 'ok');
+          continue;
+        }
         if ((E.filaVenda || []).length >= (CFG.filaProntosMax ?? 30)) { avisoRaro('filaCheia', `🪟 fila de venda com ${(E.filaVenda || []).length} pokémon: as casas seguem com o que têm até a fila andar`, 30); continue; }
         (E.filaVenda = E.filaVenda || []).some((x) => x.pokemonId === p.pokemonId) || E.filaVenda.push({ pokemonId: p.pokemonId, nome: p.nome, nv, nota: p.nota, pot: p.pot, iv: p.iv, shiny: !!(p.shiny || fichaP?.shiny), custo: p.custo || custoConhecido(p.pokemonId) || 0, moedaCompra: p.custo ? p.moedaCompra || 'gold' : 'gold', ficha: fichaP ? { ...fichaP, level: nv } : null, lucro: 0, em: Date.now(), daCasa: true , barato: !!p.barato});
         p.naFila = true; persistir();
@@ -5181,6 +5188,7 @@ contextBridge.executeInMainWorld({
   // 6.26: migrações num lugar que roda sempre (antes ficavam em recuperarFila, que só roda com Casas/Sniper ligados ou fila de venda —
   // a HrnFarm com papel Boss nunca passava por elas) e na ordem em que foram feitas (a 6.20 punha o teto em 8 depois de a 6.22 pôr em 9)
   function migracoesApp() {
+    if (!CFG.mig633) { CFG.mig633 = true; if ((CFG.bossAnunciosPorItem || 0) > 2) CFG.bossAnunciosPorItem = 2; salvarCfg(); }   // 6.33: 3 anúncios do mesmo drop ocupavam as vagas dos outros drops
     if (!E.mig628 && LIVRO?.length) {   // 6.28: limpa do livro as compras fantasmas e as vendas em Coins marcadas como Gemas
       E.mig628 = true; let f = 0, m = 0;
       for (let i = LIVRO.length - 1; i >= 0; i--) {
@@ -5297,7 +5305,9 @@ contextBridge.executeInMainWorld({
   // O retirado volta para a fila e é reanunciado depois dos 30 min que o jogo pede. No máximo uma troca a cada 10 min.
   async function abrirVagaParaDrop(valorG) {
     if (!(valorG > 0) || Date.now() - (M.vagaDropEm || 0) < 30 * 60_000) return false;
-    if ((M.meus || []).filter((a) => a.tipo === 'item').length >= 3) return false;   // até 3 anúncios de item: o resto da vitrine segue com pokémon
+    if ((M.meus || []).filter((a) => a.tipo === 'item').length >= 4) return false;   // até 4 anúncios de item (6.33: era 3): o resto da vitrine segue com pokémon
+    // 6.33: só tira pokémon para um drop que ainda não tem NENHUM anúncio (não para o 2º anúncio do mesmo drop)
+    if (!DROPS_BOSS().some((j) => Number(M.itens?.[j] || 0) > 0 && !M.meus.some((a) => a.itemId === j && a.moeda === 'orb') && !esperaRevenda(j))) return false;
     const cb = cambioImplicito()?.taxa || 0, emG = (a) => (a.moeda === 'orb' ? a.preco : cb ? a.preco / cb : Infinity);
     const cands = M.meus.filter((a) => a.tipo === 'pokemon' && anuncioDoApp(a) && !doJogador(idPkAnuncio(a)) && !a.ficha?.shiny && !favsDe(a) && Date.now() - desdeQuando(a) > 24 * 3600_000 && !gemaParada(a.pokemonId)).sort((x, z) => emG(x) - emG(z));
     const a = cands[0]; if (!a || emG(a) >= valorG) return false;
@@ -5617,7 +5627,7 @@ contextBridge.executeInMainWorld({
       let alvo = alvoRapidoAnuncio(a);
       // 🚪 6.30: sem preço de referência (nível alto com poucas vendas parecidas — Blaziken Nv 850 a 296M) o anúncio nunca era revisto.
       // Com a vitrine travada, usa o que a espécie vende (p75 do estudo de 14 dias) e desce em degraus dali, sempre acima do piso.
-      if (!alvo && pkTravado(a, ag)) { const fT = a.ficha || fichaDoPokemon(a.pokemonId), es = estudoDe(fT.nome, fT.shiny, a.moeda); if (es?.p75) alvo = { preco: Math.round(es.p75), justo: Math.round(es.p75), rapido: Math.round(es.p50 || es.p75), h: (ag - desdeQuando(a)) / 3600_000, ref: `vitrine travada: a espécie vende ${curtoM(es.p25, a.moeda)}–${curtoM(es.p75, a.moeda)} (14 dias)` }; }
+      if (!alvo && (pkTravado(a, ag) || (a.tipo === 'pokemon' && a.ficha && !a.ficha.shiny && ag - desdeQuando(a) > 48 * 3600_000))) {   /* 6.33: parado 48 h+ também (Camerupt Nv 1.065 a 819,7M na DragonLore, espécie vende ~32M) */ const fT = a.ficha || fichaDoPokemon(a.pokemonId), es = estudoDe(fT.nome, fT.shiny, a.moeda); if (es?.p75) alvo = { preco: Math.round(es.p75), justo: Math.round(es.p75), rapido: Math.round(es.p50 || es.p75), h: (ag - desdeQuando(a)) / 3600_000, ref: `vitrine travada: a espécie vende ${curtoM(es.p25, a.moeda)}–${curtoM(es.p75, a.moeda)} (14 dias)` }; }
       if (!alvo) continue;
       const favSegura = favoritosSeguram(a, ag);
       const gpA = a.tipo === 'pokemon' && a.moeda === 'orb' ? gemaParada(a.pokemonId) : null;   // 💎 5.92: comprado em Gemas e parado
@@ -6533,8 +6543,12 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     // não depende mais de "Operar em Gemas" (que estava desligado nas alts e guardava os drops)
     await atualizarMeus();
     if (!E.mig590) { E.mig590 = true; E.dropTent = {}; persistir(); }   // as pausas de 4 h da 5.89 vieram do freio do servidor, não de recusa: libera
-    for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI]) {
+    // 6.33: primeiro os drops sem nenhum anúncio (a HrnFarm tinha 3 anúncios de item ocupando as vagas e 13 Mega + 5 Mega Shiny + 3 TM
+    // esperando no inventário). Segundo anúncio do mesmo drop só se sobrar vaga além de uma.
+    const nAnun = (id) => M.meus.filter((a) => a.itemId === id && a.moeda === 'orb').length;
+    for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI].sort((x, z) => (nAnun(x) > 0) - (nAnun(z) > 0))) {
       const tem = Number(M.itens[id] || 0);
+      if (tem && nAnun(id) > 0 && M.meus.length >= limiteAnuncios() - 1) continue;
       // cada leva de drop vira um anúncio próprio (até bossAnunciosPorItem por item): vende aos poucos, sem despejar tudo de uma vez
       if (!tem || M.meus.filter((a) => a.itemId === id && a.moeda === 'orb').length >= CFG.bossAnunciosPorItem) continue;
       if (M.meus.length >= limiteAnuncios()) {
