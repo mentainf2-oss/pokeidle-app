@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.30
+// @version      6.31
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.30';
+  const VERSAO_APP = '6.31';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -1818,6 +1818,11 @@
     const ac = acaoEvoluir();
     if (!ac) { avisoRaro('evoFalta' + pk.id, `🧬 casa ${cid}: ${pk.nome} Nv ${pk.level} pode evoluir para ${e.para} (vende melhor) — evolua um pokémon pelo jogo uma vez e o app aprende; por enquanto vende como está`, 120); return false; }   // 5.84: antes segurava a venda (a casa ficava parada)
     if (Date.now() - ((M.evoFeito ||= {})[pk.id] || 0) < 5 * 60_000) return true;   // já pediu: espera o jogo confirmar
+    // 6.31: o Electabuzz da Fernan foi pedido para evoluir a cada 5 min por mais de 20 min (Electivire pede item): depois de 2 pedidos
+    // sem evoluir, desiste por 24 h e vende como está
+    E.evoTent = E.evoTent || {}; const tt = E.evoTent[pk.id] || { n: 0, em: 0 };
+    if (tt.n >= 2 && Date.now() - tt.em < 24 * 3600_000) { avisoRaro('evoDesiste' + pk.id, `🧬 casa ${cid}: ${pk.nome} não evoluiu para ${e.para} depois de 2 pedidos (pode precisar de item) — vende como está`, 240); return false; }
+    E.evoTent[pk.id] = { n: Date.now() - tt.em < 24 * 3600_000 ? tt.n + 1 : 1, em: Date.now() };
     M.evoFeito[pk.id] = Date.now();
     log(`${sim()}🧬 casa ${cid}: evoluindo ${pk.nome} Nv ${pk.level} → ${e.para} antes de vender`, 'ok');
     if (!CFG.simulacao) enviar(ac.montar(pk.id, e.paraId));
@@ -2586,6 +2591,20 @@
   }
   // ✨ vitrine cheia com shiny na fila: retira o anúncio comum de menor valor (há 30 min ou mais) para o shiny entrar.
   // O retirado volta para a fila e é reanunciado depois dos 30 min que o jogo pede. No máximo uma troca a cada 10 min.
+  async function abrirVagaParaDrop(valorG) {
+    if (!(valorG > 0) || Date.now() - (M.vagaDropEm || 0) < 30 * 60_000) return false;
+    if ((M.meus || []).filter((a) => a.tipo === 'item').length >= 3) return false;   // até 3 anúncios de item: o resto da vitrine segue com pokémon
+    const cb = cambioImplicito()?.taxa || 0, emG = (a) => (a.moeda === 'orb' ? a.preco : cb ? a.preco / cb : Infinity);
+    const cands = M.meus.filter((a) => a.tipo === 'pokemon' && anuncioDoApp(a) && !doJogador(idPkAnuncio(a)) && !a.ficha?.shiny && !favsDe(a) && Date.now() - desdeQuando(a) > 24 * 3600_000 && !gemaParada(a.pokemonId)).sort((x, z) => emG(x) - emG(z));
+    const a = cands[0]; if (!a || emG(a) >= valorG) return false;
+    M.vagaDropEm = Date.now();
+    const c = custoDoAnuncio(a), f = a.ficha || {};
+    log(`${sim()}👑 vitrine cheia: retirei ${f.nome || 'pokémon'} Nv ${fmt(f.level || 0)} (${a.moeda === 'orb' ? fmt(a.preco) + ' 🔮' : curto(a.preco)}, parado há 24 h+, sem favorito) para anunciar os drops do boss que esperam no inventário (~${fmt(Math.round(valorG))} 🔮) — ele volta para a fila`, 'venda');
+    (E.filaVenda = E.filaVenda || []).push({ pokemonId: a.pokemonId, nome: f.nome || 'pokémon', nv: f.level, nota: f.nota, pot: f.potencia, iv: f.ivTotal, shiny: false, custo: c?.custo || 0, moeda: a.moeda, moedaCompra: a.moeda, naoAntes: Date.now() + 31 * 60_000 });
+    persistir();
+    if (!CFG.simulacao) { enviar({ t: 'market.cancelar', id: a.id }); M.meusEm = 0; await dormir(1500); await atualizarMeus(0); }
+    return true;
+  }
   async function abrirVagaParaShiny() {
     const sh = (E.filaVenda || []).find((x) => !((x.naoAntes || 0) > Date.now()) && (x.shiny || (x.moedaCompra === 'orb' && x.custo >= (CFG.gemasVagaMin ?? 200) && gemaParada(x.pokemonId)))); if (!sh) return false;
     if (Date.now() - (M.vagaShinyEm || 0) < 10 * 60_000) return false;
@@ -2878,7 +2897,7 @@
   // todos os seus anúncios (também os que você criou): preço de venda rápida, nunca abaixo do custo; sem custo conhecido, nunca abaixo do preço rápido de mercado
   // 🚪 vitrine travada: pokémon (não shiny) anunciado há 24 h+ com a fila de venda em 3+ (6.30: era 5 — a Fernan ficou com 3 na fila e 2
   // casas vazias) ou com a conta sem Coins acima da reserva (o dinheiro está preso nos anúncios)
-  const pkTravado = (a, ag = Date.now()) => a.tipo === 'pokemon' && !!a.ficha && !a.ficha.shiny && ag - desdeQuando(a) > 24 * 3600_000 && ((E.filaVenda || []).length >= (CFG.filaTravada ?? 3) || (M.gold ?? Infinity) < (CFG.reservaCoins || 0));
+  const pkTravado = (a, ag = Date.now()) => a.tipo === 'pokemon' && (() => { const f = a.ficha || fichaDoPokemon(a.pokemonId); return !!f && !f.shiny; })() && ag - desdeQuando(a) > 24 * 3600_000 && ((E.filaVenda || []).length >= (CFG.filaTravada ?? 3) || (M.gold ?? Infinity) < (CFG.reservaCoins || 0));
   async function reajustarAnuncios() {
     if (Date.now() - (M.reajTodosEm || 0) < 5 * 60_000) return;
     M.reajTodosEm = Date.now();
@@ -2894,7 +2913,7 @@
       let alvo = alvoRapidoAnuncio(a);
       // 🚪 6.30: sem preço de referência (nível alto com poucas vendas parecidas — Blaziken Nv 850 a 296M) o anúncio nunca era revisto.
       // Com a vitrine travada, usa o que a espécie vende (p75 do estudo de 14 dias) e desce em degraus dali, sempre acima do piso.
-      if (!alvo && pkTravado(a, ag)) { const es = estudoDe(a.ficha.nome, a.ficha.shiny, a.moeda); if (es?.p75) alvo = { preco: Math.round(es.p75), justo: Math.round(es.p75), rapido: Math.round(es.p50 || es.p75), h: (ag - desdeQuando(a)) / 3600_000, ref: `vitrine travada: a espécie vende ${curtoM(es.p25, a.moeda)}–${curtoM(es.p75, a.moeda)} (14 dias)` }; }
+      if (!alvo && pkTravado(a, ag)) { const fT = a.ficha || fichaDoPokemon(a.pokemonId), es = estudoDe(fT.nome, fT.shiny, a.moeda); if (es?.p75) alvo = { preco: Math.round(es.p75), justo: Math.round(es.p75), rapido: Math.round(es.p50 || es.p75), h: (ag - desdeQuando(a)) / 3600_000, ref: `vitrine travada: a espécie vende ${curtoM(es.p25, a.moeda)}–${curtoM(es.p75, a.moeda)} (14 dias)` }; }
       if (!alvo) continue;
       const favSegura = favoritosSeguram(a, ag);
       const gpA = a.tipo === 'pokemon' && a.moeda === 'orb' ? gemaParada(a.pokemonId) : null;   // 💎 5.92: comprado em Gemas e parado
@@ -3710,6 +3729,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   async function mercadoBoss() {
     const ids = ITENS_MERC_BOSS(), nomeDe = {};
     for (const id of ids) { const n = E.nomesItens?.[id] || (id === ITEM.TOKEN ? 'Bronze Boss Token' : null); if (n) nomeDe[norm2(n)] = id; }
+    nomeDe[norm2('Bronze Boss Token')] = ITEM.TOKEN; nomeDe[norm2('Boss Token')] = ITEM.TOKEN;   // 6.31: o jogo trocou o nome em 02/12 — as vendas antigas sumiam da tabela
     const meus = new Set([...(M.irmas?.nicks || [])].map((x) => String(x).toLowerCase())); if (M.nick) meus.add(String(M.nick).toLowerCase());
     const ag = Date.now(), lim = ag - 15 * 86400_000, pos = BOSSES[CFG.bossRegiao]?.indexOf(CFG.bossKey) ?? 0;
     for (const id of ids) if (Date.now() - (M.listaItem?.[id + ':orb']?.em || 0) > 10 * 60_000) { try { await pedirM({ t: 'market.item', itemId: id, moeda: 'orb' }, 'item', (m) => m.itemId === id && m.moeda === 'orb'); } catch {} }   // 6.25: o que está à venda de cada drop
@@ -3780,7 +3800,13 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       const tem = Number(M.itens[id] || 0);
       // cada leva de drop vira um anúncio próprio (até bossAnunciosPorItem por item): vende aos poucos, sem despejar tudo de uma vez
       if (!tem || M.meus.filter((a) => a.itemId === id && a.moeda === 'orb').length >= CFG.bossAnunciosPorItem) continue;
-      if (M.meus.length >= limiteAnuncios()) { avisoRaro('dropSemVaga' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: os ${limiteAnuncios()} anúncios que o jogo permite estão ocupados — o próximo pokémon vendido abre a vaga para o drop`, 60); continue; }
+      if (M.meus.length >= limiteAnuncios()) {
+        // 6.31: a HRNF ficou com 39 drops (~9.700 🔮) no inventário e 0 anunciados — a vitrine de pokémon não vende rápido (33 na fila).
+        // Drop gira em horas: tira o pokémon anunciado mais barato, parado há 24 h+ e sem favorito, se valer menos que os drops esperando.
+        const valorEsperando = DROPS_BOSS().reduce((t, j) => t + Number(M.itens?.[j] || 0) * (precoGemaItem(j) || 0) * (1 - COMISSAO), 0);
+        if (await abrirVagaParaDrop(valorEsperando)) continue;
+        avisoRaro('dropSemVaga' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: os ${limiteAnuncios()} anúncios que o jogo permite estão ocupados — o próximo pokémon vendido abre a vaga para o drop`, 60); continue;
+      }
       if (esperaRevenda(id)) { avisoRaro('dropEspera' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: vendeu há pouco — o jogo libera anunciar de novo em ${Math.ceil(esperaRevenda(id) / 60000)} min`, 30); continue; }
       if (Date.now() - (M.listaItem?.[id + ':orb']?.em || 0) > 10 * 60_000) await pedirM({ t: 'market.item', itemId: id, moeda: 'orb' }, 'item', (m) => m.itemId === id && m.moeda === 'orb');
       const med = M.medias[id]?.orb?.media, menor = menorListadoItem(id, 'orb') ?? med;   // pedido do jogador: pelo menor preço listado, não pela média
