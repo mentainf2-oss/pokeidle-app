@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.37 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.38 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.37
+// @version      6.38
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.37';
+  const VERSAO_APP = '6.38';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3328,6 +3328,19 @@ contextBridge.executeInMainWorld({
     M.recentesOrb = Object.fromEntries(Object.entries(porId).filter(([, a]) => a.length >= 3).map(([id, a]) => [id, mediana(a)]));
   }
   /* --------- 💰 lucro real: o histórico de compras e vendas da sua conta, no próprio jogo --------- */
+  // 6.38: quantidade e total de uma linha do histórico, aceitando os jeitos que o jogo pode escrever ("5× Boss Token", "Boss Token ×5",
+  // campo quantidade/qtd, preço unitário)
+  function qtdLinhaHist(l) {
+    const d = String(l.descricao ?? l.desc ?? ''), n = Number(l.quantidade ?? l.qtd ?? l.qty ?? l.quantity);
+    if (n > 0) return n;
+    const m = d.match(/^(\d+)\s*[×x]\s/i) || d.match(/\s[×x]\s*(\d+)\s*$/i) || d.match(/\((?:[×x]\s*)?(\d+)\s*(?:[×x]|un\.?)?\)/i);
+    return m ? Number(m[1]) : 1;
+  }
+  function totalLinhaHist(l, q = qtdLinhaHist(l)) {
+    const t = Number(l.bruto ?? l.total ?? l.precoTotal ?? l.valorTotal); if (t > 0) return t;
+    const u = Number(l.unitario ?? l.precoUnitario ?? l.precoUnit); if (u > 0) return u * q;
+    return Number(l.preco) || 0;
+  }
   async function lerHistoricoProprio(msg, horas = 24 * 7, maxPaginas = 8, aoLer = null) {
     const lim = Date.now() - horas * 3600_000, linhas = []; let completo = false, ok = false, ultimaChave = null;
     for (let pagina = 0; pagina < maxPaginas; pagina++) {
@@ -3357,8 +3370,8 @@ contextBridge.executeInMainWorld({
   async function relatorioBoss() {
     const DROPS = { [ITEM.ZFRAG]: 'TM Disk Piece', [ITEM.AOE]: 'AoE TM Disk Piece', [ITEM.MEGA]: 'Mega Stone Fragment', [ITEM.MEGASH]: 'Mega Shiny Stone Fragment', [ITEM.SAFARI]: 'Safari Ticket' };
     const nomeDe = (id) => E.nomesItens?.[id] || DROPS[id] || String(id);
-    const idDe = (l) => { if (l.itemId != null) return Number(l.itemId); const d = norm2(String(l.descricao || '').replace(/^\d+\s*×\s*/, '')); if (d === norm2('Fragmento de Z-Move')) return ITEM.ZFRAG; for (const id of [ITEM.TOKEN, ...Object.keys(DROPS).map(Number)]) if (norm2(nomeDe(id)) === d || norm2(DROPS[id] || '') === d) return id; return null; };
-    const qtdDe = (l) => Number(String(l.descricao || '').match(/^(\d+)\s*×/)?.[1]) || Number(l.qtd) || 1;
+    const idDe = (l) => { if (/boss token/i.test(String(l.descricao || ''))) return ITEM.TOKEN; if (l.itemId != null) return Number(l.itemId);   /* 6.38: qualquer "Boss Token" (o nome mudou de "Bronze Boss Token" para "Boss Token") */ const d = norm2(String(l.descricao || '').replace(/^\d+\s*×\s*/, '')); if (d === norm2('Fragmento de Z-Move')) return ITEM.ZFRAG; for (const id of [ITEM.TOKEN, ...Object.keys(DROPS).map(Number)]) if (norm2(nomeDe(id)) === d || norm2(DROPS[id] || '') === d) return id; return null; };
+    const qtdDe = qtdLinhaHist;
     if (M.relBossRodando) return { rodando: M.relBossProg || null };
     M.relBossRodando = true; M.relBossProg = { fase: 'compras', pagina: 0, linhas: 0 };
     let compras, vendas;
@@ -3373,7 +3386,10 @@ contextBridge.executeInMainWorld({
     { const ini = Math.max(compras.maisAntigo ?? 0, vendas.maisAntigo ?? 0); if (ini) { const c2 = compras.filter((l) => (l.em || 0) >= ini), v2 = vendas.filter((l) => (l.em || 0) >= ini); c2.completo = compras.completo; c2.maisAntigo = ini; v2.completo = vendas.completo; v2.maisAntigo = ini; compras = c2; vendas = v2; } }
     const cb = cambioImplicito()?.taxa || null;
     const tok = { gold: { qtd: 0, total: 0 }, orb: { qtd: 0, total: 0 }, desde: null, vendidos: { qtd: 0, total: 0, moeda: null } };
-    for (const l of compras) { if (idDe(l) !== ITEM.TOKEN) continue; const m = l.moeda === 'orb' ? 'orb' : 'gold', q = qtdDe(l); tok[m].qtd += q; tok[m].total += Number(l.bruto ?? l.preco ?? 0); tok.desde = Math.min(tok.desde ?? l.em, l.em); }
+    // 6.38 (o jogador: "todos os tokens estão no histórico, nas 96 páginas"): mostra no log como o jogo escreve uma linha de compra de token
+    { const porId = {}; for (const l of compras) if (/token/i.test(String(l.descricao || ''))) { const k = `${l.itemId ?? '?'}:${String(l.descricao || '').replace(/^\d+\s*[×x]\s*/i, '').slice(0, 30)}`; porId[k] = (porId[k] || 0) + 1; } log(`🔍 relatório do boss: linhas de compra com "token" por item: ${JSON.stringify(porId).slice(0, 400)}`, 'info'); }
+    { const ex = compras.filter((l) => idDe(l) === ITEM.TOKEN).slice(0, 2); log(`🔍 relatório do boss: ${compras.length} linhas de compra lidas (${compras.completo ? 'todas' : 'parcial'}), ${compras.filter((l) => idDe(l) === ITEM.TOKEN).length} de token. Exemplo: ${ex.map((l) => JSON.stringify(l)).join(' | ').slice(0, 700)}`, 'info'); }
+    for (const l of compras) { if (idDe(l) !== ITEM.TOKEN) continue; const m = l.moeda === 'orb' ? 'orb' : 'gold', q = qtdDe(l); tok[m].qtd += q; tok[m].total += totalLinhaHist(l, q); tok.desde = Math.min(tok.desde ?? l.em, l.em); }
     for (const l of vendas) { if (idDe(l) !== ITEM.TOKEN) continue; tok.vendidos.qtd += qtdDe(l); }
     // drops que a conta COMPROU (sniper de itens / revenda): o que foi vendido deles não é lucro do boss — desconta o custo
     const dropsComprados = {};
@@ -6091,7 +6107,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (l.itemId != null) return Number(l.itemId);
     const d = norm2(String(l.desc || '').replace(/^\d+\s*×\s*/, ''));
     for (const id of [ITEM.TOKEN, ...DROPS_BOSS()]) if (E.nomesItens?.[id] && norm2(E.nomesItens[id]) === d) return id;
-    if (d === norm2('Bronze Boss Token')) return ITEM.TOKEN;
+    if (d === norm2('Bronze Boss Token') || /boss token/i.test(String(l.desc || ''))) return ITEM.TOKEN;   // 6.38: "Boss Token" também
     return null;
   }
   // 6.10 (pedido do jogador: "utilize o histórico real de quanto custaram estes tokens exatos, e não o preço médio de todos"): o estoque
