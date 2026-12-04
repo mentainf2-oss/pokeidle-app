@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.38 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.39 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.38
+// @version      6.39
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.38';
+  const VERSAO_APP = '6.39';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -6577,6 +6577,39 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const e = M._estRay?.itens?.[Number(id)]; if (!e || e.nDia < 30 || e.nFora < 30 || !(e.queda >= 0.05)) return null;
     return { alvo: Math.round(e.fora * 0.97), ate: proximaTroca(Date.now()), queda: e.queda };
   }
+  /* 💼 6.39 PATRIMÔNIO (pedido do jogador: "veja o custo de tudo que tenho nas 4 contas — pokémon, itens, Gemas, casas — e quanto tenho
+   * em Gemas se vender tudo"). Gemas + Coins pelo câmbio + cada pokémon (coleção, casas, time, vitrine) pelo preço de mercado da espécie
+   * no nível dele + itens (inventário e anunciados) pelo menor anúncio em Gemas ou a média de 7 dias + casas pelo preço da raridade.
+   * Tudo já sem a comissão de 15% (o que entraria se vendesse). É uma estimativa: vender tudo de uma vez derrubaria os preços. */
+  function patrimonio() {
+    const cb = cambioImplicito()?.taxa || 5_000_000, g2 = (c) => (Number(c) || 0) / cb, liq = 1 - COMISSAO;
+    const out = { nick: M.nick, cambio: cb, gemas: M.gemas || 0, coins: M.gold || 0, coinsG: g2(M.gold || 0), pk: { n: 0, g: 0, semPreco: 0, lista: [] }, itens: { g: 0, lista: [] }, casas: { g: 0, lista: [] } };
+    const pks = [...(M.pokemons || [])];
+    for (const a of M.meus || []) if (a.tipo === 'pokemon' && a.ficha && !pks.some((p) => String(p.id) === String(a.pokemonId))) pks.push({ ...a.ficha, id: a.pokemonId, _anuncio: a });
+    for (const p of pks) {
+      const iv = p.ivTotal ?? Object.values(p.ivs || {}).reduce((t, b) => t + b, 0);
+      const anuncio = p._anuncio || (M.meus || []).find((a) => a.tipo === 'pokemon' && String(a.pokemonId) === String(p.id));
+      let v = 0, como = '';
+      if (p.shiny) { const es = estudoDe(p.nome, true, 'orb'); if (es?.p50) { v = es.p50; como = 'shiny (vendas de 14 dias)'; } }
+      if (!v) { const r = precoMercado(p.nome, Math.max(50, p.level || 1), p.nota ?? 3.6, p.potencia ?? 1, iv || null); if (r?.preco) { v = g2(r.preco); como = 'mercado da espécie'; } }
+      if (!v) { const es = estudoDe(p.nome, !!p.shiny, 'gold'); if (es?.p50) { v = g2(es.p50); como = 'mediana da espécie'; } }
+      if (!v && anuncio) { v = anuncio.moeda === 'orb' ? anuncio.preco : g2(anuncio.preco); como = 'preço anunciado'; }
+      v *= liq; out.pk.n++; if (v > 0) out.pk.g += v; else out.pk.semPreco++;
+      out.pk.lista.push({ nome: p.nome, nv: p.level || 0, shiny: !!p.shiny, g: Math.round(v), como, onde: anuncio ? 'vitrine' : Object.values(E.postos || {}).some((x) => x && String(x.pokemonId) === String(p.id)) ? 'casa' : 'conta' });
+    }
+    const q = {}; for (const [id, n] of Object.entries(M.itens || {})) if (Number(n) > 0) q[id] = Number(n);
+    for (const a of M.meus || []) if (a.tipo === 'item') q[a.itemId] = (q[a.itemId] || 0) + (Number(a.qtd) || 0);
+    for (const [id, n] of Object.entries(q)) {
+      let u = 0; try { u = precoGemaItem(Number(id)) || 0; } catch {}
+      if (!u) u = M.medias?.[id]?.orb?.media || 0; if (!u && M.medias?.[id]?.gold?.media) u = g2(M.medias[id].gold.media);
+      const v = n * u * liq; out.itens.g += v; out.itens.lista.push({ id: Number(id), nome: E.nomesItens?.[id] || String(id), q: n, u: Math.round(u * 10) / 10, g: Math.round(v) });
+    }
+    const PC = { comum: 920, incomum: 2600, rara: 12296, mitica: 62000, lendaria: 0, ...(CFG.precoCasaGemas || {}) };
+    for (const c of M.casasLista || []) { const v = (PC[c.rar] || 0) * liq; out.casas.g += v; out.casas.lista.push({ id: c.id, rar: c.rar, emUso: !!c.emUso, g: Math.round(v) }); }
+    out.pk.lista.sort((a, z) => z.g - a.g); out.itens.lista.sort((a, z) => z.g - a.g);
+    out.total = out.gemas + out.coinsG + out.pk.g + out.itens.g + out.casas.g;
+    return JSON.parse(JSON.stringify(out));
+  }
   async function venderDropsBoss() {
     try { await estudoDiaRay(); } catch {}
     // 6.19 (pedido do jogador: "até agora tive que colocar os itens à venda manualmente"): vender drop por Gemas é RECEBER Gemas, não gastar —
@@ -8734,6 +8767,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
       return LIVRO.slice(0, 3000).map((x) => (x.venda ? x : { ...x, onde: casa.has(String(x.pid)) ? 'casa' : vit.has(String(x.pid)) ? 'vitrine' : fila.has(String(x.pid)) ? 'fila de venda' : ondeNaConta(x.pid) })); },
     estudoEspecies: () => ({ total: Object.keys(E.estudoEsp || {}).length, itens: Object.values(E.estudoEsp || {}) }),
     relatorioBoss: () => { if (!M.relBossRodando) relatorioBoss().catch((e) => log('relatório do boss: ' + e.message, 'erro')); return { iniciado: true }; },
+    patrimonio: () => { try { return patrimonio(); } catch (e) { return { erro: e.message }; } },
     bossResumo: () => { try { const lv = resumoLivroBoss(60), L = livroBoss(), vend = (L.vendasLog || []).reduce((t, x) => t + x.liqG, 0), custo = lv.dias.reduce((t, d) => t + d.custoUsados, 0), lutas = lv.dias.reduce((t, d) => t + d.lutas, 0), ids = DROPS_BOSS(); const naMao = (id) => Number(M.itens?.[id] || 0) + (M.meus || []).filter((a) => a.tipo === 'item' && Number(a.itemId) === id).reduce((t, a) => t + (Number(a.qtd) || 0), 0); const estoqueDrops = ids.reduce((t, id) => t + naMao(id) * (precoGemaItem(id) || 0) * (1 - COMISSAO), 0); const vale = (id) => (precoGemaItem(id) || 0) * (1 - COMISSAO); const dropsInv = ids.reduce((t, id) => t + Number(M.itens?.[id] || 0) * vale(id), 0), dropsAnun = estoqueDrops - dropsInv, dropsQtd = { inv: ids.reduce((t, id) => t + Number(M.itens?.[id] || 0), 0), anun: (M.meus || []).filter((a) => a.tipo === 'item' && ids.includes(Number(a.itemId))).reduce((t, a) => t + (Number(a.qtd) || 0), 0) }; return JSON.parse(JSON.stringify({ dropsInv, dropsAnun, dropsQtd, nick: M.nick, nivel: M.nivel, desde: L.desde, lutas, vendido: vend, custo, estoqueDrops, tokens: estoqueBoss(L), dias: lv.dias.map((d) => ({ dia: d.dia, lutas: d.lutas, custo: d.custoUsados, vendido: d.recebido, dropsValor: d.dropsValor })), tokenPausaAte: E.tokenPausaAte || 0, tokenPausaMotivo: E.tokenPausaMotivo || '', boss: `${CFG.bossRegiao}/${CFG.bossKey}`, liberado: regiaoLiberada(CFG.bossRegiao) })); } catch (e) { return { erro: e.message }; } },
     relatorioBossUltimo: () => ({ ultimo: E.relBoss || null, rodando: M.relBossRodando ? M.relBossProg : null }),
     painelEspelho: (aba) => painelEspelho(aba),

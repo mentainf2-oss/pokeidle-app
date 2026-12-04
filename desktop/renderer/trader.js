@@ -2,7 +2,7 @@
 // Uma conta por vez (troca no topo): estado e controles grandes, os 4 números do dia e as abas Resumo, Decisões, Parecer, Farm e Ajustes.
 // Os números vêm do app que roda dentro de cada conta (lido a cada 30 s pelo pkapp-main.js).
 let pkEstado = null;
-let pkTab = (() => { try { const t = localStorage.getItem('pkTab'); return ['hoje', 'parecer', 'decisoes', 'mercado', 'farm', 'controle', 'compras', 'casasA', 'lucro', 'bossA', 'bossTodas', 'analise', 'claude'].includes(t) ? t : 'hoje'; } catch { return 'hoje'; } })();
+let pkTab = (() => { try { const t = localStorage.getItem('pkTab'); return ['hoje', 'parecer', 'decisoes', 'mercado', 'farm', 'controle', 'compras', 'casasA', 'lucro', 'bossA', 'bossTodas', 'patrimonio', 'analise', 'claude'].includes(t) ? t : 'hoje'; } catch { return 'hoje'; } })();
 let pkFarm = null, pkFarmConta = null, pkFarmCarregando = false;
 // ícones de traço (mesmo estilo da barra lateral)
 const PK_ICO = {
@@ -14,6 +14,7 @@ const PK_ICO = {
   casasA: '<path d="M4 11.5 12 5l8 6.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/>',
   lucro: '<path d="M7 7h11l-3-3M17 17H6l3 3"/>',
   bossA: '<path d="M4 8l4.2 4L12 5.5 15.8 12 20 8l-2 10H6z"/><path d="M6 21h12"/>',
+  patrimonio: '<path d="M4 7h16v12H4z"/><path d="M9 7V5h6v2"/><path d="M4 12h16"/>',
   bossTodas: '<path d="M4 8l4.2 4L12 5.5 15.8 12 20 8l-2 10H6z"/><path d="M4 21h4M10 21h4M16 21h4"/>',
   analise: '<path d="M4 20h16"/><path d="M7 17v-6"/><path d="M12 17V6"/><path d="M17 17v-9"/>',
   claude: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>',
@@ -65,7 +66,7 @@ function pkSwitch(on, rot, onchange, dica) {
 
 const pkPedidos = {};
 let pkConta = (() => { try { return localStorage.getItem('pkConta') || null; } catch { return null; } })();
-const PK_ABAS = [['hoje', 'Resumo'], ['mercado', 'Mercado'], ['compras', 'Compras'], ['casasA', 'Casas'], ['lucro', 'Lucro'], ['bossA', 'Boss'], ['bossTodas', 'Boss (todas)'], ['analise', 'Análise'], ['claude', 'Claude'], ['decisoes', 'Decisões'], ['parecer', 'Parecer'], ['farm', 'Farm'], ['controle', 'Ajustes']];
+const PK_ABAS = [['hoje', 'Resumo'], ['mercado', 'Mercado'], ['compras', 'Compras'], ['casasA', 'Casas'], ['lucro', 'Lucro'], ['bossA', 'Boss'], ['bossTodas', 'Boss (todas)'], ['patrimonio', 'Patrimônio'], ['analise', 'Análise'], ['claude', 'Claude'], ['decisoes', 'Decisões'], ['parecer', 'Parecer'], ['farm', 'Farm'], ['controle', 'Ajustes']];
 function pkIr(k) { pkTab = k; try { localStorage.setItem('pkTab', k); } catch {} if (k === 'parecer') pkRel = null; if (k === 'decisoes') pkDec = null; if (k === 'mercado') pkLivro = null; if (k === 'farm') pkFarm = null; renderTrader(); }
 
 // Uma página só, de uma conta por vez: troca de conta no topo; embaixo, o estado, os números do dia e as abas.
@@ -169,6 +170,7 @@ async function renderTrader() {
   if (pkTab === 'mercado') await pkMercado(root, s, c);
   if (pkTab === 'bossA') await pkRelBoss(root, c);
   if (pkTab === 'bossTodas') await pkBossTodas(root);
+  if (pkTab === 'patrimonio') await pkPatrimonio(root);
   if (pkTab === 'analise') await pkEstudoEsp(root, c);
   if (PK_ESP[pkTab]) await pkEspelho(root, c, pkTab);
   if (pkTab === 'farm') await pkFarmTela(root, s);
@@ -374,6 +376,46 @@ async function pkBossTodas(root) {
     card.append(t2b);
   }
   card.append(el('div', 'muted', 'Ganho real = o que os drops renderam de verdade (sem a comissão) − o que os tokens usados custaram de verdade (cada token pelo preço da compra dele). Desde 29/11, pelo livro do boss de cada conta.'));
+}
+
+// 💼 Patrimônio de todas as contas (6.39): quanto daria em Gemas vendendo tudo, já sem a comissão
+async function pkPatrimonio(root) {
+  const card = el('div', 'card'); root.append(card);
+  card.append(el('h2', 'section first', 'Patrimônio — quanto daria em Gemas vendendo tudo'));
+  const box = el('div'); card.append(box); box.append(el('div', 'muted', 'somando as contas…'));
+  const lista = await window.idle.invoke('poke:pkapp:patrimonio').catch(() => null);
+  box.textContent = '';
+  if (!Array.isArray(lista) || !lista.length) { box.append(el('div', 'muted', 'Nenhuma conta respondeu (abra as contas no PokeIdle).')); return; }
+  const g = (v) => `${Math.round(v || 0).toLocaleString('pt-BR')} 🔮`, c = (v) => v >= 1e9 ? (v / 1e9).toFixed(2).replace('.', ',') + 'B' : (v / 1e6).toFixed(1).replace('.', ',') + 'M';
+  const tab = el('table', 'pk-tab'); const cab = el('tr'); for (const t of ['Conta', 'Gemas', 'Coins (em Gemas)', 'Pokémon', 'Itens', 'Casas', 'Total']) cab.append(el('th', null, t)); tab.append(cab);
+  const tot = { gemas: 0, coinsG: 0, pk: 0, it: 0, casas: 0, total: 0, coins: 0 };
+  for (const x of lista) {
+    const r = x.r || {}, tr = el('tr');
+    if (r.erro || r.total == null) { tr.append(el('td', null, x.nome || '?'), el('td', 'muted', r.erro || 'sem resposta')); tab.append(tr); continue; }
+    tot.gemas += r.gemas; tot.coinsG += r.coinsG; tot.coins += r.coins; tot.pk += r.pk.g; tot.it += r.itens.g; tot.casas += r.casas.g; tot.total += r.total;
+    tr.append(el('td', null, r.nick || x.nome), el('td', null, g(r.gemas)), el('td', null, `${g(r.coinsG)} (${c(r.coins)})`), el('td', null, `${g(r.pk.g)} · ${r.pk.n} pokémon${r.pk.semPreco ? ` (${r.pk.semPreco} sem preço)` : ''}`), el('td', null, g(r.itens.g)), el('td', null, `${g(r.casas.g)} · ${r.casas.lista.length} casa(s)`), el('th', null, g(r.total)));
+    tab.append(tr);
+  }
+  const trT = el('tr', 'pk-total'); trT.append(el('th', null, 'Total'), el('th', null, g(tot.gemas)), el('th', null, `${g(tot.coinsG)} (${c(tot.coins)})`), el('th', null, g(tot.pk)), el('th', null, g(tot.it)), el('th', null, g(tot.casas)), el('th', null, g(tot.total)));
+  tab.append(trT); box.append(tab);
+  // os mais valiosos
+  const pks = lista.flatMap((x) => (x.r?.pk?.lista || []).map((p) => ({ ...p, conta: x.r?.nick || x.nome }))).sort((a, z) => z.g - a.g).slice(0, 15);
+  const its = lista.flatMap((x) => (x.r?.itens?.lista || []).map((p) => ({ ...p, conta: x.r?.nick || x.nome }))).sort((a, z) => z.g - a.g).slice(0, 15);
+  const cs = lista.flatMap((x) => (x.r?.casas?.lista || []).map((p) => ({ ...p, conta: x.r?.nick || x.nome })));
+  card.append(el('h2', 'section', 'Pokémon mais valiosos'));
+  const t1 = el('table', 'pk-tab'); const h1 = el('tr'); for (const t of ['Pokémon', 'Conta', 'Onde', 'Vale (líquido)', 'Preço por']) h1.append(el('th', null, t)); t1.append(h1);
+  for (const p of pks) { const r = el('tr'); r.append(el('td', null, `${p.shiny ? '✨ ' : ''}${p.nome} Nv ${Number(p.nv || 0).toLocaleString('pt-BR')}`), el('td', null, p.conta), el('td', null, p.onde), el('td', null, g(p.g)), el('td', 'muted', p.como || 'sem preço')); t1.append(r); }
+  card.append(t1);
+  card.append(el('h2', 'section', 'Itens mais valiosos'));
+  const t2 = el('table', 'pk-tab'); const h2 = el('tr'); for (const t of ['Item', 'Conta', 'Qtd', 'Preço unitário', 'Vale (líquido)']) h2.append(el('th', null, t)); t2.append(h2);
+  for (const p of its) { const r = el('tr'); r.append(el('td', null, p.nome), el('td', null, p.conta), el('td', null, Number(p.q).toLocaleString('pt-BR')), el('td', null, g(p.u)), el('td', null, g(p.g))); t2.append(r); }
+  card.append(t2);
+  card.append(el('h2', 'section', 'Casas'));
+  const cont = {}; for (const x of cs) { const k = `${x.conta}|${x.rar}`; (cont[k] ||= { conta: x.conta, rar: x.rar, n: 0, g: 0 }); cont[k].n++; cont[k].g += x.g; }
+  const t3 = el('table', 'pk-tab'); const h3 = el('tr'); for (const t of ['Conta', 'Raridade', 'Quantas', 'Vale (líquido)']) h3.append(el('th', null, t)); t3.append(h3);
+  for (const o of Object.values(cont)) { const r = el('tr'); r.append(el('td', null, o.conta), el('td', null, o.rar), el('td', null, String(o.n)), el('td', null, g(o.g))); t3.append(r); }
+  card.append(t3);
+  card.append(el('div', 'muted', 'Tudo já sem a comissão de 15% (o que entraria vendendo). Coins pelo câmbio de hoje; pokémon pelo preço de mercado da espécie no nível dele (shiny pelas vendas de shiny); itens pelo menor anúncio em Gemas ou a média de 7 dias; casas: Comum 920, Incomum 2.600, Rara 12.296 (média de 7 dias), Mítica 62.000. É uma estimativa: vender tudo de uma vez derrubaria os preços.'));
 }
 
 async function pkRelBoss(root, c) {

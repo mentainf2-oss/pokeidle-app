@@ -278,6 +278,12 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
     for (const [id] of views) { const r = await ponte(id, 'bossResumo'); out.push({ id, nome: resumos.get(id)?.r?.nick || id, r }); }
     return out;
   });
+  // 💼 6.39 patrimônio de todas as contas (pedido do jogador: quanto tenho em Gemas se vender tudo)
+  ipcMain.handle('poke:pkapp:patrimonio', async () => {
+    const out = [];
+    for (const [id] of views) { const r = await ponte(id, 'patrimonio'); out.push({ id, nome: resumos.get(id)?.r?.nick || id, r }); }
+    return out;
+  });
   ipcMain.handle('poke:pkapp:relBoss', async (_e, id, iniciar) => ponte(id, iniciar ? 'relatorioBoss' : 'relatorioBossUltimo'));
   ipcMain.handle('poke:pkapp:espelhoEvento', async (_e, id, aba, pkx, tipo, valor, confirmado) => ponte(id, 'painelEvento', aba, pkx, tipo, valor, !!confirmado));
   ipcMain.handle('poke:pkapp:espelhoCss', async (_e, id) => ponte(id, 'painelCss'));
