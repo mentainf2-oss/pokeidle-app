@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.35 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.36 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.35
+// @version      6.36
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.35';
+  const VERSAO_APP = '6.36';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3366,6 +3366,11 @@ contextBridge.executeInMainWorld({
       compras = await lerHistoricoProprio('market.historicoCompras', 24 * 3650, 2000, (p, n, ate) => { M.relBossProg = { fase: 'compras', pagina: p, linhas: n, ate }; });
       vendas = await lerHistoricoProprio('market.historico', 24 * 3650, 2000, (p, n, ate) => { M.relBossProg = { fase: 'vendas', pagina: p, linhas: n, ate }; });
     } finally { M.relBossRodando = false; }
+    /* 6.36 (pergunta do jogador: "o lucro total de boss da HRNF está muito acima do real"): as duas leituras cobrem períodos diferentes —
+     * as compras param em 2.000 linhas (a HRNF compra token o dia todo: só os últimos dias, 1,2 mil tokens) e as vendas vão até 13/10
+     * (155 mil 🔮 de drops). Comparava drops de 7 semanas com tokens de poucos dias (+152 mil 🔮, 225 🔮 por token). Agora as duas
+     * ficam no mesmo período: a partir do registro mais antigo que AS DUAS têm. */
+    { const ini = Math.max(compras.maisAntigo ?? 0, vendas.maisAntigo ?? 0); if (ini) { const c2 = compras.filter((l) => (l.em || 0) >= ini), v2 = vendas.filter((l) => (l.em || 0) >= ini); c2.completo = compras.completo; c2.maisAntigo = ini; v2.completo = vendas.completo; v2.maisAntigo = ini; compras = c2; vendas = v2; } }
     const cb = cambioImplicito()?.taxa || null;
     const tok = { gold: { qtd: 0, total: 0 }, orb: { qtd: 0, total: 0 }, desde: null, vendidos: { qtd: 0, total: 0, moeda: null } };
     for (const l of compras) { if (idDe(l) !== ITEM.TOKEN) continue; const m = l.moeda === 'orb' ? 'orb' : 'gold', q = qtdDe(l); tok[m].qtd += q; tok[m].total += Number(l.bruto ?? l.preco ?? 0); tok.desde = Math.min(tok.desde ?? l.em, l.em); }
@@ -5196,6 +5201,7 @@ contextBridge.executeInMainWorld({
   // 6.26: migrações num lugar que roda sempre (antes ficavam em recuperarFila, que só roda com Casas/Sniper ligados ou fila de venda —
   // a HrnFarm com papel Boss nunca passava por elas) e na ordem em que foram feitas (a 6.20 punha o teto em 8 depois de a 6.22 pôr em 9)
   function migracoesApp() {
+    if (!E.mig636) { E.mig636 = true; if (E.relBoss) { delete E.relBoss; log('👑 relatório do boss pelo histórico: o cálculo antigo misturava períodos (lucro muito acima do real) — clique em "Calcular agora" na aba Boss', 'ok'); } persistir(); }
     if (!CFG.mig633) { CFG.mig633 = true; if ((CFG.bossAnunciosPorItem || 0) > 2) CFG.bossAnunciosPorItem = 2; salvarCfg(); }   // 6.33: 3 anúncios do mesmo drop ocupavam as vagas dos outros drops
     if (!E.mig628 && LIVRO?.length) {   // 6.28: limpa do livro as compras fantasmas e as vendas em Coins marcadas como Gemas
       E.mig628 = true; let f = 0, m = 0;
