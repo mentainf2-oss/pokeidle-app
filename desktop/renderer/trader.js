@@ -399,7 +399,7 @@ async function pkRelBoss(root, c) {
         kpi0('Desde o começo: lutas', pkFmt(D.lutas), `${pkFmt(D.vitorias)} vitórias · 1 token por luta`),
         kpi0('Drops (preço de agora)', G(D.valorDrops), D.drops.map((d) => `${d.qtd} ${d.nome}`).join(' · ')),
         kpi0('Tokens usados', G(D.custoTokens), `${pkFmt(D.lutas)} × ${D.precoToken} 🔮 (preço médio)`),
-        kpi0('Lucro do boss desde o começo', `${D.lucro >= 0 ? '+' : '−'}${pkG(Math.abs(D.lucro))}`, D.porToken != null ? `${D.porToken} 🔮 por token` : '', pkCls(D.lucro)),
+        kpi0('Lucro do boss desde o começo (estimativa)', `${D.lucro >= 0 ? '+' : '−'}${pkG(Math.abs(D.lucro))}`, D.porToken != null ? `${D.porToken} 🔮 por token` : '', pkCls(D.lucro)),
       );
       corpo.append(el('h3', 'section', 'Desde o começo (contador do app: cada luta e cada drop)'), kd, el('h3', 'section', `Pelo histórico do jogo${r.historicoCurto ? ' — o jogo só guarda os registros mais recentes' : ''}`));
     }
@@ -409,7 +409,7 @@ async function pkRelBoss(root, c) {
       kpi('Tokens comprados', pkFmt(t.total), `${pkFmt(t.compradosGemas)} em Gemas · ${pkFmt(t.compradosCoins)} em Coins`),
       kpi('Preço médio do token', `${t.medioEmGemas} 🔮`, `${t.medioGemas != null ? t.medioGemas + ' 🔮 (Gemas)' : ''}${t.medioCoins != null ? ' · ' + C(t.medioCoins) + ' (Coins)' : ''}`),
       kpi('Drops renderam', G(r.recebidoGemas + r.estoqueGemas), `${G(r.recebidoGemas)} vendidos + ${G(r.estoqueGemas)} em estoque`),
-      kpi('Lucro do boss', `${r.lucroGemas >= 0 ? '+' : '−'}${pkG(Math.abs(r.lucroGemas))}`, `${r.lucroPorToken != null ? r.lucroPorToken + ' 🔮 por token · ' : ''}${pkFmt(t.usados)} tokens usados (${G(r.custoTokensUsadosGemas)})${r.custoDropsCompradosGemas ? ` · − ${G(r.custoDropsCompradosGemas)} de drops comprados para revenda` : ''}`, pkCls(r.lucroGemas)),
+      r.tokensIncompletos ? kpi('Lucro do boss', '—', `O histórico do jogo mostra só ${pkFmt(r.tokensIncompletos.noHistorico)} tokens comprados para ${pkFmt(r.tokensIncompletos.lutas)} lutas — sem o custo dos outros tokens o lucro sairia muito acima do real. O ganho real (custo de cada token) está em Boss (todas).`) : kpi('Lucro do boss', `${r.lucroGemas >= 0 ? '+' : '−'}${pkG(Math.abs(r.lucroGemas))}`, `${r.lucroPorToken != null ? r.lucroPorToken + ' 🔮 por token · ' : ''}${pkFmt(t.usados)} tokens usados (${G(r.custoTokensUsadosGemas)})${r.custoDropsCompradosGemas ? ` · − ${G(r.custoDropsCompradosGemas)} de drops comprados para revenda` : ''}`, pkCls(r.lucroGemas)),
     );
     corpo.append(kp);
     corpo.append(pkTabela(['Drop', 'Vendidos', 'Recebido em Gemas', 'Recebido em Coins', 'Em estoque', 'Vale (preço de agora)'], r.drops.sort((a, z) => (z.orb.liquido + z.gold.liquido / (r.cambio || 1e9)) - (a.orb.liquido + a.gold.liquido / (r.cambio || 1e9))).map((d) =>

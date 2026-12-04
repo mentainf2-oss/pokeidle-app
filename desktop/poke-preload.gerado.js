@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.36 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.37 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.36
+// @version      6.37
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.36';
+  const VERSAO_APP = '6.37';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3415,8 +3415,12 @@ contextBridge.executeInMainWorld({
     const valorTot = dropsTot.reduce((t, d) => t + d.valor, 0), precoTok = r.tokens.medioEmGemas || M.resumo?.[ITEM.TOKEN]?.minOrb || 5;
     r.desdeComeco = { lutas: B.lutas || 0, vitorias: B.vitorias || 0, drops: dropsTot, valorDrops: valorTot, precoToken: precoTok, custoTokens: Math.round((B.lutas || 0) * precoTok), lucro: Math.round(valorTot - (B.lutas || 0) * precoTok), porToken: B.lutas ? +((valorTot - B.lutas * precoTok) / B.lutas).toFixed(2) : null };
     r.historicoCurto = r.desde > Date.now() - 4 * 86400_000;
+    // 6.37 (o jogador: "ainda está errado"): o histórico de compras do jogo não mostra a maior parte dos tokens (a HRNF tem 1,6 mil tokens
+    // comprados nele desde 13/10 e 11,7 mil lutas; só desde 29/11 o livro do app registra 6,2 mil). Sem os tokens, "drops − tokens" sai
+    // muito acima do real (+153 mil 🔮). Quando o histórico tem menos de 80% dos tokens que as lutas gastaram, o lucro por ele não é mostrado.
+    if ((B.lutas || 0) > 0 && qtdTok < (B.lutas || 0) * 0.8) { r.tokensIncompletos = { noHistorico: qtdTok, lutas: B.lutas }; r.lucroGemas = null; r.lucroPorToken = null; }
     E.relBoss = r; persistir();
-    log(`👑 relatório do boss (histórico ${r.completo ? 'completo' : 'parcial'}): ${qtdTok} tokens comprados a ${r.tokens.medioEmGemas} 🔮 em média; drops renderam ${fmt(r.recebidoGemas)} 🔮 + ${fmt(r.estoqueGemas)} 🔮 em estoque; lucro ${r.lucroGemas >= 0 ? '+' : ''}${fmt(r.lucroGemas)} 🔮`, 'ok');
+    log(`👑 relatório do boss (histórico ${r.completo ? 'completo' : 'parcial'}): ${qtdTok} tokens comprados a ${r.tokens.medioEmGemas} 🔮 em média; drops renderam ${fmt(r.recebidoGemas)} 🔮 + ${fmt(r.estoqueGemas)} 🔮 em estoque; lucro ${r.lucroGemas == null ? 'não calculado (o histórico do jogo não mostra a maior parte das compras de token)' : (r.lucroGemas >= 0 ? '+' : '') + fmt(r.lucroGemas) + ' 🔮'}`, 'ok');
     return r;
   }
   // 📗 5.67 (pedido do jogador): os pokémon que ainda estão na conta (coleção, casas, time, vitrine) ganham o preço de compra pelo
@@ -5201,6 +5205,7 @@ contextBridge.executeInMainWorld({
   // 6.26: migrações num lugar que roda sempre (antes ficavam em recuperarFila, que só roda com Casas/Sniper ligados ou fila de venda —
   // a HrnFarm com papel Boss nunca passava por elas) e na ordem em que foram feitas (a 6.20 punha o teto em 8 depois de a 6.22 pôr em 9)
   function migracoesApp() {
+    if (!E.mig637) { E.mig637 = true; delete E.relBoss; persistir(); }
     if (!E.mig636) { E.mig636 = true; if (E.relBoss) { delete E.relBoss; log('👑 relatório do boss pelo histórico: o cálculo antigo misturava períodos (lucro muito acima do real) — clique em "Calcular agora" na aba Boss', 'ok'); } persistir(); }
     if (!CFG.mig633) { CFG.mig633 = true; if ((CFG.bossAnunciosPorItem || 0) > 2) CFG.bossAnunciosPorItem = 2; salvarCfg(); }   // 6.33: 3 anúncios do mesmo drop ocupavam as vagas dos outros drops
     if (!E.mig628 && LIVRO?.length) {   // 6.28: limpa do livro as compras fantasmas e as vendas em Coins marcadas como Gemas
