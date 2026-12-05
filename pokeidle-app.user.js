@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.40
+// @version      6.41
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.40';
+  const VERSAO_APP = '6.41';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -1981,6 +1981,7 @@
   const REVENDAVEIS = ['loot', 'key-item'];
   // só flip do que pode ser anunciado de novo: categoria conhecida e nunca pedra (pedra comprada fica presa à conta)
   const ehRevendavel = (id) => REVENDAVEIS.includes(M.cats[id] || E.catsItens?.[id]) && !/Stone$/i.test(E.nomesItens[id] || '') && Number(id) !== ITEM.TOKEN && ![70040, 70041, 70042, 70043, 70044, 70080, 70081, 70082, 70083, 70084].includes(Number(id));
+  const _avisoIt = {}; const avisoRaroOk = (k) => { if (Date.now() - (_avisoIt[k] || 0) < 3600_000) return false; _avisoIt[k] = Date.now(); return true; };
   async function snipeItens() {
     const regrasIt = E.regras.some((r) => r.tipo === 'item' && r.ativa);
     if (M.meus.length >= limiteAnuncios() && !regrasIt) return avisoRaro('it20', `🔮 ${limiteAnuncios()} anúncios abertos — sniper de itens esperando vaga`);
@@ -2012,7 +2013,10 @@
           // revenda realista: um degrau abaixo do próximo anúncio mais caro (é com ele que você vai concorrer), nunca acima da média de 7 dias
           const prox = outros.find((p2) => p2 > a.preco), degrau = (v) => (moeda === 'orb' ? v - 1 : Math.floor(v * 0.99));
           if (flip && M.soExtremoIt && a.preco > med * (1 - (CFG.snipeExtremoDesc ?? 0.45))) continue;   // 6.35: só o anúncio MUITO abaixo
-          if (flip && M.soExtremoIt) log(`🎲 ${E.nomesItens[id] || id} a ${curtoM(a.preco, moeda)}: ${Math.round((1 - a.preco / med) * 100)}% abaixo da média de 7 dias (${curtoM(Math.round(med), moeda)}) — lucra mesmo vendendo a 70% dela: entro no sorteio`, 'compra');
+          // 6.40: o lucro do lote vendendo a 70% da média tem que valer a pena (a HrnFarm entrava a cada minuto em Sacrifice Bone a 8 🔮
+          // para ganhar ~1 🔮 por unidade) e o item precisa de vaga na vitrine para revender
+          if (flip && M.soExtremoIt) { const lucroLote = (med * 0.7 * (1 - COMISSAO) - a.preco) * (Number(a.qtd) || 1); if (lucroLote < (moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) || M.meus.length >= limiteAnuncios()) continue; }
+          if (flip && M.soExtremoIt && avisoRaroOk('itExt' + a.id)) log(`🎲 ${E.nomesItens[id] || id} a ${curtoM(a.preco, moeda)}: ${Math.round((1 - a.preco / med) * 100)}% abaixo da média de 7 dias (${curtoM(Math.round(med), moeda)}) — lucra mesmo vendendo a 70% dela: entro no sorteio`, 'compra');
           if (flip) { const ref = Math.min(med, prox ? degrau(prox) : med); if (moeda === 'orb' && (M.medias[id]?.orb?.unidades || 0) < 20) continue; await flipItem(id, a, ref, moeda, moeda); }
           else if (cruz) await flipItem(id, a, medOrb, 'gold', 'orb', cambio);
         }
@@ -3279,7 +3283,10 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if ((!nome || nome === '?' || nome === 'pokémon') && (M.pokemons || []).length && !pkDe(pokemonId)) { E.filaVenda = (E.filaVenda || []).filter((x) => String(x.pokemonId) !== String(pokemonId)); persistir(); log(`🪟 tirei da fila o pokémon ${pokemonId}: não está mais na sua coleção`, 'info'); return false; }
     if (!nome || nome === '?' || nome === 'pokémon') { avisoRaro('semNome' + pokemonId, `🪟 não anuncio o pokémon ${pokemonId}: espécie desconhecida (preço seria chute)`, 120); return false; }
     // 🏠 abaixo do Nv mínimo de venda (500) não vai para a vitrine: espera vaga nas casas e sobe até lá (vende bem mais rápido)
-    if ((nv || ficha?.level || 0) < (CFG.nivelMinVenda || 0) && !esperouCasa) {   // 5.83: quem já esperou 24 h por casa vende como está
+    // 6.40: captura (sem custo) com 3+ já esperando casa vende como está — a DragonLore mandava 1 Gabite Nv 40 por vez para "esperar casa"
+    // a cada 10 min (10 esperando, as 5 casas ocupadas) e ele nunca ia para a vitrine
+    const capturaSemCasa = !(custo > 0) && (E.filaCasa || []).filter((x) => String(x.pokemonId) !== String(pokemonId)).length >= 3;
+    if ((nv || ficha?.level || 0) < (CFG.nivelMinVenda || 0) && !esperouCasa && !capturaSemCasa) {   // 5.83: quem já esperou 24 h por casa vende como está
       E.filaCasa = E.filaCasa || [];
       if (!E.filaCasa.some((x) => String(x.pokemonId) === String(pokemonId))) { E.filaCasa.push({ pokemonId, nome, nv, nota, pot, iv, shiny: !!shiny, ficha: ficha || null, custo: custo || 0, moedaCompra, em: Date.now() }); persistir(); log(`${sim()}🏠 ${nome} Nv ${nv}: não anuncio abaixo do Nv ${CFG.nivelMinVenda} — vai para as casas upar até lá (${E.filaCasa.length} esperando casa)`, 'venda'); }
       return false;
