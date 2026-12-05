@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.41
+// @version      6.42
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.41';
+  const VERSAO_APP = '6.42';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -522,14 +522,31 @@
   /* ============================== BANCO LOCAL ============================== */
   const DB = { db: null };
   const abrirDB = () => new Promise((res) => {
-    const r = indexedDB.open('pkapp', 3);
+    const r = indexedDB.open('pkapp', 4);
     r.onupgradeneeded = () => {
       const db = r.result;
       for (const st of ['vendas', 'itens', 'itensVendas', 'cache']) if (!db.objectStoreNames.contains(st)) db.createObjectStore(st, { keyPath: 'k' });
+      // ⚡ 6.42: índice pela data — ler "as vendas desde X" sem carregar o banco inteiro (88 mil vendas a cada 90 s travavam o app)
+      for (const st of ['vendas', 'itensVendas', 'itens']) { try { const os = r.transaction.objectStore(st); if (!os.indexNames.contains('em')) os.createIndex('em', 'em'); } catch {} }
     };
     r.onsuccess = () => { DB.db = r.result; res(); }; r.onerror = () => res();
   });
   const gravar = (store, linhas) => { if (!DB.db) return; const st = DB.db.transaction(store, 'readwrite').objectStore(store); for (const v of linhas) st.put(v); };
+  // ⚡ 6.42: só as linhas desde `t` (pelo índice da data); sem índice, cai no getAll + filtro de antes
+  const tudoDesde = (store, t) => new Promise((res) => {
+    if (!DB.db) return res([]);
+    try { const os = DB.db.transaction(store).objectStore(store); if (!os.indexNames.contains('em')) throw 0; const r = os.index('em').getAll(IDBKeyRange.lowerBound(Number(t) || 0)); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }
+    catch { tudo(store).then((a) => res(a.filter((x) => (x.em || 0) >= (Number(t) || 0)))); }
+  });
+  // ⚡ 6.42: apaga do banco o que tem mais de 35 dias (ninguém usa mais que 30) — o banco só crescia
+  async function podarBanco() {
+    if (!DB.db || Date.now() - (E.podaBancoEm || 0) < 6 * 3600_000) return; E.podaBancoEm = Date.now(); persistir();
+    const lim = Date.now() - 35 * 86400_000; let n = 0;
+    for (const st of ['vendas', 'itensVendas', 'itens']) {
+      await new Promise((res) => { try { const os = DB.db.transaction(st, 'readwrite').objectStore(st); if (!os.indexNames.contains('em')) return res(); const c = os.index('em').openCursor(IDBKeyRange.upperBound(lim)); c.onsuccess = () => { const cur = c.result; if (cur) { cur.delete(); n++; cur.continue(); } else res(); }; c.onerror = () => res(); } catch { res(); } });
+    }
+    if (n) log(`🗄️ banco: ${fmt(n)} registro(s) com mais de 35 dias apagado(s) (deixa o app mais leve)`, 'info');
+  }
   const tudo = (store) => new Promise((res) => { if (!DB.db) return res([]); const r = DB.db.transaction(store).objectStore(store).getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); });
 
   /* ============================== 📊 ANÁLISE ============================== */
@@ -549,7 +566,7 @@
     const lim = Date.now() - 14 * 86400_000;
     // a mesma venda pode vir da planilha do jogo e do coletor: fica uma só (a do coletor, que é mais completa)
     const unicas = new Map();
-    for (const v of (await tudo('vendas')).filter((x) => x.em >= lim)) { const k = `${v.nome}|${v.preco}|${v.vendedor}|${v.comprador}|${Math.floor(v.em / 120_000)}`; const j = unicas.get(k); if (!j || (v.completa && !j.completa)) unicas.set(k, v); }
+    for (const v of await tudoDesde('vendas', lim)) { const k = `${v.nome}|${v.preco}|${v.vendedor}|${v.comprador}|${Math.floor(v.em / 120_000)}`; const j = unicas.get(k); if (!j || (v.completa && !j.completa)) unicas.set(k, v); }
     const todas = [...unicas.values()];
     M.base = todas.filter((v) => v.moeda === 'gold' && !v.shiny);
     M.baseOrb = todas.filter((v) => v.moeda === 'orb');
@@ -620,7 +637,8 @@
   }
   async function recentesOrb() {
     const lim = Date.now() - 6 * 3600_000, porId = {}, idDe = Object.fromEntries(Object.entries(E.nomesItens).map(([id, n]) => [n, Number(id)]));
-    for (const v of await tudo('itensVendas')) if (v.em >= lim && v.moeda === 'orb' && idDe[v.nome]) (porId[idDe[v.nome]] ??= []).push(v.unitario);
+    if (Date.now() - (M.recentesOrbEm || 0) < 5 * 60_000) return; M.recentesOrbEm = Date.now();   // ⚡ 6.42: no máximo a cada 5 min
+    for (const v of await tudoDesde('itensVendas', lim)) if (v.moeda === 'orb' && idDe[v.nome]) (porId[idDe[v.nome]] ??= []).push(v.unitario);
     M.recentesOrb = Object.fromEntries(Object.entries(porId).filter(([, a]) => a.length >= 3).map(([id, a]) => [id, mediana(a)]));
   }
   /* --------- 💰 lucro real: o histórico de compras e vendas da sua conta, no próprio jogo --------- */
@@ -824,13 +842,14 @@
     M.coletorRodando = true;
     let primeira = true, ciclos = 0, calmo = 1;
     while (M.ligado) {
-      if (CFG.mod.analise && seguidora()) { try { if (ciclos++ % 2 === 0) await recentesOrb(); } catch {} }   // banco de dados vem da conta líder pelo app de PC
+      if (CFG.mod.analise && seguidora()) { try { if (ciclos++ % 2 === 0) await recentesOrb(); await podarBanco(); } catch {} }   // banco de dados vem da conta líder pelo app de PC
       else if (CFG.mod.analise) {
         try {
           const n = await coletarTipo('pokemon', primeira ? 20 : 15);     // a planilha do jogo já traz o histórico; não trava a fila de pedidos
           calmo = n ? 1 : Math.min(calmo * 1.5, 3);                   // nada novo: espera mais na próxima     // primeira volta: até 1.800 vendas para trás
           if (CFG.coletarItens && (primeira || ciclos % 2 === 0)) { await coletarTipo('item', primeira ? 8 : 5); await recentesOrb(); }
-          if (n && (primeira || ciclos % 6 === 0)) await atualizarBase();
+          if (n && (primeira || ciclos % 6 === 0) && Date.now() - (M.baseAtualEm || 0) > 10 * 60_000) { M.baseAtualEm = Date.now(); await atualizarBase(); }   // ⚡ 6.42: no máximo a cada 10 min
+          try { await podarBanco(); } catch {}
           if (primeira) log(`📒 planilha própria: ${fmt(M.coletados.pokemon)} vendas de pokémon e ${fmt(M.coletados.item)} de itens coletadas`, 'ok');
           primeira = false; ciclos++;
           if (CFG.planilhaHoraria && Date.now() - (E.ultimaPlanilhaHora || 0) >= 60 * 60_000) { E.ultimaPlanilhaHora = Date.now(); persistir(); await baixarPlanilhaPropria(60 * 60_000, true); }
@@ -844,8 +863,8 @@
   const dataBR = (t) => (t ? new Date(t).toLocaleString('pt-BR') : '');
   async function baixarPlanilhaPropria(janelaMs = 0, automatica = false) {
     const desde = janelaMs ? Date.now() - janelaMs : 0;
-    const pk = (await tudo('vendas')).filter((v) => v.em >= desde).sort((a, b) => b.em - a.em);
-    const it = (await tudo('itensVendas')).filter((v) => v.em >= desde).sort((a, b) => b.em - a.em);
+    const pk = (await tudoDesde('vendas', desde)).sort((a, b) => b.em - a.em);
+    const it = (await tudoDesde('itensVendas', desde)).sort((a, b) => b.em - a.em);
     if (automatica && !pk.length && !it.length) return;
     const cabPk = ['data_hora', 'pokemon', 'nivel', 'shiny', 'nota', 'potencia', 'qualidade', 'iv_total', 'iv_hp', 'iv_atk', 'iv_def', 'iv_spatk', 'iv_spdef', 'iv_spd', 'xp', 'poder', 'tipos', 'refino', 'tm_aoe', 'tm_elemental', 'apelido', 'moeda', 'preco', 'vendedor', 'comprador', 'capturado_por', 'capturado_em', 'anunciado_em', 'especie_id', 'pokemon_id', 'origem'];
     const L = ['POKEMON', cabPk.join(';')];
@@ -3811,7 +3830,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const meus = new Set([...(M.irmas?.nicks || [])].map((x) => String(x).toLowerCase())); if (M.nick) meus.add(String(M.nick).toLowerCase());
     const ag = Date.now(), lim = ag - 15 * 86400_000, pos = BOSSES[CFG.bossRegiao]?.indexOf(CFG.bossKey) ?? 0;
     for (const id of ids) if (Date.now() - (M.listaItem?.[id + ':orb']?.em || 0) > 10 * 60_000) { try { await pedirM({ t: 'market.item', itemId: id, moeda: 'orb' }, 'item', (m) => m.itemId === id && m.moeda === 'orb'); } catch {} }   // 6.25: o que está à venda de cada drop
-    const V = (await tudo('itensVendas')).filter((v) => v.em >= lim && nomeDe[norm2(v.nome)] != null);
+    const V = (await tudoDesde('itensVendas', lim)).filter((v) => nomeDe[norm2(v.nome)] != null);
     const dias = {}, ult = {}, base = {}, primeiro = V.length ? Math.min(...V.map((v) => v.em)) : ag;
     for (const v of V) {
       const id = nomeDe[norm2(v.nome)], k = chaveDia(v.em), q = Number(v.qtd) || 1, u = Number(v.unitario) || (Number(v.preco) || 0) / q;
@@ -3884,8 +3903,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const PI = PREMIO_DO_ITEM(), ids = Object.keys(PI).map(Number), nomeDe = {};
     for (const id of ids) { const n = E.nomesItens?.[id]; if (n) nomeDe[norm2(n)] = id; }
     const lim = Date.now() - 14 * 86400_000, r = {};
-    for (const v of await tudo('itensVendas')) {
-      if (v.em < lim || v.moeda !== 'orb') continue;
+    for (const v of await tudoDesde('itensVendas', lim)) {
+      if (v.moeda !== 'orb') continue;
       const id = nomeDe[norm2(v.nome)]; if (id == null) continue;
       const q = Number(v.qtd) || 1, u = Number(v.unitario) || (Number(v.preco) || 0) / q; if (!(u > 0)) continue;
       const dia = premioDe(posRayquaza(), v.em) === PI[id], x = (r[id] ||= { dia: [], fora: [], qDia: 0, qFora: 0 });
@@ -4391,9 +4410,9 @@ Recomende compras SOMENTE dentro de interesses_do_jogador (listas vazias = qualq
   }
   async function resumoDoEstudo() {
     const desde = E.estudoInicio || Date.now() - CFG.estudoHoras * 3600_000;
-    const pk = (await tudo('vendas')).filter((v) => v.em >= desde);
-    const it = (await tudo('itensVendas')).filter((v) => v.em >= desde);
-    const snaps = (await tudo('itens')).filter((v) => v.em >= desde);
+    const pk = await tudoDesde('vendas', desde);
+    const it = await tudoDesde('itensVendas', desde);
+    const snaps = await tudoDesde('itens', desde);
     const porEsp = {};
     for (const v of pk) (porEsp[`${v.nome}|${v.moeda}`] ??= []).push(v);
     const especies = Object.entries(porEsp).map(([k, a]) => {
@@ -6057,8 +6076,8 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     // banco de dados único (app de PC): a líder entrega as vendas novas; as seguidoras gravam e param de coletar
     async baseExportar(desde) {
       const d = Number(desde) || 0, lim = Date.now() - 30 * 86400_000;
-      const v = (await tudo('vendas')).filter((x) => x.em > Math.max(d, lim)).sort((a, z) => a.em - z.em).slice(-8000);
-      const it = (await tudo('itensVendas')).filter((x) => x.em > Math.max(d, lim)).sort((a, z) => a.em - z.em).slice(-4000);
+      const v = (await tudoDesde('vendas', Math.max(d, lim) + 1)).sort((a, z) => a.em - z.em).slice(-8000);
+      const it = (await tudoDesde('itensVendas', Math.max(d, lim) + 1)).sort((a, z) => a.em - z.em).slice(-4000);
       return { vendas: v, itens: it, nick: M.nick || null, coletando: !seguidora() };
     },
     baseImportar(pacote, lider) {
@@ -6067,7 +6086,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
       const novo = !M.baseDe; M.baseDe = String(lider || 'outra conta'); M.baseDeEm = Date.now();
       if (novo) log(`🗄️ banco de dados único: as vendas vêm de ${M.baseDe} pelo app de PC — esta conta não coleta nem baixa planilhas`, 'ok');
       M.baseRecebidas = (M.baseRecebidas || 0) + v.length + it.length;
-      if (v.length && Date.now() - (M.baseAtualEm || 0) > 5 * 60_000) { M.baseAtualEm = Date.now(); setTimeout(() => atualizarBase(), 1500); }
+      if (v.length && Date.now() - (M.baseAtualEm || 0) > 10 * 60_000) { M.baseAtualEm = Date.now(); setTimeout(() => atualizarBase(), 1500); }
       return { ok: true, vendas: v.length, itens: it.length };
     },
     baseLiderar() { M.baseDe = null; M.baseDeEm = 0; return true; },
