@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.39
+// @version      6.40
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.39';
+  const VERSAO_APP = '6.40';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2218,6 +2218,7 @@
         if (op2) { op2.registrado = true; persistir(); log(`🏠 casa ${cid}: registrando ${op2.nome} comprado há ${Math.round((Date.now() - op2.em) / 60000)} min`); registrarNoPosto({ moeda: op2.moeda, preco: op2.unit ?? op2.preco, ...op2.ctx, casaKey: key }); continue; }
       }
       const livre = !p || !p.pokemonId || p.naFila;
+      if (livre && !p?.pokemonId && reuparDaFila(key, cid)) continue;          // 🏠 6.40: fila grande → um da fila volta a subir na casa
       if (livre && CFG.casaDaColecao && encherComColecao(key, cid)) continue;   // primeiro um pokémon que já é seu
       if ((livre || !p.bot) && await comprarShinyParaUpar(key, cid)) continue;
       if (livre || !p.bot) await comprarParaUpar(key, cid);
@@ -2228,6 +2229,26 @@
     const o = E.ops.find((x) => x.tipo === 'compra' && x.pokemonId != null && String(x.pokemonId) === String(pid)); if (o) return o.moeda === 'gold' ? o.unit ?? o.preco : (o.unit ?? o.preco) * (cambioImplicito()?.taxa || 0);
     const c = (E.real?.compras || []).find((x) => x.pokemonId != null && String(x.pokemonId) === String(pid)); if (c) return c.moeda === 'gold' ? c.bruto : c.bruto * (cambioImplicito()?.taxa || 0);
     return 0;
+  }
+  /* 🏠 6.40 (pergunta do jogador: "por que casas na Fernan estão sem pokémon"): com a fila de venda em 30, a casa vazia não comprava
+   * ninguém ("as casas seguem com o que têm até a fila andar") e ficava vazia. Agora, com a fila em 10+, a casa vazia recebe o pokémon
+   * da própria fila que mais ganha valor subindo +250 níveis (até o máximo das casas): sem comprar nada, ele sai da fila e volta para a
+   * fila quando chegar no novo nível. */
+  function reuparDaFila(key, cid) {
+    const fila = E.filaVenda || []; if (fila.length < (CFG.filaSegurarNaCasa ?? 10)) return false;
+    const anunc = new Set((M.meus || []).map((a) => String(a.pokemonId))), nosPostos = new Set(Object.values(E.postos || {}).filter(Boolean).map((x) => String(x.pokemonId)));
+    const ivDe = (p) => Object.values(p.ivs || {}).reduce((x, y) => x + y, 0);
+    const cands = fila.map((x) => ({ x, p: pkDe(x.pokemonId) })).filter(({ x, p }) => p && p.slot == null && !p.shiny && !x.shiny && !anunc.has(String(p.id)) && !nosPostos.has(String(p.id)) && !doJogador(p.id) && (p.level || 0) < (CFG.nivelMaxCasa || 1000) - 50 && !((E.casaFalhas || {})[p.id] > 2))
+      .map(({ x, p }) => { const nv = p.level || 0, alvo = Math.min(CFG.nivelMaxCasa || 1000, nv + (CFG.passoReupar ?? 250)), a0 = precoMercado(p.nome, Math.max(50, nv), p.nota, p.potencia, ivDe(p)), a1 = precoMercado(p.nome, alvo, p.nota, p.potencia, ivDe(p)); return { x, p, alvo, ganho: (a1?.preco || 0) - (a0?.preco || 0) }; })
+      .sort((a, z) => z.ganho - a.ganho);
+    if (!cands.length) return false;
+    const { x, p, alvo, ganho } = cands[0];
+    log(`${sim()}🏠 casa ${cid}: vazia e a fila de venda tem ${fila.length} — ${p.nome} Nv ${p.level} sai da fila e sobe até o Nv ${alvo} (${ganho > 0 ? `+${curto(ganho)} de valor` : 'sem comprar nada'})`, 'ok');
+    registrarNoPosto({ pokemonId: p.id, nome: p.nome, nv: p.level, xp: p.xp, nota: p.nota, pot: p.potencia, iv: ivDe(p), ficha: fichaMin(p), preco: x.custo || custoConhecido(p.id), moeda: x.moedaCompra || 'gold', casaKey: key });
+    if (CFG.simulacao) return true;
+    if (E.postos[key]) { E.postos[key].alvoNv = alvo; E.postos[key].bot = true; }
+    E.filaVenda = fila.filter((y) => String(y.pokemonId) !== String(p.id)); persistir();
+    return true;
   }
   function encherComColecao(key, cid) {
     M.simCasa = M.simCasa || {};
