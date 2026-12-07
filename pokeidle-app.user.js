@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.49
+// @version      6.50
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.49';
+  const VERSAO_APP = '6.50';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -1982,10 +1982,11 @@
     if (M.soExtremo && !extremo) return;                                                      // 🎲 6.29: sem vaga / sniper desligado: só o extremamente vantajoso
     if (naFila && (E.filaVenda || []).length >= (extremo && CFG.snipeExtremo ? (CFG.filaProntosMax ?? 30) : CFG.filaMax)) return;
     const lucroMin = (a.moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) * (vg.paraSnipe <= 2 ? 2 : 1);
-    if (extremo && CFG.snipeExtremo) log(`🎲 ${f.shiny ? '✨' : ''}${f.nome} Nv ${fmt(f.level || 0)} a ${a.moeda === 'orb' ? fmt(a.preco) + ' 🔮' : curto(a.preco)}: ${Math.round(desc * 100)}% abaixo do justo, lucro ~${a.moeda === 'orb' ? fmt(Math.round(lucro)) + ' 🔮' : curto(lucro)} — extremamente vantajosa: entro no sorteio`, 'compra');
+    const logExtremo = () => { if (extremo && CFG.snipeExtremo) log(`🎲 ${f.shiny ? '✨' : ''}${f.nome} Nv ${fmt(f.level || 0)} a ${a.moeda === 'orb' ? fmt(a.preco) + ' 🔮' : curto(a.preco)}: ${Math.round(desc * 100)}% abaixo do justo, lucro ~${a.moeda === 'orb' ? fmt(Math.round(lucro)) + ' 🔮' : curto(lucro)} — extremamente vantajosa: entro no sorteio`, 'compra'); };   // 6.50: só depois que ESTA conta ficou com o anúncio (antes logava nas irmãs também, que depois desistiam pela reserva)
     if (a.preco <= ref.preco * (1 - CFG.snipeDescontoMin) && lucro >= lucroMin) {
       M.snipeStats.oportunidades++;
-      await comprar(a, { tipo: 'pokemon', pokemonId: f.id, nome: `${f.shiny ? '✨' : ''}${f.nome} Nv ${f.level} n${f.nota}`, nv: f.level, nota: f.nota, pot: f.potencia, iv: f.ivTotal, shiny: !!f.shiny, ficha: fichaMin(f), depois: 'revender', revenderPor: Math.round(venda), lucro, motivo: `${pve && pve.score >= 0.85 ? '⚡IV PvE ' + Math.round(pve.score * 100) + '% · ' : ''}sniper: ${Math.round((1 - a.preco / ref.preco) * 100)}% abaixo do justo ${curtoM(ref.preco, a.moeda)} (${ref.prc ? `precificador ${ref.prc.rapido}/${ref.prc.justo}/${ref.prc.esperar} 🔮, ${ref.prc.nFamilia} vendas da família` : `${textoFatores(ref.fatores, f.potencia)}; ${ref.n} vendas`})` });
+      const okC = await comprar(a, { tipo: 'pokemon', pokemonId: f.id, nome: `${f.shiny ? '✨' : ''}${f.nome} Nv ${f.level} n${f.nota}`, nv: f.level, nota: f.nota, pot: f.potencia, iv: f.ivTotal, shiny: !!f.shiny, ficha: fichaMin(f), depois: 'revender', revenderPor: Math.round(venda), lucro, motivo: `${pve && pve.score >= 0.85 ? '⚡IV PvE ' + Math.round(pve.score * 100) + '% · ' : ''}sniper: ${Math.round((1 - a.preco / ref.preco) * 100)}% abaixo do justo ${curtoM(ref.preco, a.moeda)} (${ref.prc ? `precificador ${ref.prc.rapido}/${ref.prc.justo}/${ref.prc.esperar} 🔮, ${ref.prc.nFamilia} vendas da família` : `${textoFatores(ref.fatores, f.potencia)}; ${ref.n} vendas`})` });
+      if (okC) logExtremo();
     }
   }
 
