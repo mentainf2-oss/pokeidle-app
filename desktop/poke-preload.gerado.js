@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.50 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.51 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.50
+// @version      6.51
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.50';
+  const VERSAO_APP = '6.51';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2763,7 +2763,7 @@ contextBridge.executeInMainWorld({
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
     // vitrine: até 10 pokémon anunciados; anúncio parado baixa um pouco de preço (nunca abaixo do custo)
-    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, soNotaBoaColecao: true, bossTrocaNoTickets: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
+    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, soNotaBoaColecao: true, bossTrocaNoTickets: true, vagasDropsBoss: 3, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
     // ritmo de pedidos ao servidor (ele segura rajadas por conta)
     pedidoMinMs: 1500, pedidosPorMin: 24,
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
@@ -5243,7 +5243,11 @@ contextBridge.executeInMainWorld({
   const limiteAnuncios = () => CFG.limiteAnuncios || 10;
   function vagasPk() {
     const itensAbertos = (M.meus || []).filter((a) => a.tipo === 'item').length;
-    const tetoPk = Math.max(0, Math.min(CFG.vagasPk, limiteAnuncios() - itensAbertos - dropsEsperandoVaga()));
+    /* 6.51 (ronda das 14:20): as 4 contas estavam com 10/10 pokémon (5 vendas por dia) e 0 drops anunciados — 95 drops (~37 mil 🔮) parados
+     * no inventário. Drop gira em horas; com o boss ligado, vagasDropsBoss (3) vagas ficam SEMPRE para itens, mesmo que no momento não
+     * haja drop esperando (os drops chegam aos poucos e o pokémon da fila tomava a vaga antes). */
+    const reservaItens = Math.max(itensAbertos + dropsEsperandoVaga(), CFG.mod?.boss ? (CFG.vagasDropsBoss ?? 3) : 0);
+    const tetoPk = Math.max(0, Math.min(CFG.vagasPk, limiteAnuncios() - reservaItens));
     const usadas = pkAnunciados(), livres = Math.max(0, tetoPk - usadas);
     const aCaminho = Object.values(E.pendentes).filter((x) => x.tipo === 'pokemon' && x.depois === 'revender').length + (E.filaVenda || []).length;
     // 5.72 (pedido do jogador): sempre 2 vagas para o que sai das casas (o XP Share sobe quem está nelas) — o sniper não ocupa tudo
@@ -5393,16 +5397,17 @@ contextBridge.executeInMainWorld({
   // ✨ vitrine cheia com shiny na fila: retira o anúncio comum de menor valor (há 30 min ou mais) para o shiny entrar.
   // O retirado volta para a fila e é reanunciado depois dos 30 min que o jogo pede. No máximo uma troca a cada 10 min.
   async function abrirVagaParaDrop(valorG) {
-    if (!(valorG > 0) || Date.now() - (M.vagaDropEm || 0) < 30 * 60_000) return false;
-    if ((M.meus || []).filter((a) => a.tipo === 'item').length >= 4) return false;   // até 4 anúncios de item (6.33: era 3): o resto da vitrine segue com pokémon
+    // 6.51: a cada 10 min (era 30) e tira pokémon parado há 6 h+ (era 24 h) — os drops esperando valiam ~37 mil 🔮 contra pokémon de ~100–300 🔮
+    if (!(valorG > 0) || Date.now() - (M.vagaDropEm || 0) < 10 * 60_000) return false;
+    if ((M.meus || []).filter((a) => a.tipo === 'item').length >= Math.max(4, (CFG.vagasDropsBoss ?? 3) + 1)) return false;   // até 4 anúncios de item: o resto da vitrine segue com pokémon
     // 6.33: só tira pokémon para um drop que ainda não tem NENHUM anúncio (não para o 2º anúncio do mesmo drop)
     if (!DROPS_BOSS().some((j) => Number(M.itens?.[j] || 0) > 0 && !M.meus.some((a) => a.itemId === j && a.moeda === 'orb') && !esperaRevenda(j))) return false;
     const cb = cambioImplicito()?.taxa || 0, emG = (a) => (a.moeda === 'orb' ? a.preco : cb ? a.preco / cb : Infinity);
-    const cands = M.meus.filter((a) => a.tipo === 'pokemon' && anuncioDoApp(a) && !doJogador(idPkAnuncio(a)) && !a.ficha?.shiny && !favsDe(a) && Date.now() - desdeQuando(a) > 24 * 3600_000 && !gemaParada(a.pokemonId)).sort((x, z) => emG(x) - emG(z));
+    const cands = M.meus.filter((a) => a.tipo === 'pokemon' && anuncioDoApp(a) && !doJogador(idPkAnuncio(a)) && !a.ficha?.shiny && !favsDe(a) && Date.now() - desdeQuando(a) > 6 * 3600_000 && !gemaParada(a.pokemonId)).sort((x, z) => emG(x) - emG(z));
     const a = cands[0]; if (!a || emG(a) >= valorG) return false;
     M.vagaDropEm = Date.now();
     const c = custoDoAnuncio(a), f = a.ficha || {};
-    log(`${sim()}👑 vitrine cheia: retirei ${f.nome || 'pokémon'} Nv ${fmt(f.level || 0)} (${a.moeda === 'orb' ? fmt(a.preco) + ' 🔮' : curto(a.preco)}, parado há 24 h+, sem favorito) para anunciar os drops do boss que esperam no inventário (~${fmt(Math.round(valorG))} 🔮) — ele volta para a fila`, 'venda');
+    log(`${sim()}👑 vitrine cheia: retirei ${f.nome || 'pokémon'} Nv ${fmt(f.level || 0)} (${a.moeda === 'orb' ? fmt(a.preco) + ' 🔮' : curto(a.preco)}, parado há 6 h+, sem favorito) para anunciar os drops do boss que esperam no inventário (~${fmt(Math.round(valorG))} 🔮) — ele volta para a fila`, 'venda');
     (E.filaVenda = E.filaVenda || []).push({ pokemonId: a.pokemonId, nome: f.nome || 'pokémon', nv: f.level, nota: f.nota, pot: f.potencia, iv: f.ivTotal, shiny: false, custo: c?.custo || 0, moeda: a.moeda, moedaCompra: a.moeda, naoAntes: Date.now() + 31 * 60_000 });
     persistir();
     if (!CFG.simulacao) { enviar({ t: 'market.cancelar', id: a.id }); M.meusEm = 0; await dormir(1500); await atualizarMeus(0); }
