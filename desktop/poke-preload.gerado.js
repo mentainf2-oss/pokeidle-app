@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.52 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.53 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.52
+// @version      6.53
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.52';
+  const VERSAO_APP = '6.53';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4712,7 +4712,7 @@ contextBridge.executeInMainWorld({
   const _avisoIt = {}; const avisoRaroOk = (k) => { if (Date.now() - (_avisoIt[k] || 0) < 3600_000) return false; _avisoIt[k] = Date.now(); return true; };
   async function snipeItens() {
     const regrasIt = E.regras.some((r) => r.tipo === 'item' && r.ativa);
-    if (M.meus.length >= limiteAnuncios() && !regrasIt) return avisoRaro('it20', `🔮 ${limiteAnuncios()} anúncios abertos — sniper de itens esperando vaga`);
+    if (itensAbertos() >= limiteItens() && !regrasIt) return avisoRaro('it20', `🔮 ${limiteItens()} anúncios de item abertos — sniper de itens esperando vaga`);
     await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens');
     if (Date.now() - M.mediasEm > 10 * 60_000) await pedirM({ t: 'market.medias' }, 'medias');
     const regrasItem = E.regras.filter((r) => r.tipo === 'item' && r.ativa);
@@ -4743,7 +4743,7 @@ contextBridge.executeInMainWorld({
           if (flip && M.soExtremoIt && a.preco > med * (1 - (CFG.snipeExtremoDesc ?? 0.45))) continue;   // 6.35: só o anúncio MUITO abaixo
           // 6.40: o lucro do lote vendendo a 70% da média tem que valer a pena (a HrnFarm entrava a cada minuto em Sacrifice Bone a 8 🔮
           // para ganhar ~1 🔮 por unidade) e o item precisa de vaga na vitrine para revender
-          if (flip && M.soExtremoIt) { const lucroLote = (med * 0.7 * (1 - COMISSAO) - a.preco) * (Number(a.qtd) || 1); if (lucroLote < (moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) || M.meus.length >= limiteAnuncios()) continue; }
+          if (flip && M.soExtremoIt) { const lucroLote = (med * 0.7 * (1 - COMISSAO) - a.preco) * (Number(a.qtd) || 1); if (lucroLote < (moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) || M.itensAbertos() >= limiteItens()) continue; }
           if (flip && M.soExtremoIt && avisoRaroOk('itExt' + a.id)) log(`🎲 ${E.nomesItens[id] || id} a ${curtoM(a.preco, moeda)}: ${Math.round((1 - a.preco / med) * 100)}% abaixo da média de 7 dias (${curtoM(Math.round(med), moeda)}) — lucra mesmo vendendo a 70% dela: entro no sorteio`, 'compra');
           if (flip) { const ref = Math.min(med, prox ? degrau(prox) : med); if (moeda === 'orb' && (M.medias[id]?.orb?.unidades || 0) < 20) continue; await flipItem(id, a, ref, moeda, moeda); }
           else if (cruz) await flipItem(id, a, medOrb, 'gold', 'orb', cambio);
@@ -4800,7 +4800,7 @@ contextBridge.executeInMainWorld({
   async function revenderItem(id, precoForcado, moeda = 'gold', outroAnuncio = false) {
     const c = E.custosItens[ck(id, moeda)]; if (!c?.qtd) return;
     await atualizarMeus();
-    if (M.meus.length >= limiteAnuncios() || (!outroAnuncio && M.meus.some((a) => a.itemId === id))) return;   // drop de boss pode ter mais de um anúncio
+    if (itensAbertos() >= limiteItens() || (!outroAnuncio && M.meus.some((a) => a.itemId === id))) return;   // drop de boss pode ter mais de um anúncio
     const piso = Math.max(c.custoMedio ? Math.ceil(c.custoMedio / (1 - COMISSAO) * 1.01) : 0, moeda === 'orb' ? pisoDropBoss(id) : 0);   // 6.23: drop de boss não sai abaixo do piso do token
     const preco = Math.max(Math.round(precoForcado || (CFG.vendaRapida ? precoRapidoItem(id, moeda) ?? M.medias[id]?.[moeda]?.media : M.medias[id]?.[moeda]?.media) || 0), piso, 1);
     if (preco <= 1 && !precoForcado) return;
@@ -5240,14 +5240,17 @@ contextBridge.executeInMainWorld({
     } } catch { return 0; }
     return CFG.bossVenderDrops ? Math.min(2, n) : 0;
   }
-  const limiteAnuncios = () => CFG.limiteAnuncios || 10;
+  /* 6.53 (o jogador: "o limite de pokémon e itens são diferentes, então pode ser 10 pokémon e 10 itens"): cada um tem o seu — o app tratava
+   * 10 no total desde a 6.27, e com 10 pokémon na vitrine nenhum drop era anunciado (95 drops, ~37 mil 🔮, parados no inventário). */
+  const limiteAnuncios = () => CFG.limiteAnuncios || 10;                    // pokémon
+  const limiteItens = () => CFG.limiteAnunciosItens || 10;                  // itens (drops, revenda de itens)
+  const itensAbertos = () => (M.meus || []).filter((a) => a.tipo === 'item').length;
   function vagasPk() {
-    const itensAbertos = (M.meus || []).filter((a) => a.tipo === 'item').length;
     /* 6.51 (ronda das 14:20): as 4 contas estavam com 10/10 pokémon (5 vendas por dia) e 0 drops anunciados — 95 drops (~37 mil 🔮) parados
      * no inventário. Drop gira em horas; com o boss ligado, vagasDropsBoss (3) vagas ficam SEMPRE para itens, mesmo que no momento não
      * haja drop esperando (os drops chegam aos poucos e o pokémon da fila tomava a vaga antes). */
-    const reservaItens = Math.max(itensAbertos + dropsEsperandoVaga(), CFG.mod?.boss ? (CFG.vagasDropsBoss ?? 3) : 0);
-    const tetoPk = Math.max(0, Math.min(CFG.vagasPk, limiteAnuncios() - reservaItens));
+    // 6.53: a reserva da 6.51 saiu — os itens têm 10 vagas próprias; os pokémon usam as 10 deles
+    const tetoPk = Math.max(0, Math.min(CFG.vagasPk, limiteAnuncios()));
     const usadas = pkAnunciados(), livres = Math.max(0, tetoPk - usadas);
     const aCaminho = Object.values(E.pendentes).filter((x) => x.tipo === 'pokemon' && x.depois === 'revender').length + (E.filaVenda || []).length;
     // 5.72 (pedido do jogador): sempre 2 vagas para o que sai das casas (o XP Share sobe quem está nelas) — o sniper não ocupa tudo
@@ -5274,6 +5277,9 @@ contextBridge.executeInMainWorld({
   // 6.26: migrações num lugar que roda sempre (antes ficavam em recuperarFila, que só roda com Casas/Sniper ligados ou fila de venda —
   // a HrnFarm com papel Boss nunca passava por elas) e na ordem em que foram feitas (a 6.20 punha o teto em 8 depois de a 6.22 pôr em 9)
   function migracoesApp() {
+    // 6.53 (o jogador: "estou segurando os drops de boss para revender em maior preço — deixa que eu coloco à venda"): o app não anuncia
+    // nem mexe no preço dos drops de boss; quem anuncia é o jogador
+    if (!CFG.mig653) { CFG.mig653 = true; CFG.bossVenderDrops = false; salvarCfg(); log('👑 drops do boss: o app não anuncia nem reajusta mais — você coloca à venda (bossVenderDrops desligado)', 'ok'); }
     // 6.47 (pedido do jogador: "não precisa ter um piso mínimo de XP por hora — eu já estaria farmando; comprei a 40M e vendi a 200M, já
     // houve lucro de 160M"): o tempo de casa não é custo — a compra para casa não exige mais lucro mínimo por hora
     if (!CFG.mig647) { CFG.mig647 = true; CFG.casaLucroHMin = 0; salvarCfg(); log('🏠 casas: sem lucro mínimo por hora de casa (o tempo de casa não é custo) — vale o lucro sobre o que pagou', 'ok'); }
@@ -5720,6 +5726,7 @@ contextBridge.executeInMainWorld({
     for (const a of M.meus) {
       if (!CFG.mexerEmTodos && !(a.tipo === 'pokemon' ? E.anunciosPk?.[a.pokemonId] : E.custosItens[ck(a.itemId, a.moeda)])) continue;
       if (a.tipo === 'pokemon' && (doJogador(idPkAnuncio(a)) || !anuncioDoApp(a))) continue;   // 🙋 6.15: anúncio seu — o app não mexe
+      if (a.tipo === 'item' && !CFG.bossVenderDrops && DROPS_BOSS().includes(Number(a.itemId))) continue;   // 🙋 6.53: drop de boss é o jogador que anuncia — o app não mexe no preço
       const ult = Math.max(E.editados[a.id] || 0, a.criadoEm || 0);
       if (ag - ult < 31 * 60_000 || ag < (a.editavelEm || 0)) continue;                 // o jogo só deixa mudar o preço a cada 30 min
       if (a.tipo === 'item' && Date.now() - (M.listaItem?.[a.itemId + ':' + a.moeda]?.em || 0) > 10 * 60_000) await pedirM({ t: 'market.item', itemId: Number(a.itemId), moeda: a.moeda }, 'item', (m) => m.itemId === Number(a.itemId) && m.moeda === a.moeda);
@@ -6474,7 +6481,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     for (const id of drops) {
       const tem = Number(M.itens[id] || 0), nome = (E.nomesItens[id] || id).toString();
       const abertos = M.meus.filter((x) => x.itemId === id && x.moeda === 'orb').length;
-      if (tem && CFG.bossVenderDrops && CFG.gemasAtivas && abertos < CFG.bossAnunciosPorItem && M.meus.length < limiteAnuncios() && !esperaRevenda(id)) achados.push(`${tem}× ${nome} no inventário sem anúncio`);
+      if (tem && CFG.bossVenderDrops && CFG.gemasAtivas && abertos < CFG.bossAnunciosPorItem && itensAbertos() < limiteItens() && !esperaRevenda(id)) achados.push(`${tem}× ${nome} no inventário sem anúncio`);
       for (const a of M.meus.filter((x) => x.itemId === id && x.moeda === 'orb')) { const menor = menorListadoItem(id, 'orb', a.id); if (menor && a.preco > menor && a.preco > Math.max(pisoDropBoss(id), seguraDropDiaRay(id)?.alvo || 0)) achados.push(`${nome} anunciado a ${fmt(a.preco)} 🔮, acima do menor listado (${fmt(menor)})`); }
     }
     for (const a of M.meus) {
@@ -6772,16 +6779,10 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const nAnun = (id) => M.meus.filter((a) => a.itemId === id && a.moeda === 'orb').length;
     for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI].sort((x, z) => (nAnun(x) > 0) - (nAnun(z) > 0))) {
       const tem = Number(M.itens[id] || 0);
-      if (tem && nAnun(id) > 0 && M.meus.length >= limiteAnuncios() - 1) continue;
+      if (tem && nAnun(id) > 0 && itensAbertos() >= limiteItens() - 1) continue;
       // cada leva de drop vira um anúncio próprio (até bossAnunciosPorItem por item): vende aos poucos, sem despejar tudo de uma vez
       if (!tem || M.meus.filter((a) => a.itemId === id && a.moeda === 'orb').length >= CFG.bossAnunciosPorItem) continue;
-      if (M.meus.length >= limiteAnuncios()) {
-        // 6.31: a HRNF ficou com 39 drops (~9.700 🔮) no inventário e 0 anunciados — a vitrine de pokémon não vende rápido (33 na fila).
-        // Drop gira em horas: tira o pokémon anunciado mais barato, parado há 24 h+ e sem favorito, se valer menos que os drops esperando.
-        const valorEsperando = DROPS_BOSS().reduce((t, j) => t + Number(M.itens?.[j] || 0) * (precoGemaItem(j) || 0) * (1 - COMISSAO), 0);
-        if (await abrirVagaParaDrop(valorEsperando)) continue;
-        avisoRaro('dropSemVaga' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: os ${limiteAnuncios()} anúncios que o jogo permite estão ocupados — o próximo pokémon vendido abre a vaga para o drop`, 60); continue;
-      }
+      if (itensAbertos() >= limiteItens()) { avisoRaro('dropSemVaga' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: os ${limiteItens()} anúncios de item estão ocupados — o próximo item vendido abre a vaga`, 60); continue; }
       if (esperaRevenda(id)) { avisoRaro('dropEspera' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: vendeu há pouco — o jogo libera anunciar de novo em ${Math.ceil(esperaRevenda(id) / 60000)} min`, 30); continue; }
       if (Date.now() - (M.listaItem?.[id + ':orb']?.em || 0) > 10 * 60_000) await pedirM({ t: 'market.item', itemId: id, moeda: 'orb' }, 'item', (m) => m.itemId === id && m.moeda === 'orb');
       const med = M.medias[id]?.orb?.media, menor = menorListadoItem(id, 'orb') ?? med;   // pedido do jogador: pelo menor preço listado, não pela média
