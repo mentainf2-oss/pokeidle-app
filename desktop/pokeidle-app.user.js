@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.46
+// @version      6.47
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.46';
+  const VERSAO_APP = '6.47';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -59,7 +59,7 @@
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
     // vitrine: até 10 pokémon anunciados; anúncio parado baixa um pouco de preço (nunca abaixo do custo)
-    dropSegurarDiaRay: true, dropTendencia: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
+    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
     // ritmo de pedidos ao servidor (ele segura rajadas por conta)
     pedidoMinMs: 1500, pedidosPorMin: 24,
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
@@ -2565,6 +2565,9 @@
   // 6.26: migrações num lugar que roda sempre (antes ficavam em recuperarFila, que só roda com Casas/Sniper ligados ou fila de venda —
   // a HrnFarm com papel Boss nunca passava por elas) e na ordem em que foram feitas (a 6.20 punha o teto em 8 depois de a 6.22 pôr em 9)
   function migracoesApp() {
+    // 6.47 (pedido do jogador: "não precisa ter um piso mínimo de XP por hora — eu já estaria farmando; comprei a 40M e vendi a 200M, já
+    // houve lucro de 160M"): o tempo de casa não é custo — a compra para casa não exige mais lucro mínimo por hora
+    if (!CFG.mig647) { CFG.mig647 = true; CFG.casaLucroHMin = 0; salvarCfg(); log('🏠 casas: sem lucro mínimo por hora de casa (o tempo de casa não é custo) — vale o lucro sobre o que pagou', 'ok'); }
     if (!E.mig637) { E.mig637 = true; delete E.relBoss; persistir(); }
     if (!E.mig636) { E.mig636 = true; if (E.relBoss) { delete E.relBoss; log('👑 relatório do boss pelo histórico: o cálculo antigo misturava períodos (lucro muito acima do real) — clique em "Calcular agora" na aba Boss', 'ok'); } persistir(); }
     if (!CFG.mig633) { CFG.mig633 = true; if ((CFG.bossAnunciosPorItem || 0) > 2) CFG.bossAnunciosPorItem = 2; salvarCfg(); }   // 6.33: 3 anúncios do mesmo drop ocupavam as vagas dos outros drops
@@ -2812,7 +2815,8 @@
       // para o meio entre justo e rápido, e só depois de 24 h para o rápido — sem pular etapas
       const h = (Date.now() - desdeQuando(a)) / 3600_000;
       // 6.04: em Coins a escada anda em 6 h / 12 h (em Gemas segue 12 h / 24 h)
-      const hJ = a.moeda === 'gold' ? 6 : 12, hR = a.moeda === 'gold' ? 12 : 24;
+      // 6.47 (pedido do jogador: "vá colocando preços justos, assim gira muito mais rápido, logo mais lucro"): escada na metade do tempo
+      const pj = CFG.precoJustoGiro !== false, hJ = a.moeda === 'gold' ? (pj ? 3 : 6) : (pj ? 6 : 12), hR = a.moeda === 'gold' ? (pj ? 6 : 12) : (pj ? 12 : 24);
       const escada = (justo, rap) => (h < hJ ? justo : h < hR ? Math.round((justo + rap) / 2) : rap);
       const fase = h < hJ ? `preço justo (até ${hJ} h)` : h < hR ? `meio do justo e do rápido (${hJ}–${hR} h)` : `preço rápido (${hR} h+)`;
       if (a.moeda === 'orb') { let r = precoPrecificador(f), fg = fatorGemasAgora(); if (!r) return null; { const t = tetoDaEspecie(f.nome, f.shiny, f.nota); if (t && r.justo > t.p75) r = { ...r, justo: t.p75, rapido: Math.min(r.rapido, t.p50), esperar: Math.min(r.esperar, Math.round(t.p75 * 1.15)) }; } const rap = Math.round(r.rapido * fg); return { preco: Math.max(1, escada(r.justo, rap)), justo: r.justo, rapido: rap, h, ref: `precificador ${r.rapido}/${r.justo}/${r.esperar} 🔮${fg < 1 ? ` × ${fg} (giro)` : ''} — ${fase}` }; }
@@ -3020,7 +3024,9 @@
        * (Metagross Nv 866 → 750). Com 5+ na fila, anúncio de pokémon parado há 24 h+ segue o menor anúncio parecido mesmo bem abaixo
        * do "preço justo" (Blaziken a 296M com a espécie vendendo 50–144M) e desce um degrau a cada 6 h — sempre acima do piso (custo + margem). */
       const travada = !gpA && (pkTravado(a, ag) || (CFG.giroLucroPequeno !== false && a.tipo === 'pokemon' && !!a.ficha && !a.ficha.shiny && ag - desdeQuando(a) > 24 * 3600_000));   // 💸 6.34: todo pokémon parado 24 h+ gira (segue o menor anúncio parecido e desce em degraus até o piso com lucro)
-      if (a.tipo === 'pokemon' && a.ficha && (gpA || travada || (CFG.vendaRapida && !alvo.shiny && (alvo.h ?? 99) >= (a.moeda === 'gold' ? 6 : 24)))) {   // 5.67: só segue o concorrente depois de 24 h (6.04: em Coins, 6 h)
+      // 6.47: com preços justos, todo pokémon (não shiny) já entra um degrau abaixo do menor anúncio parecido, se ele estiver abaixo do
+      // justo — antes só depois de 24 h (6 h em Coins). Nunca abaixo do piso (o que pagou + margem) e nunca seguindo anúncio 15%+ abaixo do rápido.
+      if (a.tipo === 'pokemon' && a.ficha && (gpA || travada || (CFG.vendaRapida && !alvo.shiny && (alvo.h ?? 99) >= (CFG.precoJustoGiro !== false ? 0 : a.moeda === 'gold' ? 6 : 24)))) {   // 5.67: só segue o concorrente depois de 24 h (6.04: em Coins, 6 h)
         const cc = await menorConcorrentePk(a.ficha.nome, a.ficha.level, a.ficha.nota, a.ficha.potencia, a.moeda, a.ficha.shiny);
         if (cc?.preco && degrauAbaixo(cc.preco, a.moeda) < alvo.preco && (gpA || travada || degrauAbaixo(cc.preco, a.moeda) >= Math.round((alvo.rapido || alvo.preco) * 0.85))) alvo = { ...alvo, preco: degrauAbaixo(cc.preco, a.moeda), ref: `${alvo.ref}; abaixo do menor anúncio parecido (${curtoM(cc.preco, a.moeda)}, Nv ${cc.nv}, ${cc.n} à venda)` };
       }
