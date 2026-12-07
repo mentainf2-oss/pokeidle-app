@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.47 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.48 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.47
+// @version      6.48
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.47';
+  const VERSAO_APP = '6.48';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2763,7 +2763,7 @@ contextBridge.executeInMainWorld({
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
     // vitrine: até 10 pokémon anunciados; anúncio parado baixa um pouco de preço (nunca abaixo do custo)
-    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
+    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, soNotaBoaColecao: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
     // ritmo de pedidos ao servidor (ele segura rajadas por conta)
     pedidoMinMs: 1500, pedidosPorMin: 24,
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
@@ -5331,11 +5331,13 @@ contextBridge.executeInMainWorld({
         // só com vaga sobrando na vitrine (fora a reserva das casas), 2 por rodada, se vale ≥ venderCapturaMin pelo mercado da espécie.
         // Nota 3,5+ abaixo do nível de venda vai para as casas; pré-evolução que vira 3,5+ fica para evoluir.
         if ((p.nota || 0) >= 3.5 && (p.level || 0) < (CFG.nivelMinVenda || 0)) continue;
-        if (ag - E.vistoSolto[k] < 6 * 3600_000 || nCapt >= 2 || preEvoBoa(p)) continue;
+        // 🧹 6.48: nota < 3,5 mesmo na evolução final não fica na coleção — vende por qualquer valor de mercado (sem o mínimo de 15M)
+        const nf = notaFinal(p), fraca = CFG.soNotaBoaColecao !== false && nf != null && nf < 3.5;
+        if (ag - E.vistoSolto[k] < 6 * 3600_000 || nCapt >= 2 || (!fraca && preEvoBoa(p))) continue;
         if (vagaLivre == null) { const v = vagasPk(); vagaLivre = v.livres - v.aCaminho - v.reserva; }
         if (vagaLivre - nCapt <= 0) continue;
         const ivc = Object.values(p.ivs || {}).reduce((a, b) => a + b, 0), ref = precoMercado(p.nome, Math.max(50, p.level || 100), p.nota, p.potencia, ivc);
-        if (!ref || ref.n < 3 || !/espécie/.test(ref.como) || ref.preco < (CFG.venderCapturaMin ?? 15_000_000)) continue;
+        if (!ref || ref.n < 3 || !/espécie/.test(ref.como) || ref.preco < (fraca ? 1 : (CFG.venderCapturaMin ?? 15_000_000))) continue;
         captura = true; nCapt++;
       } else continue;
       if (custo > 0 && ag - em < 60 * 60_000) continue;                         // comprado agora há pouco
@@ -6805,7 +6807,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   }
   function planoAlvosCalc() {
     const cv = curvaNivel().filter((c) => c.porHora > 0 && c.lucro > 0 && c.vendas > 0);
-    const horasBase = M.base.length ? (Math.max(...M.base.map((v) => v.em)) - Math.min(...M.base.map((v) => v.em))) / 3600_000 || 20 : 20;
+    const horasBase = M.base.length ? (maiorDe(M.base, (v) => v.em) - menorDe(M.base, (v) => v.em)) / 3600_000 || 20 : 20;
     const resta = new Map(cv.map((c) => [c.faixa, c.vendas / horasBase * CFG.fatiaDemanda * c.lucro]));
     const casas = CFG.casas.map((cid) => ({ cid, pct: E.postos[`${cid}:0`]?.pct || 25 })).sort((a, z) => z.pct - a.pct);
     const plano = {};
@@ -6850,7 +6852,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (!cv?.porHora || !cv.lucro) return 0;
     const pctTotal = CFG.casas.reduce((s2, c) => s2 + (E.postos[`${c}:0`]?.pct || 25), 0) + extraPct;
     const bruto = cv.porHora * pctTotal / 40;
-    const horasBase = (Math.max(...M.base.map((v) => v.em)) - Math.min(...M.base.map((v) => v.em))) / 3600_000 || 20;
+    const horasBase = (maiorDe(M.base, (v) => v.em) - menorDe(M.base, (v) => v.em)) / 3600_000 || 20;
     const teto = cv.vendas / horasBase * CFG.fatiaDemanda * cv.lucro;     // você pega no máximo X% das vendas da faixa
     return Math.min(bruto, teto);
   }
@@ -7463,6 +7465,17 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
   // subir — primeiro os da fila de casa (comprados para upar), depois os da coleção que o app sobe para vender (nota ≥ 3,5)
   // 5.86: pré-evolução que vale subir — ainda não tem o nível de evoluir, mas a forma evoluída (por nível) dá nota ≥ 3,5.
   // A casa / o XP Share levam até o nível de evoluir, o app evolui (🧬) e aí ela segue até o nível de venda.
+  /* 🧹 6.48 (pedido do jogador: "só deixe na coleção pokémon que passem de 3,5 de nota na evolução final"): a nota que o pokémon terá na
+   * ÚLTIMA forma (segue a cadeia de evolução por nível, calculada como o jogo: IV, qualidade, potência, shiny). Sem dados, a nota atual. */
+  function notaFinal(p) {
+    if (!p) return null;
+    if (!M.evo || !PRC.pronto() || !p.ivs || !(p.quality > 0)) return p.nota ?? null;
+    let nome = p.nome, ultimo = null;
+    for (let i = 0; i < 4; i++) { const e = M.evo[nome]; if (!e || !e.paraId || e.para === nome) break; ultimo = e; nome = e.para; }
+    if (!ultimo) return p.nota ?? null;
+    const n = PRC.notaDe(ultimo.paraId, { ivs: p.ivs, quality: p.quality, potencia: p.potencia || 1, shiny: !!p.shiny });
+    return n ?? p.nota ?? null;
+  }
   function preEvoBoa(p) {
     if (!p || !M.evo || !PRC.pronto() || !p.ivs || !(p.quality > 0) || !(p.nota < 3.5)) return null;
     const e = M.evo[p.nome]; if (!e || !e.paraId || !(e.nivel > (p.level || 0))) return null;
