@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.43
+// @version      6.44
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.43';
+  const VERSAO_APP = '6.44';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -520,6 +520,10 @@
   }
 
   /* ============================== BANCO LOCAL ============================== */
+  /* 6.44: menor/maior de uma lista sem Math.min(...lista) — com 100 mil+ vendas guardadas o "..." estoura a pilha (RangeError) e o
+   * cálculo morria calado (a aba Mercado do boss ficava em "Calculando…" para sempre) */
+  const menorDe = (a, f) => { let m = Infinity; for (const x of a) { const v = Number(f(x)); if (v < m) m = v; } return m; };
+  const maiorDe = (a, f) => { let m = -Infinity; for (const x of a) { const v = Number(f(x)); if (v > m) m = v; } return m; };
   const DB = { db: null };
   const abrirDB = () => new Promise((res) => {
     const r = indexedDB.open('pkapp', 4);
@@ -675,7 +679,7 @@
       if (Math.min(...L.map((l) => l.em || Date.now())) < lim) { completo = true; break; }
     }
     const res = linhas.filter((l) => (l.em || 0) >= lim && l.tipo !== 'deposito' && l.tipo !== 'saque' && l.tipo !== 'diamante');
-    res.completo = ok && completo; res.maisAntigo = linhas.length ? Math.min(...linhas.map((l) => l.em || Date.now())) : null;
+    res.completo = ok && completo; res.maisAntigo = linhas.length ? menorDe(linhas, (l) => l.em || Date.now()) : null;
     return res;
   }
   /* 👑 RELATÓRIO DO BOSS PELO HISTÓRICO COMPLETO (5.74, pedido do jogador): lê TODAS as páginas do histórico de compras e de
@@ -999,7 +1003,7 @@
     E.estudoEsp = E.estudoEsp || {};
     for (let i = 0; i < Math.min(lote, chaves.length); i++) {
       const k = chaves[(ini + i) % chaves.length], g = grupos.get(k), V = g.V, P = V.map((v) => v.preco).sort((a, z) => a - z);
-      const dias = Math.max(1, Math.min(14, (Date.now() - Math.min(...V.map((v) => v.em))) / 86400_000));
+      const dias = Math.max(1, Math.min(14, (Date.now() - menorDe(V, (v) => v.em)) / 86400_000));
       const baixo = V.filter((v) => (v.nv || 0) < 200).map((v) => v.preco).sort((a, z) => a - z), alto = V.filter((v) => (v.nv || 0) >= 500).map((v) => v.preco).sort((a, z) => a - z);
       const efeitoNivel = baixo.length >= 3 && alto.length >= 3 ? +(q(alto, 0.5) / Math.max(1, q(baixo, 0.5))).toFixed(2) : null;
       const p25 = q(P, 0.25), p50 = q(P, 0.5), p75 = q(P, 0.75), porDia = +(V.length / dias).toFixed(2);
@@ -1455,7 +1459,7 @@
     M.estudoEm = Date.now();
     const cb = cambioImplicito()?.taxa || 0, b = M.base.filter((v) => v.preco > 0 && v.nv), o = M.baseOrb.filter((v) => v.preco > 0 && v.nv);
     const on = o.filter((v) => !v.shiny), os = o.filter((v) => v.shiny);
-    const span = (a) => (a.length ? Math.max(0.25, (Math.max(...a.map((v) => v.em)) - Math.min(...a.map((v) => v.em))) / 86400_000) : 1);
+    const span = (a) => (a.length ? Math.max(0.25, (maiorDe(a, (v) => v.em) - menorDe(a, (v) => v.em)) / 86400_000) : 1);
     const dias = span(b), diasO = span(o);
     // 1) atributos
     const atrib = { pot: {}, nota: {}, iv: {} };
@@ -2468,7 +2472,7 @@
   function giroEspecie(nome, shiny, moeda) {
     const B = (moeda === 'orb' ? M.baseOrb : M.base) || [], n0 = norm2(String(nome || '').replace(/^✨\s*/, ''));
     if (!B.length) return null;
-    const dias = Math.max(1, Math.min(14, (Date.now() - Math.min(...B.map((v) => v.em || Date.now()))) / 86400_000));
+    const dias = Math.max(1, Math.min(14, (Date.now() - menorDe(B, (v) => v.em || Date.now())) / 86400_000));
     const n = B.filter((v) => norm2(v.nome) === n0 && !!v.shiny === !!shiny).length;
     return { porDia: n / dias, n, dias };
   }
@@ -3829,9 +3833,14 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     nomeDe[norm2('Bronze Boss Token')] = ITEM.TOKEN; nomeDe[norm2('Boss Token')] = ITEM.TOKEN;   // 6.31: o jogo trocou o nome em 02/12 — as vendas antigas sumiam da tabela
     const meus = new Set([...(M.irmas?.nicks || [])].map((x) => String(x).toLowerCase())); if (M.nick) meus.add(String(M.nick).toLowerCase());
     const ag = Date.now(), lim = ag - 15 * 86400_000, pos = BOSSES[CFG.bossRegiao]?.indexOf(CFG.bossKey) ?? 0;
-    for (const id of ids) if (Date.now() - (M.listaItem?.[id + ':orb']?.em || 0) > 10 * 60_000) { try { await pedirM({ t: 'market.item', itemId: id, moeda: 'orb' }, 'item', (m) => m.itemId === id && m.moeda === 'orb'); } catch {} }   // 6.25: o que está à venda de cada drop
+    // 6.25: o que está à venda de cada drop. 6.44: em segundo plano — na fila de pedidos do mercado (sniper, vitrine) isso podia levar
+    // minutos e segurava a aba em "Calculando…"; o próximo cálculo (2 min) já usa as listas novas
+    if (!M._bmListas) { M._bmListas = true; (async () => { try { for (const id of ids) if (Date.now() - (M.listaItem?.[id + ':orb']?.em || 0) > 10 * 60_000) { try { await pedirM({ t: 'market.item', itemId: id, moeda: 'orb' }, 'item', (m) => m.itemId === id && m.moeda === 'orb'); } catch {} } } finally { M._bmListas = false; } })(); }
+    const etapa = (t) => { if (M._bmCalc?.rodando) M._bmCalc.etapa = t; };
+    etapa('lendo as vendas guardadas');
     const V = (await tudoDesde('itensVendas', lim)).filter((v) => nomeDe[norm2(v.nome)] != null);
-    const dias = {}, ult = {}, base = {}, primeiro = V.length ? Math.min(...V.map((v) => v.em)) : ag;
+    etapa(`somando ${fmt(V.length)} vendas`);
+    const dias = {}, ult = {}, base = {}, primeiro = V.length ? menorDe(V, (v) => v.em) : ag;
     for (const v of V) {
       const id = nomeDe[norm2(v.nome)], k = chaveDia(v.em), q = Number(v.qtd) || 1, u = Number(v.unitario) || (Number(v.preco) || 0) / q;
       const d = ((dias[k] ||= { k, t: Date.parse(k + 'T00:00:00Z') + DESL + 3600_000, itens: {} }).itens[id] ||= { orb: { q: 0, p: [] }, gold: { q: 0, p: [] }, meusCompra: 0, meusVenda: 0 });
@@ -3849,7 +3858,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
         min: M.resumo?.[id]?.minOrb || 0, listado: alheios.reduce((t, a) => t + (Number(a.qtd) || 0), 0), anuncios: alheios.length, listaEm: M.listaItem?.[id + ':orb']?.em || 0,
         ate: (p) => alheios.filter((a) => a.preco <= p).reduce((t, a) => t + (Number(a.qtd) || 0), 0), med7: M.medias?.[id]?.orb?.media || 0, un7: M.medias?.[id]?.orb?.unidades || 0 };
     });
-    try { await estudoDiaRay(true); } catch {}
+    etapa('comparando os dias do Rayquaza');
+    try { await estudoDiaRay(true); } catch (e) { console.warn('[PKApp] estudoDiaRay', e); }
     return { em: ag, desde: primeiro, n: V.length, dias: lista, agora };
   }
   function leituraMercadoBoss(r) {
@@ -3880,8 +3890,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     }
     return out;
   }
-  function pintarMercadoBoss(r) {
-    if (!r) { $('#bm-num').innerHTML = '<span>Calculando…</span><b>lendo as vendas guardadas</b>'; return; }
+  function pintarMercadoBoss(r, c) {
+    if (!r) { $('#bm-num').innerHTML = c?.erro ? `<span>Erro no cálculo</span><b class="ruim">${esc(c.erro)} — tenta de novo em 1 min</b>` : `<span>Calculando…</span><b>${esc(c?.etapa || 'lendo as vendas guardadas')}${c?.em ? ` (há ${Math.round((Date.now() - c.em) / 1000)} s)` : ''}</b>`; return; }
     const h = (t) => new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     $('#bm-num').innerHTML = `<span>Vendas lidas</span><b>${fmt(r.n)} (desde ${h(r.desde)})</b><span>Calculado</span><b>${h(r.em)}</b><span>Prêmio do Rayquaza</span><b>hoje ${esc(NOME_PREMIO[premioDe(BOSSES[CFG.bossRegiao]?.indexOf(CFG.bossKey) ?? 0, Date.now())] || '')}, troca ${h(proximaTroca(Date.now()))}</b>`;
     $('#bm-ler').innerHTML = leituraMercadoBoss(r).map((x) => `<p>${x}</p>`).join('') || '<span class="mudo">sem vendas de itens do boss guardadas ainda (o coletor de itens precisa estar ligado na conta líder)</span>';
@@ -5651,8 +5661,15 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     }
     if (abaAtual === 'bossMerc') {
       // 6.43: recalcula sem apagar o resultado anterior (com o cálculo levando mais de 1 min, a aba ficava em "Calculando…" para sempre)
-      if (!M._bmCalc || (!M._bmCalc.rodando && Date.now() - M._bmCalc.em > 120_000)) { M._bmCalc = { em: Date.now(), r: M._bmCalc?.r || null, rodando: true }; mercadoBoss().then((r) => { M._bmCalc = { em: Date.now(), r }; if (abaAtual === 'bossMerc') pintar(); }).catch((e) => { M._bmCalc.rodando = false; $('#bm-num').textContent = 'mercado do boss: ' + e.message; }); }
-      try { pintarMercadoBoss(M._bmCalc.r); } catch (e) { $('#bm-num').textContent = 'mercado do boss: ' + e.message; }
+      // 6.43: recalcula sem apagar o resultado anterior. 6.44: um erro no cálculo aparece na aba (antes o "Calculando…" o escondia) e um
+      // cálculo preso há 3 min+ é dado como perdido e refeito
+      const bc = M._bmCalc, agB = Date.now();
+      if (!bc || (bc.rodando && agB - bc.em > 180_000) || (!bc.rodando && agB - bc.em > (bc.erro ? 60_000 : 120_000))) {
+        const meu = { em: agB, r: bc?.r || null, rodando: true }; M._bmCalc = meu;
+        mercadoBoss().then((r) => { if (M._bmCalc !== meu) return; M._bmCalc = { em: Date.now(), r }; if (abaAtual === 'bossMerc') pintar(); })
+          .catch((e) => { if (M._bmCalc !== meu) return; meu.rodando = false; meu.em = Date.now(); meu.erro = String(e?.message || e); console.warn('[PKApp] mercado do boss', e); if (abaAtual === 'bossMerc') pintar(); });
+      }
+      try { pintarMercadoBoss(M._bmCalc.r, M._bmCalc); } catch (e) { $('#bm-num').textContent = 'mercado do boss: ' + e.message; }
     }
     if (abaAtual === 'bossVendas') {
       try {
