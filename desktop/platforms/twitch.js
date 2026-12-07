@@ -255,9 +255,20 @@ const KIND = Object.fromEntries(KINDS.map((k) => [k.kind, k]));
 // entre leituras dos últimos 10 min — igual à Kick. Usado pelo resgate automático.
 const GAME_KEY = { xp: 'xp', capture: 'captura', lure: 'shiny' };
 const gameBonus = new Map();
-function setGameBonus(id, bonus, lido) { if (bonus && typeof bonus === 'object') gameBonus.set(id, { at: Date.now(), lido: Number(lido) || Date.now(), bonus }); }
+function setGameBonus(id, bonus, lido) {
+  if (!bonus || typeof bonus !== 'object') return;
+  gameBonus.set(id, { at: Date.now(), lido: Number(lido) || Date.now(), bonus });
+  // a conta vinculada é a que tem (ou teve) bônus da Twitch: o resgate automático só decide com a leitura dela
+  if (Object.values(bonus).some((v) => Number(v) > Date.now()) && config.contaBonus !== id) { config.contaBonus = id; configDirty = true; }
+}
+const inicioModulo = Date.now();
 const leituraJogoEm = () => Math.max(0, ...[...gameBonus.values()].map((g) => g.lido || 0));
-const temLeituraJogo = () => [...gameBonus.values()].some((g) => Date.now() - g.at < 10 * 60 * 1000);
+const temLeituraJogo = () => {
+  const fresca = (g) => g && Date.now() - g.at < 10 * 60 * 1000;
+  if (config.contaBonus && gameBonus.has(config.contaBonus)) return fresca(gameBonus.get(config.contaBonus));
+  // conta vinculada ainda não lida (app acabou de abrir): espera 3 min para todas as contas serem lidas
+  return Date.now() - inicioModulo > 3 * 60 * 1000 && [...gameBonus.values()].some(fresca);
+};
 function gameEnd(kind, now = Date.now()) {
   let end = 0;
   for (const g of gameBonus.values()) if (now - g.at < 10 * 60 * 1000) end = Math.max(end, Number(g.bonus[GAME_KEY[kind]]) || 0);

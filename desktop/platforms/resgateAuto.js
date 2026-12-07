@@ -56,25 +56,38 @@ function decidir(restanteH, canais, cfg, bloqueado = () => false) {
   return { nada: `XP, Capture e Lure acima do alvo no jogo — nada a resgatar` };
 }
 
-/* Script da página (chat popout da Twitch ou da Kick). Abre os pontos do canal, acha a recompensa do PokeIdle
- * do tipo e das horas pedidas, clica nela e em "Resgatar". Devolve o que achou, para o registro. */
-function scriptPagina(plataforma, kind, hours) {
-  return `new Promise(async (done) => {
-  const KIND = ${JSON.stringify(kind)}, HOURS = ${Number(hours) || 1}, PLAT = ${JSON.stringify(plataforma)};
+/* Scripts da página (chat popout da Twitch ou da Kick), um por passo. Cada passo acha o elemento, guarda em
+ * window.__raEl e devolve onde ele está; o clique é feito pelo app com mouse "de verdade" (sendInputEvent), como
+ * uma pessoa — a Kick abre o menu de pontos no pointerdown, e .click() sozinho não abria (07/12/2026).
+ *   botao    → o saldo de pontos no rodapé/resumo
+ *   lista    → a recompensa do PokeIdle do tipo e das horas pedidas
+ *   resgatar → o botão "Resgatar"
+ *   erro     → mensagem de erro depois do resgate
+ *   sintetico→ dispara pointer/mouse/click no último elemento (plano B se o clique real não abriu nada) */
+function scriptPasso(plataforma, passo, kind, hours, esperaMs = 15000) {
+  return `(async () => {
+  const KIND = ${JSON.stringify(kind)}, HOURS = ${Number(hours) || 1}, PLAT = ${JSON.stringify(plataforma)}, PASSO = ${JSON.stringify(passo)};
   const RE = { xp: /\\bXP\\b/i, capture: /capture/i, lure: /lure|shiny/i };
   const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
   const vis = (e) => !!e && e.getClientRects().length > 0;
   const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
+  const tx = (e) => norm(e.innerText || e.textContent);
   const ate = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { let v = null; try { v = fn(); } catch {} if (v) return v; await dormir(300); } return null; };
   const clicavel = (e) => { let x = e; for (let i = 0; x && i < 7; i++, x = x.parentElement) { if (x.matches && x.matches('button,[role="button"],a')) return x; try { if (getComputedStyle(x).cursor === 'pointer') return x; } catch {} } return e; };
   const titulos = () => [...document.querySelectorAll('p,span,div,h2,h3,h4,h5,h6,strong,b,label')]
-    .filter((e) => e.children.length === 0 && vis(e) && /^b[oô]nus\\b/i.test(norm(e.textContent)) && /15\\s*%/.test(e.textContent));
+    .filter((e) => vis(e) && [...e.childNodes].every((n) => n.nodeType === 3 || (n.nodeType === 1 && /^(BR|WBR)$/.test(n.nodeName))) && /^b[oô]nus\\b/i.test(tx(e)) && /15\\s*%/.test(tx(e)));
   const horasDe = (t) => Number((t.match(/\\((\\d+)\\s*h\\)/i) || [0, 1])[1]) || 1;
-  const out = { plat: PLAT, passo: 'carregar' };
-  try {
-    // 1) o botão do saldo de pontos
-    const antes = new Set(titulos());
-    const achaBotao = () => {
+  const onde = (e) => { try { e.scrollIntoView({ block: 'center', inline: 'center' }); } catch {} const r = e.getBoundingClientRect(); window.__raEl = e; return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) }; };
+  const botoesVis = () => [...document.querySelectorAll('button,[role="button"]')].filter(vis).map((b) => norm(b.getAttribute('aria-label') || b.textContent).slice(0, 28)).filter(Boolean).slice(-14);
+  if (PASSO === 'sintetico') {
+    const e = window.__raEl; if (!e) return { ok: false };
+    const r = e.getBoundingClientRect(), o = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    for (const [T, n] of [[PointerEvent, 'pointerover'], [PointerEvent, 'pointerenter'], [MouseEvent, 'mouseover'], [PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup'], [MouseEvent, 'click']]) { try { e.dispatchEvent(new T(n, o)); } catch {} }
+    return { ok: true };
+  }
+  if (PASSO === 'botao') {
+    window.__raAntes = new Set(titulos());
+    const acha = () => {
       if (PLAT === 'twitch') {
         const box = document.querySelector('[data-test-selector="community-points-summary"]');
         const bs = [...(box || document).querySelectorAll('button')].filter((b) => vis(b) && !b.querySelector('.claimable-bonus__icon') && !/claim|resgatar b[oô]nus|coletar/i.test(b.getAttribute('aria-label') || ''));
@@ -82,46 +95,78 @@ function scriptPagina(plataforma, kind, hours) {
       }
       const ar = [...document.querySelectorAll('button,[role="button"]')].filter((b) => vis(b) && /pontos do canal|channel points|saldo de pontos|points balance|bits and points/i.test(b.getAttribute('aria-label') || ''));
       if (ar.length) return ar[0];
-      // Kick: o botão do saldo ("1,3 mil", "820") no rodapé do chat
-      const H0 = innerHeight;
+      const H0 = innerHeight;   // Kick: o saldo ("1,3 mil", "820") no rodapé do chat
       const num = [...document.querySelectorAll('button,[role="button"]')].filter((b) => vis(b) && /^[\\d.,]+\\s*(mil|k|mi|m)?$/i.test(norm(b.textContent)) && b.getBoundingClientRect().top > H0 * 0.6);
       num.sort((a, z) => z.getBoundingClientRect().top - a.getBoundingClientRect().top || a.getBoundingClientRect().left - z.getBoundingClientRect().left);
       return num[0] || null;
     };
-    out.passo = 'botão de pontos';
-    const bt = await ate(achaBotao, 40000);
-    if (!bt) { out.botoes = [...document.querySelectorAll('button')].filter(vis).map((b) => norm(b.getAttribute('aria-label') || b.textContent).slice(0, 30)).slice(-12); return done(out); }
-    bt.click();
-    // 2) a recompensa do PokeIdle (aparece depois de abrir; as do chat já estavam antes)
-    out.passo = 'lista de recompensas';
-    const novos = () => titulos().filter((e) => !antes.has(e));
-    let lista = await ate(() => { const n = novos(); return n.length ? n : null; }, 12000);
+    const bt = await ate(acha, ${Number(esperaMs) || 15000});
+    if (!bt) return { ok: false, botoes: botoesVis() };
+    return { ok: true, ...onde(bt), rotulo: norm(bt.getAttribute('aria-label') || bt.textContent).slice(0, 30) };
+  }
+  if (PASSO === 'lista') {
+    const antes = window.__raAntes || new Set();
+    const novos = () => { const n = titulos().filter((e) => !antes.has(e)); return n.length ? n : null; };
+    let lista = await ate(novos, ${Number(esperaMs) || 15000});
     if (!lista) {
       const aba = [...document.querySelectorAll('button,[role="tab"]')].find((b) => vis(b) && /^(recompensas|rewards)$/i.test(norm(b.textContent)));
-      if (aba) { aba.click(); lista = await ate(() => { const n = novos(); return n.length ? n : null; }, 8000); }
+      if (aba) { aba.click(); lista = await ate(novos, 5000); }
     }
-    if (!lista) return done(out);
-    out.achadas = lista.map((e) => norm(e.textContent).slice(0, 60));
-    const alvo = lista.find((e) => RE[KIND].test(e.textContent) && horasDe(e.textContent) === HOURS);
-    if (!alvo) { out.passo = 'pacote não existe neste canal'; return done(out); }
-    out.titulo = norm(alvo.textContent);
-    clicavel(alvo).click();
-    // 3) "Resgatar"
-    out.passo = 'botão Resgatar';
-    const rb = await ate(() => [...document.querySelectorAll('button')].find((b) => vis(b) && !b.disabled && /^(resgatar|redeem)\\b/i.test(norm(b.textContent))), 10000);
-    if (!rb) { out.botoes = [...document.querySelectorAll('button')].filter(vis).map((b) => norm(b.textContent).slice(0, 30)).slice(-10); return done(out); }
-    const textoAntes = document.body.innerText.length;
-    rb.click();
-    out.passo = 'resgatado';
-    out.clicou = true;
-    await dormir(3500);
+    if (!lista) return { ok: false, botoes: botoesVis(), textos: [...document.querySelectorAll('p,span,h2,h3,h4')].filter((e) => vis(e) && e.children.length === 0 && /pontos|points|recompens|reward|b[oô]nus/i.test(e.textContent)).map((e) => norm(e.textContent).slice(0, 40)).slice(-8) };
+    const achadas = lista.map((e) => tx(e).slice(0, 60));
+    const alvo = lista.find((e) => RE[KIND].test(tx(e)) && horasDe(tx(e)) === HOURS);
+    if (!alvo) return { ok: false, achadas, naoExiste: true };
+    return { ok: true, achadas, titulo: tx(alvo), ...onde(clicavel(alvo)) };
+  }
+  if (PASSO === 'resgatar') {
+    const rb = await ate(() => [...document.querySelectorAll('button')].find((b) => vis(b) && !b.disabled && /^(resgatar|redeem)\\b/i.test(norm(b.textContent))), ${Number(esperaMs) || 15000});
+    if (!rb) return { ok: false, botoes: botoesVis() };
+    window.__raTexto = document.body.innerText.length;
+    return { ok: true, ...onde(rb), rotulo: norm(rb.textContent).slice(0, 30) };
+  }
+  if (PASSO === 'erro') {
+    await dormir(3000);
     const erro = [...document.querySelectorAll('p,span,div')].filter((e) => e.children.length === 0 && vis(e))
       .map((e) => norm(e.textContent)).find((t) => t.length < 160 && /insuficiente|not enough|n[aã]o foi poss[ií]vel|unable to|algo deu errado|something went wrong|tente novamente|try again|esgotad|out of stock|limite|cooldown/i.test(t));
-    if (erro) out.erro = erro;
-    out.mudou = document.body.innerText.length !== textoAntes;
-  } catch (e) { out.excecao = String(e && e.message || e); }
-  done(out);
-})`;
+    return { ok: !erro, erro: erro || null, mudou: document.body.innerText.length !== window.__raTexto };
+  }
+  return { ok: false };
+})()`;
+}
+
+/* Faz o resgate numa janela já carregada: passo a passo, com clique de mouse de verdade e, se o clique não abrir
+ * o próximo passo, um clique sintético como plano B. Devolve o registro do que aconteceu. */
+async function resgatarNaJanela(wc, plataforma, kind, hours) {
+  const out = { plat: plataforma, passo: 'botão de pontos' };
+  const js = (passo, ms) => Promise.race([wc.executeJavaScript(scriptPasso(plataforma, passo, kind, hours, ms), true), new Promise((_, z) => setTimeout(() => z(new Error('timeout no passo ' + passo)), (ms || 15000) + 15000))]);
+  const clicar = async (r) => {
+    for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) {
+      wc.sendInputEvent(type === 'mouseMove' ? { type, x: r.x, y: r.y } : { type, x: r.x, y: r.y, button: 'left', clickCount: 1 });
+      await new Promise((z) => setTimeout(z, type === 'mouseDown' ? 90 : 40));
+    }
+  };
+  // passo com plano B: clica de verdade no anterior; se o seguinte não aparecer, clique sintético e tenta de novo
+  const proximo = async (anterior, passo, nome, ms) => {
+    await clicar(anterior);
+    let r = await js(passo, ms);
+    if (!r.ok && !r.naoExiste) { await js('sintetico'); out.sintetico = (out.sintetico || 0) + 1; r = await js(passo, 8000); }
+    out.passo = nome; return r;
+  };
+  const b = await js('botao', 40000);
+  if (!b.ok) { out.botoes = b.botoes; return out; }
+  out.botao = b.rotulo;
+  const l = await proximo(b, 'lista', 'lista de recompensas', 12000);
+  if (l.achadas) out.achadas = l.achadas;
+  if (l.naoExiste) { out.passo = 'pacote não existe neste canal'; return out; }
+  if (!l.ok) { out.botoes = l.botoes; out.textos = l.textos; return out; }
+  out.titulo = l.titulo;
+  const rb = await proximo(l, 'resgatar', 'botão Resgatar', 10000);
+  if (!rb.ok) { out.botoes = rb.botoes; return out; }
+  await clicar(rb);
+  out.clicou = true; out.passo = 'resgatado';
+  const e = await js('erro', 1000).catch(() => ({}));
+  if (e.erro) out.erro = e.erro;
+  return out;
 }
 
 /* Liga o resgate automático num módulo de plataforma. `api`:
@@ -185,7 +230,7 @@ function criar(api) {
       const antes = await api.saldo(d.slug);
       win = api.abrirJanela();
       await Promise.race([win.loadURL(api.urlChat(d.slug)), new Promise((_, z) => setTimeout(() => z(new Error('timeout ao abrir o chat')), 45_000))]);
-      const pg = await Promise.race([win.webContents.executeJavaScript(scriptPagina(api.ns, d.pack.kind, d.pack.hours), true), new Promise((_, z) => setTimeout(() => z(new Error('timeout na página')), 90_000))]);
+      const pg = await Promise.race([resgatarNaJanela(win.webContents, api.ns, d.pack.kind, d.pack.hours), new Promise((_, z) => setTimeout(() => z(new Error('timeout na página')), 150_000))]);
       r.pagina = pg;
       if (pg && Array.isArray(pg.achadas) && pg.achadas.length) {
         const RE = { xp: /\bXP\b/i, capture: /capture/i, lure: /lure|shiny/i };
@@ -198,7 +243,7 @@ function criar(api) {
         r.saldo = [antes, depois];
         r.ok = antes != null && depois != null && antes - depois >= d.pack.cost * 0.8;
         if (!r.ok) r.erro = pg.erro || 'o saldo não caiu depois de clicar em Resgatar';
-      } else r.erro = pg ? `parou em: ${pg.passo}${pg.excecao ? ` (${pg.excecao})` : ''}` : 'a página não respondeu';
+      } else r.erro = pg ? `parou em: ${pg.passo}${pg.botao ? ` · clicou em "${pg.botao}"` : ''}${pg.botoes ? ` · botões: ${pg.botoes.join(' | ')}` : ''}${pg.textos && pg.textos.length ? ` · textos: ${pg.textos.join(' | ')}` : ''}` : 'a página não respondeu';
     } catch (e) { r.erro = String(e.message || e); }
     finally { try { if (win && !win.isDestroyed()) win.destroy(); } catch {} ocupado = false; }
     if (r.ok) {
@@ -229,4 +274,4 @@ function criar(api) {
   };
 }
 
-module.exports = { criar, decidir, scriptPagina, ORDEM, NOME };
+module.exports = { criar, decidir, scriptPasso, resgatarNaJanela, ORDEM, NOME };

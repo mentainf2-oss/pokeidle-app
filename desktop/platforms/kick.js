@@ -386,7 +386,15 @@ const gameBonus = new Map(); // id da conta -> { at, bonus: { xp, captura, shiny
 function setGameBonus(id, bonus, lido) {
   if (!bonus || typeof bonus !== 'object') return;
   gameBonus.set(id, { at: Date.now(), lido: Number(lido) || Date.now(), bonus });
+  // a conta vinculada é a que tem (ou teve) bônus da Kick: o resgate automático só decide com a leitura dela
+  if (Object.values(bonus).some((v) => Number(v) > Date.now()) && config.contaBonus !== id) { config.contaBonus = id; configDirty = true; }
 }
+const inicioModulo = Date.now();
+const temLeituraJogo = () => {
+  const fresca = (g) => g && Date.now() - g.at < 10 * 60 * 1000;
+  if (config.contaBonus && gameBonus.has(config.contaBonus)) return fresca(gameBonus.get(config.contaBonus));
+  return Date.now() - inicioModulo > 3 * 60 * 1000 && [...gameBonus.values()].some(fresca);
+};
 function gameEnd(kind, now = Date.now()) {
   let end = 0;
   for (const g of gameBonus.values()) if (now - g.at < 10 * 60 * 1000) end = Math.max(end, Number(g.bonus[KIND[kind].game]) || 0);
@@ -399,7 +407,7 @@ const auto = require('./resgateAuto').criar({
   ns: 'kick', config: new Proxy({}, { get: (_t, k) => config[k], set: (_t, k, v) => { config[k] = v; return true; } }),
   saveConfig: () => saveConfig(), send: (ch, p) => (ch === 'toast' ? ctx.send('twitch:toast', p) : send(ch, p)), notify: (t, b) => notify(t, b),
   atualizar: () => send('status', snapshot()),
-  tempoJogo: (kind) => gameEnd(kind), temLeitura: () => [...gameBonus.values()].some((g) => Date.now() - g.at < 10 * 60 * 1000), loggedIn: () => loggedIn,
+  tempoJogo: (kind) => gameEnd(kind), temLeitura: () => temLeituraJogo(), loggedIn: () => loggedIn,
   leituraEm: () => Math.max(0, ...[...gameBonus.values()].map((g) => g.lido || 0)),
   canais: () => config.channels.filter((slug) => (config.oficiaisAtivos || []).includes(slug)).map((slug) => {
     const s = status.get(slug) || {};
