@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.44 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.45 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.44
+// @version      6.45
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.44';
+  const VERSAO_APP = '6.45';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2763,7 +2763,7 @@ contextBridge.executeInMainWorld({
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
     // vitrine: até 10 pokémon anunciados; anúncio parado baixa um pouco de preço (nunca abaixo do custo)
-    dropSegurarDiaRay: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
+    dropSegurarDiaRay: true, dropTendencia: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
     // ritmo de pedidos ao servidor (ele segura rajadas por conta)
     pedidoMinMs: 1500, pedidosPorMin: 24,
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
@@ -5525,7 +5525,12 @@ contextBridge.executeInMainWorld({
     }
     const p = precoRapidoItem(a.itemId, a.moeda, a.id); if (!p) return null;
     const ehDrop = [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI].includes(Number(a.itemId)), med = M.medias[a.itemId]?.[a.moeda]?.media;
-    if (ehDrop) { const menor = menorListadoItem(a.itemId, a.moeda, a.id); if (menor) { const piso = med && CFG.bossDropPisoMedia ? Math.round(med * CFG.bossDropPisoMedia) : 0; return { preco: Math.max(menor, piso), ref: `drop de boss: o menor preço listado (${curtoM(menor, a.moeda)})` }; } }
+    if (ehDrop) {
+      const td = a.moeda === 'orb' ? tendenciaDrop(a.itemId, M.meus.filter((x) => x.itemId === a.itemId && x.moeda === 'orb' && x.id !== a.id && x.preco < a.preco).length) : null;
+      const menor = menorListadoItem(a.itemId, a.moeda, a.id);
+      if (td && (!menor || td.alvo >= menor)) return { preco: td.alvo, ref: `drop subindo ~${Math.round(td.pctDia * 100)}%/dia (agora ~${fmt(td.cur)}): à frente da alta` };
+      if (menor) { const piso = med && CFG.bossDropPisoMedia ? Math.round(med * CFG.bossDropPisoMedia) : 0; return { preco: Math.max(menor, piso), ref: `drop de boss: o menor preço listado (${curtoM(menor, a.moeda)})` }; }
+    }
     return { preco: p, ref: 'um degrau abaixo do menor anúncio' };
   }
   // pokémon parado em Gemas há trocarParaCoinsH horas: passa a vender em Coins (capital gira mais rápido), sempre com lucro.
@@ -5738,7 +5743,7 @@ contextBridge.executeInMainWorld({
       if (a.tipo === 'pokemon' && semCusto && alvo.justo && compraDeIrma(a.pokemonId)) piso = Math.round(alvo.justo * (ag - desdeQuando(a) > 24 * 3600_000 ? 0.9 : 1));
       if (a.tipo === 'pokemon' && !semCusto && a.moeda === 'gold' && E.baratoPk?.[String(a.pokemonId)]) piso = Math.ceil(c.custo / (1 - COMISSAO) * 1.05);   // 🪙 casa barata
       if (gpA) { piso = pisoGemaParada(gpA.custo); if (alvo.shiny) alvo = { ...alvo, shiny: false }; }   // custo pelo livro/compra em Gemas: + comissão + 2%
-      if (a.tipo === 'item' && a.moeda === 'orb') { const pd = Math.max(pisoDropBoss(a.itemId), seguraDropDiaRay(a.itemId)?.alvo || 0); if (pd > piso) piso = pd; }   // 📉 6.32: no dia do Rayquaza não desce abaixo do preço dos outros dias   // 👑 6.23: drop de boss só com lucro sobre o token a 9 🔮
+      if (a.tipo === 'item' && a.moeda === 'orb') { const pd = Math.max(pisoDropBoss(a.itemId), seguraDropDiaRay(a.itemId)?.alvo || 0, tendenciaDrop(a.itemId)?.alvo || 0); if (pd > piso) piso = pd; }   // 📉 6.32: no dia do Rayquaza não desce abaixo do preço dos outros dias   // 👑 6.23: drop de boss só com lucro sobre o token a 9 🔮
       // acima do preço rápido: baixa até ele (nunca abaixo do piso); bem abaixo dele: sobe até ele (está deixando dinheiro na mesa)
       const desce = Math.max(alvo.preco, piso), sobe = !semCusto ? Math.max(alvo.preco, piso) : Math.max(alvo.preco, a.tipo === 'pokemon' ? piso : 0);
       let novo = a.preco > desce ? desce : a.preco < sobe * 0.97 ? sobe : a.preco;
@@ -6603,7 +6608,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const ids = ITENS_MERC_BOSS();
     { const R = M._estRay?.itens || {}, ids2 = Object.keys(PREMIO_DO_ITEM()).map(Number).filter((id) => R[id]);
       const cel = (o, base) => o && o.med ? `${fmt(Math.round(o.med))}${base && o.med !== base ? ` <span class="${o.med < base ? 'ruim' : 'bom'}">(${o.med < base ? '−' : '+'}${Math.abs(Math.round((o.med / base - 1) * 100))}%)</span>` : ''}<br><span class="mudo">${fmt(o.q)} vend.</span>` : '—';
-      $('#bm-ray').innerHTML = ids2.length ? `<table><tr><th>Drop</th><th>Rayquaza dá</th><th class="num">dia do Rayquaza</th><th class="num">dia seguinte</th><th class="num">2 dias depois</th><th>Hoje é</th><th>Agora</th></tr>${ids2.map((id) => { const x = R[id], sg = seguraDropDiaRay(id), off = x.off || [], base = Math.max(...off.map((o) => o.med || 0)), h = offsetRay(x.premio, Date.now()); return `<tr><td>${esc(E.nomesItens?.[id] || id)}</td><td>${esc(NOME_PREMIO[x.premio] || x.premio)}</td>${[0, 1, 2].map((i) => `<td class="num${i === h ? ' destaque' : ''}">${cel(off[i], base)}</td>`).join('')}<td>${['dia do Rayquaza', 'dia seguinte', '2 dias depois'][h]}</td><td>${sg ? `segurando ${sg.dias === 1 ? 'até 18:00' : `${sg.dias} dias`} (mín. ${fmt(sg.alvo)} 🔮)` : '<span class="mudo">vende normal</span>'}</td></tr>`; }).join('')}</table><p class="mudo">Mediana por unidade em Gemas nos últimos 14 dias, por dia do ciclo de 3 dias do Rayquaza (de 18:00 a 18:00); a % é contra o melhor dia. Se hoje vende 5%+ abaixo do melhor dia (20+ vendas em cada dia), o app espera esse dia (no máximo 2) e não anuncia nem baixa abaixo de 97% da mediana dele. Desligar: dropSegurarDiaRay em Ajustes.</p>` : '<span class="mudo">calculando…</span>'; }
+      $('#bm-ray').innerHTML = ids2.length ? `<table><tr><th>Drop</th><th>Rayquaza dá</th><th class="num">dia do Rayquaza</th><th class="num">dia seguinte</th><th class="num">2 dias depois</th><th>Hoje é</th><th>Agora</th><th>Tendência (72 h)</th></tr>${ids2.map((id) => { const x = R[id], sg = seguraDropDiaRay(id), tn = x.tend, td = tendenciaDrop(id), off = x.off || [], base = Math.max(...off.map((o) => o.med || 0)), h = offsetRay(x.premio, Date.now()); return `<tr><td>${esc(E.nomesItens?.[id] || id)}</td><td>${esc(NOME_PREMIO[x.premio] || x.premio)}</td>${[0, 1, 2].map((i) => `<td class="num${i === h ? ' destaque' : ''}">${cel(off[i], base)}</td>`).join('')}<td>${['dia do Rayquaza', 'dia seguinte', '2 dias depois'][h]}</td><td>${sg ? `segurando ${sg.dias === 1 ? 'até 18:00' : `${sg.dias} dias`} (mín. ${fmt(sg.alvo)} 🔮)` : '<span class="mudo">vende normal</span>'}</td><td>${!tn ? '<span class="mudo">poucas vendas</span>' : tn.pctDia == null ? `~${fmt(tn.cur)} 🔮 <span class="mudo">(poucos blocos)</span>` : `~${fmt(tn.cur)} 🔮 <span class="${tn.pctDia >= 0.03 ? 'bom' : tn.pctDia <= -0.03 ? 'ruim' : 'mudo'}">${tn.pctDia >= 0 ? '+' : '−'}${Math.abs(Math.round(tn.pctDia * 100))}%/dia</span>${tn.virou ? ' <span class="ruim">virou</span>' : ''}${td ? `<br><b>anuncia a ${fmt(td.alvo)} 🔮</b>` : ''}`}</td></tr>`; }).join('')}</table><p class="mudo">Mediana por unidade em Gemas nos últimos 14 dias, por dia do ciclo de 3 dias do Rayquaza (de 18:00 a 18:00); a % é contra o melhor dia. Se hoje vende 5%+ abaixo do melhor dia (20+ vendas em cada dia), o app espera esse dia (no máximo 2) e não anuncia nem baixa abaixo de 97% da mediana dele. Desligar: dropSegurarDiaRay em Ajustes. Tendência: reta das medianas de 6 em 6 h nas últimas 48 h; subindo 3%+ ao dia, o drop é anunciado meio dia à frente da alta (no máximo +20%) e não desce disso enquanto subir (cada anúncio a mais do mesmo drop +5%). Desligar: dropTendencia.</p>` : '<span class="mudo">calculando…</span>'; }
     $('#bm-dia').innerHTML = r.dias.length ? `<table><tr><th>Dia (18h→18h)</th><th>Prêmio</th>${ids.map((id) => `<th class="num">${esc(String(E.nomesItens?.[id] || (id === ITEM.TOKEN ? 'Token' : id)).replace('Bronze Boss Token', 'Token').replace(' Stone Fragment', '').replace(' TM Disk Piece', ' TM'))}</th>`).join('')}</tr>${r.dias.map((d) => `<tr><td>${d.k.slice(8, 10)}/${d.k.slice(5, 7)}</td><td>${esc(NOME_PREMIO[d.premio] || d.premio)}</td>${ids.map((id) => { const x = d.itens[id]; if (!x || !x.orb.q) return '<td class="num mudo">—</td>'; return `<td class="num">${fmt(x.orb.q)} · ${fmt(mediana(x.orb.p))} 🔮${x.meusCompra ? `<br><span class="mudo">você comprou ${fmt(x.meusCompra)}</span>` : ''}${x.meusVenda ? `<br><span class="mudo">você vendeu ${fmt(x.meusVenda)}</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</table><p class="mudo">Cada célula: unidades vendidas em 🔮 · preço mediano por unidade. O dia de hoje ainda está aberto. Se o coletor ficou desligado em algum período, aquele dia aparece menor.</p>` : '<span class="mudo">sem dados</span>';
   }
   /* 📉 6.32 DIA DO RAYQUAZA (observação do jogador: "nos dias de Rayquaza o que dropa dele diminui de preço, mas no outro dia volta a
@@ -6622,16 +6627,46 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       if (v.moeda !== 'orb') continue;
       const id = nomeDe[norm2(v.nome)]; if (id == null) continue;
       const q = Number(v.qtd) || 1, u = Number(v.unitario) || (Number(v.preco) || 0) / q; if (!(u > 0)) continue;
-      const dia = premioDe(posRayquaza(), v.em) === PI[id], x = (r[id] ||= { dia: [], fora: [], qDia: 0, qFora: 0, off: [[], [], []], qOff: [0, 0, 0] });
+      const dia = premioDe(posRayquaza(), v.em) === PI[id], x = (r[id] ||= { dia: [], fora: [], qDia: 0, qFora: 0, off: [[], [], []], qOff: [0, 0, 0], rec: [] });
+      if (v.em >= Date.now() - 72 * 3600_000) x.rec.push([v.em, u, Math.min(q, 20)]);   // 📈 6.45: as últimas 72 h para a tendência
       for (let i = 0; i < Math.min(q, 20); i++) (dia ? x.dia : x.fora).push(u);
       if (dia) x.qDia += q; else x.qFora += q;
       const o = offsetRay(PI[id], v.em); for (let i = 0; i < Math.min(q, 20); i++) x.off[o].push(u); x.qOff[o] += q;
     }
     const itens = {};
-    for (const id of ids) { const x = r[id]; if (!x) continue; const mD = mediana(x.dia) || 0, mF = mediana(x.fora) || 0; itens[id] = { premio: PI[id], dia: mD, fora: mF, nDia: x.dia.length, nFora: x.fora.length, qDia: x.qDia, qFora: x.qFora, queda: mD && mF ? 1 - mD / mF : null, off: x.off.map((a, i) => ({ med: mediana(a) || 0, n: a.length, q: x.qOff[i] })) }; }
+    for (const id of ids) { const x = r[id]; if (!x) continue; const mD = mediana(x.dia) || 0, mF = mediana(x.fora) || 0; itens[id] = { premio: PI[id], dia: mD, fora: mF, nDia: x.dia.length, nFora: x.fora.length, qDia: x.qDia, qFora: x.qFora, queda: mD && mF ? 1 - mD / mF : null, off: x.off.map((a, i) => ({ med: mediana(a) || 0, n: a.length, q: x.qOff[i] })), tend: tendenciaDe(x.rec) }; }
     return (M._estRay = { em: Date.now(), itens });
   }
   // 📉 6.43: posição do dia no ciclo de 3 dias de cada drop — 0 = dia em que o Rayquaza dá aquele prêmio, 1 = dia seguinte, 2 = o outro
+  /* 📈 6.45 TENDÊNCIA DO DROP (pedido do jogador: "o Mega Shiny está subindo e tende a chegar em 800 logo — seja inteligente e ganhe o
+   * máximo possível"). Pelas vendas do jogo inteiro nas últimas 72 h, em blocos de 6 h: mediana de cada bloco e a reta que passa por eles
+   * nas últimas 48 h (≥ 4 blocos com 5+ vendas). Subindo 3%+ ao dia e o último bloco sem virar para baixo, o drop é anunciado meio dia
+   * à frente da alta (preço de agora × (1 + alta/2), pelo menos o p75 das últimas vendas, no máximo +20%) e não desce disso enquanto a
+   * alta durar; cada anúncio a mais do mesmo drop sobe mais 5% (escada). Virou ou parou de subir: volta a seguir o menor anúncio. */
+  function tendenciaDe(rec) {
+    if (!rec || rec.length < 20) return null;
+    const ag = Date.now(), B = [];
+    for (let i = 0; i < 12; i++) { const fim = ag - i * 6 * 3600_000, ini = fim - 6 * 3600_000, us = []; for (const [t, u, q] of rec) if (t > ini && t <= fim) for (let k = 0; k < q; k++) us.push(u); B.push({ i, t: (ini + fim) / 2, n: us.length, med: us.length >= 5 ? mediana(us) : null, us }); }
+    const ult = [...rec].sort((a, z) => z[0] - a[0]).slice(0, 40).flatMap(([, u, q]) => Array(q).fill(u)).slice(0, 40);
+    const cur = B[0].n >= 8 ? B[0].med : mediana(ult);
+    if (!cur) return null;
+    const pts = B.filter((b) => b.i < 8 && b.med);   // 48 h
+    if (pts.length < 4) return { cur, pctDia: null, pontos: pts.length };
+    const mx = pts.reduce((t, b) => t + b.t, 0) / pts.length, my = pts.reduce((t, b) => t + b.med, 0) / pts.length;
+    const sxx = pts.reduce((t, b) => t + (b.t - mx) ** 2, 0), sxy = pts.reduce((t, b) => t + (b.t - mx) * (b.med - my), 0);
+    const porH = sxx ? sxy / sxx * 3600_000 : 0, pctDia = porH * 24 / cur;
+    const ordem = (B[0].n >= 8 ? B[0].us : ult).slice().sort((a, z) => a - z), p75 = ordem[Math.floor(ordem.length * 0.75)] || cur;
+    const b0 = B[0].med || cur, b1 = B[1].med || B[2].med || cur;
+    return { cur: Math.round(cur), pctDia, p75: Math.round(p75), virou: b0 < b1 * 0.97, proj24: Math.round(cur * (1 + Math.max(-0.3, Math.min(0.3, pctDia)))), blocos: pts.length };
+  }
+  function tendenciaDrop(id, nAnuncio = 0) {
+    if (!CFG.dropTendencia) return null;
+    const tnd = M._estRay?.itens?.[Number(id)]?.tend;
+    if (!tnd || tnd.pctDia == null || tnd.pctDia < 0.03 || tnd.virou) return null;
+    const alta = Math.min(tnd.pctDia, 0.3);
+    const alvo = Math.min(Math.max(tnd.p75, tnd.cur * (1 + alta / 2)), tnd.cur * 1.2) * (1 + 0.05 * Math.max(0, nAnuncio));
+    return { alvo: Math.round(alvo), cur: tnd.cur, pctDia: tnd.pctDia, proj24: tnd.proj24 };
+  }
   const offsetRay = (premio, t) => ((diaRotacao(t) - posRayquaza() + PREMIOS.indexOf(premio)) % 3 + 3) % 3;
   /* 6.43 (pedido do jogador: "os itens de boss variam conforme a rotação do Rayquaza — vale segurar 3 dias cada item ou vender na hora?"):
    * pela mediana de cada dia do ciclo (14 dias de vendas do jogo, 20+ vendas em cada dia), se hoje vende 5%+ abaixo do melhor dia do ciclo,
@@ -6706,6 +6741,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       let preco = Math.round(Math.max(menor || 0, med && CFG.bossDropPisoMedia ? med * CFG.bossDropPisoMedia : 0));
       if (!preco) preco = Math.round(fonteGemaItem(id)?.preco || 0);                          // sem anúncio e sem média: o preço que o app usa no boss
       { const sg = seguraDropDiaRay(id); if (sg && sg.alvo > preco) { avisoRaro('dropRay' + id, `📉 ${tem}× ${E.nomesItens[id] || id}: hoje esse drop vende ~${Math.round(sg.queda * 100)}% abaixo do melhor dia da rotação do Rayquaza — anuncio a ${fmt(sg.alvo)} 🔮 e espero ${sg.dias === 1 ? 'a troca das 18:00' : `${sg.dias} trocas (até ${new Date(sg.ate).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })})`}`, 120); preco = sg.alvo; } }
+      { const td = tendenciaDrop(id, nAnun(id)); if (td && td.alvo > preco) { avisoRaro('dropTend' + id, `📈 ${tem}× ${E.nomesItens[id] || id}: subindo ~${Math.round(td.pctDia * 100)}% ao dia (agora ~${fmt(td.cur)} 🔮, em 24 h ~${fmt(td.proj24)}) — anuncio a ${fmt(td.alvo)} 🔮, à frente da alta`, 120); preco = td.alvo; } }
       { const pd = pisoDropBoss(id); if (pd > preco) { avisoRaro('dropPiso' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: o menor anúncio (${fmt(preco)} 🔮) não paga o token a ${fmt(CFG.dropCustoToken)} 🔮 — anuncio a ${fmt(pd)} 🔮 (piso) e espero o preço subir`, 120); preco = pd; } }
       if (!preco) { avisoRaro('dropSemPreco' + id, `👑 ${tem}× ${E.nomesItens[id] || id} sem preço de referência — anuncio quando aparecer um anúncio ou a média`, 60); continue; }
       // 5.88: o jogo pode recusar o anúncio (a HRNF repetia "ANUNCIAR 3× TM Disk Piece" a cada 2–3 min e as peças seguiam no inventário).
@@ -8864,7 +8900,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
