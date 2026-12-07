@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.54
+// @version      6.55
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.54';
+  const VERSAO_APP = '6.55';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3023,6 +3023,18 @@
     M.reajTodosEm = Date.now();
     await atualizarMeus();
     const ag = Date.now(); E.editados = E.editados || {};
+    /* 🔗 6.55 (ronda das 16:17): o Blaziken Nv 850 da HRNF (sniper a 29M) estava 159 h a 296M — o registro do anúncio tinha se perdido e o app
+     * passou a tratá-lo como anúncio do jogador (não mexe). Pokémon que o APP comprou (livro aberto que não veio do histórico, ou compra do
+     * app) e que não é seu volta a ser do app: refaz o registro com a data do anúncio. */
+    for (const a of M.meus) {
+      if (a.tipo !== 'pokemon' || anuncioDoApp(a)) continue;
+      const pid = idPkAnuncio(a); if (pid == null || doJogador(pid)) continue;
+      const lv = livroAberto(pid), compra = E.ops.some((o) => o.tipo === 'compra' && o.pokemonId != null && String(o.pokemonId) === String(pid));
+      if (!compra && !(lv && lv.origem !== 'histórico')) continue;
+      (E.anunciosPk ||= {})[String(pid)] = { pid, nome: `${a.ficha?.nome || lv?.nome || 'pokémon'} Nv ~${a.ficha?.level ?? '?'}`, em: a.criadoEm || ag, preco: a.preco, piso: 0, moeda: a.moeda, custo: lv && lv.moeda === a.moeda ? lv.custo : 0, deCasa: false, ficha: a.ficha || null, readotado: true };
+      persistir();
+      avisoRaro('readota' + pid, `🔗 ${a.ficha?.nome || 'pokémon'} Nv ${a.ficha?.level ?? '?'}: anúncio do app que tinha perdido o registro — volto a cuidar do preço`, 600);
+    }
     for (const a of M.meus) {
       if (!CFG.mexerEmTodos && !(a.tipo === 'pokemon' ? E.anunciosPk?.[a.pokemonId] : E.custosItens[ck(a.itemId, a.moeda)])) continue;
       if (a.tipo === 'pokemon' && (doJogador(idPkAnuncio(a)) || !anuncioDoApp(a))) continue;   // 🙋 6.15: anúncio seu — o app não mexe
