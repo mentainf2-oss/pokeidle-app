@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.45
+// @version      6.46
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.45';
+  const VERSAO_APP = '6.46';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3612,7 +3612,13 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const tk = (E.real?.compras || []).filter((c) => c.moeda === 'orb' && Number(c.itemId) === ITEM.TOKEN || /Boss Token/.test(c.desc || '') && c.moeda === 'orb').filter((c) => Date.now() - c.em < 7 * 86400_000);
     const qtdTk = tk.reduce((s2, c) => s2 + (c.qtd || 1), 0), custoTk = qtdTk ? tk.reduce((s2, c) => s2 + (c.bruto || 0), 0) / qtdTk : (M.resumo[ITEM.TOKEN]?.minOrb || 0);
     const horas = Math.max(1 / 60, (bd.fim - bd.inicio) / 3600_000), custo = bd.lutas * custoTk;
-    return { ...bd, horas, porHora: bd.lutas / horas, seg: mediana(bd.durs) || null, vitPct: bd.vit / bd.lutas, dropados, vendidos, recebido, pendente, custoTk, custo, lucro: recebido + pendente - custo };
+    /* 🧮 6.46 (o jogador: "os lucros de hoje do boss parecem estar errados, são preços muito inflados"): o lucro somava o recebido hoje com
+     * TODO o estoque de drops (inventário + anúncios, de vários dias — na Fernan 22 Mega Shiny ≈ 14 mil 🔮) e dava +17 mil 🔮 com 251 lutas.
+     * Agora o lucro do dia = os drops que caíram HOJE, pelo menor entre o menor anúncio, as vendas das últimas 6 h e a média de 7 dias,
+     * já sem a comissão − os tokens das lutas de hoje. Recebido e estoque continuam aparecendo, só como informação. */
+    const precoCons = (id) => { const v = [M.resumo[id]?.minOrb, M.recentesOrb?.[id], M.medias[id]?.orb?.media].map(Number).filter((x) => x > 0); return v.length ? Math.min(...v) : 0; };
+    let valorDrops = 0; for (const [id, q] of Object.entries(bd.drops || {})) if (ids.includes(Number(id))) valorDrops += q * precoCons(Number(id)) * (1 - COMISSAO);
+    return { ...bd, horas, porHora: bd.lutas / horas, seg: mediana(bd.durs) || null, vitPct: bd.vit / bd.lutas, dropados, vendidos, recebido, pendente, valorDrops, custoTk, custo, lucro: valorDrops - custo };
   }
   // vale comprar token a X 🔮? lucro por token em cada prêmio, com o preço dos drops de agora e o de 7 dias, e a sua taxa de vitória
   function estudoToken() {
@@ -3784,7 +3790,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     try { vigiarTokenIlimitado(); } catch (e) { console.warn('[PKApp] token sem limite', e); }
     // drops que ficaram no inventário (o inventário às vezes chega depois do aviso do drop): anuncia a cada 2 min
     if (CFG.bossVenderDrops && Date.now() - (M._dropsEm || 0) > 120_000) { M._dropsEm = Date.now(); try { await venderDropsBoss(); } catch (e) { log('👑 venda dos drops: ' + e.message, 'erro'); } }
-    { const r = resultadoBossDia(); if (r && r.lutas >= 20 && Date.now() - (M._ritmoBossLog || 0) > 3600_000) { M._ritmoBossLog = Date.now(); log(`👑 boss hoje: ${fmt(r.lutas)} lutas (${Math.round(r.vitPct * 100)}% vitórias), ~${Math.round(r.porHora)}/h${r.seg ? `, ${r.seg} s/luta` : ''}; ${r.dropados} drops, ${fmt(Math.round(r.recebido))} 🔮 recebidas + ~${fmt(Math.round(r.pendente))} 🔮 à venda − tokens ~${fmt(Math.round(r.custo))} 🔮 = lucro ~${fmt(Math.round(r.lucro))} 🔮`, 'ok'); } }
+    { const r = resultadoBossDia(); if (r && r.lutas >= 20 && Date.now() - (M._ritmoBossLog || 0) > 3600_000) { M._ritmoBossLog = Date.now(); log(`👑 boss hoje: ${fmt(r.lutas)} lutas (${Math.round(r.vitPct * 100)}% vitórias), ~${Math.round(r.porHora)}/h${r.seg ? `, ${r.seg} s/luta` : ''}; ${r.dropados} drops valendo ~${fmt(Math.round(r.valorDrops))} 🔮 − tokens ~${fmt(Math.round(r.custo))} 🔮 = lucro ~${fmt(Math.round(r.lucro))} 🔮`, 'ok'); } }
     if (Date.now() - M.mediasEm > 10 * 60_000) await pedirM({ t: 'market.medias' }, 'medias');
     await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens');
     const par = REGIOES[CFG.bossRegiao] ?? 2, pos = BOSSES[CFG.bossRegiao].indexOf(CFG.bossKey);
@@ -5648,7 +5654,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       const B = E.boss;
       { const r = resultadoBossDia(); $('#b-dia').innerHTML = r ? `<div class="kv" style="margin:0"><span>Lutas hoje</span><b>${fmt(r.lutas)} · ${Math.round(r.vitPct * 100)}% vitórias</b><span>Ritmo</span><b>~${Math.round(r.porHora)} lutas/h${r.seg ? ` · ${r.seg} s por luta` : ''}</b>
           <span>Drops</span><b>${Object.entries(r.drops).map(([id, n]) => `${esc((E.nomesItens[id] || id).toString().replace(' Stone Fragment', '').replace(' TM Disk Piece', ' TM'))} ×${n}`).join(' · ') || '—'}</b>
-          <span>Recebido (drops vendidos)</span><b class="bom">${fmt(Math.round(r.recebido))} 🔮 <span class="mudo">(${r.vendidos} vendidos)</span></b><span>Ainda à venda / no inventário</span><b>~${fmt(Math.round(r.pendente))} 🔮</b>
+          <span>Recebido (drops vendidos)</span><b class="bom">${fmt(Math.round(r.recebido))} 🔮 <span class="mudo">(${r.vendidos} vendidos)</span></b><span>Drops de hoje valem</span><b>~${fmt(Math.round(r.valorDrops))} 🔮 <span class="mudo">(pelo menor preço de agora/6 h/7 dias, sem a comissão)</span></b><span>Estoque de drops (todos os dias)</span><b class="mudo">~${fmt(Math.round(r.pendente))} 🔮 — não entra no lucro do dia</b>
           <span>Tokens usados</span><b>${fmt(r.lutas)} × ${r.custoTk.toFixed(2)} 🔮 = ${fmt(Math.round(r.custo))} 🔮</b><span>Lucro do dia</span><b class="${r.lucro >= 0 ? 'bom' : 'ruim'}">~${fmt(Math.round(r.lucro))} 🔮${cambioImplicito()?.taxa ? ` (~${curto(r.lucro * cambioImplicito().taxa)})` : ''}</b></div>
           <p class="mudo" style="margin:4px 0 0">Cada drop é anunciado logo (até ${CFG.bossAnunciosPorItem} anúncios por item), pelo menor preço listado agora${CFG.bossDropPisoMedia ? `, nunca abaixo de ${Math.round(CFG.bossDropPisoMedia * 100)}% da média de 7 dias` : ''}.</p>` : '<span class="mudo">Nenhuma luta hoje ainda.</span>';
         try {   // 📒 6.09 livro do boss
@@ -5866,7 +5872,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       .map((x) => ({ nome: x.desc, origem: x.compra.origem, horas: Math.round(x.horas), lucroG: emG(x.venda.liquido, x.venda.moeda) - emG(x.compra.preco, x.compra.moeda), moedas: x.compra.moeda + '→' + x.venda.moeda }));
     const its = lucroPorItem(1, de, ate).filter((x) => x.lucro != null).map((x) => ({ nome: x.nome, vq: x.vq, lucroG: x.moeda === 'orb' ? x.lucro : emG(x.lucro, 'gold') }));
     const bd = E.bossDia && E.bossDia.dia === dia ? (() => { try { return resultadoBossDia(); } catch { return null; } })() : null;
-    const boss = bd ? { lutas: bd.lutas, vit: bd.vit, porHora: Math.round(bd.porHora), drops: bd.dropados, vendidos: bd.vendidos, recebido: Math.round(bd.recebido), pendente: Math.round(bd.pendente), custo: Math.round(bd.custo), lucro: Math.round(bd.lucro) } : null;
+    const boss = bd ? { lutas: bd.lutas, vit: bd.vit, porHora: Math.round(bd.porHora), drops: bd.dropados, vendidos: bd.vendidos, recebido: Math.round(bd.recebido), pendente: Math.round(bd.pendente), valorDrops: Math.round(bd.valorDrops), custo: Math.round(bd.custo), lucro: Math.round(bd.lucro) } : null;
     const api = E.apiUso?.[dia] ? { usd: E.apiUso[dia].usd, chamadas: E.apiUso[dia].chamadas } : null;
     const D = DEC.filter(no), porCat = {}; for (const x of D) porCat[x.cat] = (porCat[x.cat] || 0) + 1;
     const errosTxt = {}; for (const x of D) if (x.cat === 'erro') { const k = x.msg.replace(/\d+/g, '#').slice(0, 90); errosTxt[k] = (errosTxt[k] || 0) + 1; }
