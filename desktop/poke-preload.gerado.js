@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.53 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.54 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.53
+// @version      6.54
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.53';
+  const VERSAO_APP = '6.54';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5245,6 +5245,7 @@ contextBridge.executeInMainWorld({
   const limiteAnuncios = () => CFG.limiteAnuncios || 10;                    // pokémon
   const limiteItens = () => CFG.limiteAnunciosItens || 10;                  // itens (drops, revenda de itens)
   const itensAbertos = () => (M.meus || []).filter((a) => a.tipo === 'item').length;
+  const dropAuto = (id) => !Array.isArray(CFG.dropsAutoVenda) || CFG.dropsAutoVenda.map(Number).includes(Number(id));   // 6.54: drops que o app vende sozinho
   function vagasPk() {
     /* 6.51 (ronda das 14:20): as 4 contas estavam com 10/10 pokémon (5 vendas por dia) e 0 drops anunciados — 95 drops (~37 mil 🔮) parados
      * no inventário. Drop gira em horas; com o boss ligado, vagasDropsBoss (3) vagas ficam SEMPRE para itens, mesmo que no momento não
@@ -5279,7 +5280,10 @@ contextBridge.executeInMainWorld({
   function migracoesApp() {
     // 6.53 (o jogador: "estou segurando os drops de boss para revender em maior preço — deixa que eu coloco à venda"): o app não anuncia
     // nem mexe no preço dos drops de boss; quem anuncia é o jogador
-    if (!CFG.mig653) { CFG.mig653 = true; CFG.bossVenderDrops = false; salvarCfg(); log('👑 drops do boss: o app não anuncia nem reajusta mais — você coloca à venda (bossVenderDrops desligado)', 'ok'); }
+    if (!CFG.mig653) { CFG.mig653 = true; CFG.bossVenderDrops = false; salvarCfg(); }
+    // 6.54 (o jogador: "apenas os fragmentos de Mega Stone pode colocar automaticamente — é o que menos vale e o que mais dropa"): o app
+    // anuncia e reajusta SÓ o Mega Stone Fragment; os outros drops (TM, AoE, Mega Shiny, Safari) ficam com o jogador
+    if (!CFG.mig654) { CFG.mig654 = true; CFG.bossVenderDrops = true; CFG.dropsAutoVenda = [ITEM.MEGA]; salvarCfg(); log('👑 drops do boss: o app anuncia só o Mega Stone Fragment; TM, AoE, Mega Shiny e Safari você coloca à venda', 'ok'); }
     // 6.47 (pedido do jogador: "não precisa ter um piso mínimo de XP por hora — eu já estaria farmando; comprei a 40M e vendi a 200M, já
     // houve lucro de 160M"): o tempo de casa não é custo — a compra para casa não exige mais lucro mínimo por hora
     if (!CFG.mig647) { CFG.mig647 = true; CFG.casaLucroHMin = 0; salvarCfg(); log('🏠 casas: sem lucro mínimo por hora de casa (o tempo de casa não é custo) — vale o lucro sobre o que pagou', 'ok'); }
@@ -5726,7 +5730,7 @@ contextBridge.executeInMainWorld({
     for (const a of M.meus) {
       if (!CFG.mexerEmTodos && !(a.tipo === 'pokemon' ? E.anunciosPk?.[a.pokemonId] : E.custosItens[ck(a.itemId, a.moeda)])) continue;
       if (a.tipo === 'pokemon' && (doJogador(idPkAnuncio(a)) || !anuncioDoApp(a))) continue;   // 🙋 6.15: anúncio seu — o app não mexe
-      if (a.tipo === 'item' && !CFG.bossVenderDrops && DROPS_BOSS().includes(Number(a.itemId))) continue;   // 🙋 6.53: drop de boss é o jogador que anuncia — o app não mexe no preço
+      if (a.tipo === 'item' && DROPS_BOSS().includes(Number(a.itemId)) && (!CFG.bossVenderDrops || !dropAuto(a.itemId))) continue;   // 🙋 6.53: drop de boss é o jogador que anuncia — o app não mexe no preço
       const ult = Math.max(E.editados[a.id] || 0, a.criadoEm || 0);
       if (ag - ult < 31 * 60_000 || ag < (a.editavelEm || 0)) continue;                 // o jogo só deixa mudar o preço a cada 30 min
       if (a.tipo === 'item' && Date.now() - (M.listaItem?.[a.itemId + ':' + a.moeda]?.em || 0) > 10 * 60_000) await pedirM({ t: 'market.item', itemId: Number(a.itemId), moeda: a.moeda }, 'item', (m) => m.itemId === Number(a.itemId) && m.moeda === a.moeda);
@@ -6481,8 +6485,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     for (const id of drops) {
       const tem = Number(M.itens[id] || 0), nome = (E.nomesItens[id] || id).toString();
       const abertos = M.meus.filter((x) => x.itemId === id && x.moeda === 'orb').length;
-      if (tem && CFG.bossVenderDrops && CFG.gemasAtivas && abertos < CFG.bossAnunciosPorItem && itensAbertos() < limiteItens() && !esperaRevenda(id)) achados.push(`${tem}× ${nome} no inventário sem anúncio`);
-      for (const a of M.meus.filter((x) => x.itemId === id && x.moeda === 'orb')) { const menor = menorListadoItem(id, 'orb', a.id); if (menor && a.preco > menor && a.preco > Math.max(pisoDropBoss(id), seguraDropDiaRay(id)?.alvo || 0)) achados.push(`${nome} anunciado a ${fmt(a.preco)} 🔮, acima do menor listado (${fmt(menor)})`); }
+      if (tem && CFG.bossVenderDrops && dropAuto(id) && CFG.gemasAtivas && abertos < CFG.bossAnunciosPorItem && itensAbertos() < limiteItens() && !esperaRevenda(id)) achados.push(`${tem}× ${nome} no inventário sem anúncio`);
+      for (const a of M.meus.filter((x) => x.itemId === id && x.moeda === 'orb' && CFG.bossVenderDrops && dropAuto(id))) { const menor = menorListadoItem(id, 'orb', a.id); if (menor && a.preco > menor && a.preco > Math.max(pisoDropBoss(id), seguraDropDiaRay(id)?.alvo || 0)) achados.push(`${nome} anunciado a ${fmt(a.preco)} 🔮, acima do menor listado (${fmt(menor)})`); }
     }
     for (const a of M.meus) {
       const c = custoDoAnuncio(a); if (!c || !(c.custo > 0)) continue;
@@ -6777,7 +6781,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     // 6.33: primeiro os drops sem nenhum anúncio (a HrnFarm tinha 3 anúncios de item ocupando as vagas e 13 Mega + 5 Mega Shiny + 3 TM
     // esperando no inventário). Segundo anúncio do mesmo drop só se sobrar vaga além de uma.
     const nAnun = (id) => M.meus.filter((a) => a.itemId === id && a.moeda === 'orb').length;
-    for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI].sort((x, z) => (nAnun(x) > 0) - (nAnun(z) > 0))) {
+    for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI].filter(dropAuto).sort((x, z) => (nAnun(x) > 0) - (nAnun(z) > 0))) {
       const tem = Number(M.itens[id] || 0);
       if (tem && nAnun(id) > 0 && itensAbertos() >= limiteItens() - 1) continue;
       // cada leva de drop vira um anúncio próprio (até bossAnunciosPorItem por item): vende aos poucos, sem despejar tudo de uma vez
