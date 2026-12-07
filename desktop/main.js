@@ -299,7 +299,8 @@ const modules = {
 };
 // Lista oficial de canais vinda do jogo: novos canais entram sozinhos na Twitch e na Kick.
 ctx.onOfficial = (canais, accountId) => {
-  if (canais && canais.kick && modules.kick.setGameBonus) modules.kick.setGameBonus(accountId, canais.kick.bonus);
+  if (canais && canais.kick && modules.kick.setGameBonus) modules.kick.setGameBonus(accountId, canais.kick.bonus, canais.kick.at);
+  if (canais && canais.twitch && modules.twitch.setGameBonus) modules.twitch.setGameBonus(accountId, canais.twitch.bonus, canais.twitch.at);   // 🎟️ resgate automático
   // Preço dos bônus na Kick muda junto com o jogo (estado.kick.recompensas).
   if (canais && canais.kick && modules.kick.setGamePrices) {
     const mud = modules.kick.setGamePrices(canais.kick.recompensas);

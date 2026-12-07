@@ -1295,3 +1295,4 @@ input, select { background: var(--s3); border: 1px solid var(--line-2); border-r
 .pk-bom { color: #4ade80; }
 .pk-ruim { color: #f87171; }
 .pk-total th, .pk-total td { border-top: 2px solid var(--line); }
+.kv b.bad { color: #ff9f9f; }

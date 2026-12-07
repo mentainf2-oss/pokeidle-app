@@ -166,6 +166,11 @@ window.HELP = [
     'Não. O app lê a lista oficial de canais que o próprio jogo mostra (Bônus Twitch e Bônus na Kick) e adiciona sozinho os canais novos com "Pontos ativos".',
     'Canal que você removeu da lista não volta sozinho.',
   ]],
+  ['Twitch e Kick', 'O app resgata os bônus sozinho?', [
+    'Sim, com "Resgatar bônus sozinho" ligado (Ajustes da Twitch e da Kick, ou o botão em "Resgate automático" na lateral). Ele usa só os pontos dos canais oficiais com "Pontos ativos" no jogo.',
+    'Ordem: primeiro mantém o +15% XP com pelo menos 6 h no jogo; com o XP garantido, Capture Boost e depois Shiny Lure até 3 h, mas só com pontos de sobra (fica guardado o bastante para 24 h de XP). Os três números dá para mudar nos Ajustes.',
+    'O resgate é igual ao seu: abre o chat do canal escondido, clica na recompensa e em "Resgatar", e confere a queda do saldo. Se o tempo não aparecer no jogo em 10 min (Twitch ou Kick não vinculada, streamer desconectado), ele pausa 6 h e avisa.',
+  ]],
   ['Twitch e Kick', 'A loja da Kick agora tem bônus de 3h, 5h e 10h. O app entende?', [
     'Sim. Em Kick, o seletor de bônus tem os 12 pacotes (XP, Capture Boost e Secret Lure em 1, 3, 5 e 10 h), igual à Twitch.',
     'O cronômetro da Kick usa o tempo que o próprio jogo mostra quando uma conta do PokeIdle está aberta no app.',

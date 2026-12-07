@@ -383,9 +383,9 @@ const bonusOptions = () => PACKS.map((p) => ({ value: `${p.kind}:${p.hours}`, ki
 // Tempo de bônus que o PRÓPRIO JOGO mostra em cada conta do PokeIdle (é o que vale de verdade).
 // Cada conta manda o seu; vale o maior de cada tipo, entre leituras dos últimos 10 min.
 const gameBonus = new Map(); // id da conta -> { at, bonus: { xp, captura, shiny } }
-function setGameBonus(id, bonus) {
+function setGameBonus(id, bonus, lido) {
   if (!bonus || typeof bonus !== 'object') return;
-  gameBonus.set(id, { at: Date.now(), bonus });
+  gameBonus.set(id, { at: Date.now(), lido: Number(lido) || Date.now(), bonus });
 }
 function gameEnd(kind, now = Date.now()) {
   let end = 0;
@@ -393,6 +393,33 @@ function gameEnd(kind, now = Date.now()) {
   return end > now ? end : null;
 }
 const liveNotifications = new Set(); // sem referência, o Windows perde o clique na notificação
+
+// 🎟️ Resgate automático (resgateAuto.js): XP primeiro, depois Capture, depois Lure, só em canais oficiais ativos no jogo.
+const auto = require('./resgateAuto').criar({
+  ns: 'kick', config: new Proxy({}, { get: (_t, k) => config[k], set: (_t, k, v) => { config[k] = v; return true; } }),
+  saveConfig: () => saveConfig(), send: (ch, p) => (ch === 'toast' ? ctx.send('twitch:toast', p) : send(ch, p)), notify: (t, b) => notify(t, b),
+  atualizar: () => send('status', snapshot()),
+  tempoJogo: (kind) => gameEnd(kind), temLeitura: () => [...gameBonus.values()].some((g) => Date.now() - g.at < 10 * 60 * 1000), loggedIn: () => loggedIn,
+  leituraEm: () => Math.max(0, ...[...gameBonus.values()].map((g) => g.lido || 0)),
+  canais: () => config.channels.filter((slug) => (config.oficiaisAtivos || []).includes(slug)).map((slug) => {
+    const s = status.get(slug) || {};
+    return { slug, nome: s.displayName || slug, points: s.points || 0, packs: PACKS.map((p) => ({ ...p })) };
+  }).filter((c) => c.points > 0),
+  urlChat: (slug) => `${KICK}/popout/${slug}/chat`,
+  abrirJanela: () => {
+    const win = new BrowserWindow({ width: 420, height: 720, x: 0, y: 0, show: false, skipTaskbar: true, focusable: false, type: 'toolbar', opacity: 0,
+      webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false } });
+    win.webContents.setAudioMuted(true); win.setIgnoreMouseEvents(true); if (process.platform !== 'linux') win.showInactive();
+    return win;
+  },
+  saldo: async (slug) => {
+    try {
+      const { status: code, json } = await kickFetch(`/api/v2/channels/${slug}/points`);
+      const p = code === 200 && json ? (json.data ? json.data.points : json.points) : null;
+      return typeof p === 'number' ? p : null;
+    } catch { return null; }
+  },
+});
 
 function notify(title, body, onClick) {
   if (!Notification.isSupported()) return;
@@ -876,7 +903,7 @@ function snapshot() {
     maxWatchers: config.maxWatchers,
     lowQuality: config.lowQuality,
     rotation: config.rotation,
-    bonusTarget: config.bonusTarget, bonusOptions: bonusOptions(), targetCost: targetCost(),
+    bonusTarget: config.bonusTarget, bonusOptions: bonusOptions(), targetCost: targetCost(), autoResgate: auto.snapshot(),
     limitTest: limitTestSnapshot(),
     limitResult: config.limitResult || null,
     openAtLogin: isOpenAtLogin(),
@@ -965,6 +992,7 @@ async function poll() {
     pollFailures = 0;
     send('status', snapshot());
     updateTray();
+    auto.rodar();
     if (process.env.KICKTERINO_DEBUG) {
       console.log(JSON.stringify(snapshot()));
       for (const [slug, win] of watchers) {
@@ -1031,6 +1059,7 @@ ipcMain.handle('kick:channels:remove', (_e, slug) => {
   return snapshot();
 });
 ipcMain.handle('kick:farming:set', (_e, on) => { setFarming(on); return snapshot(); });
+ipcMain.handle('kick:autoResgate:set', (_e, k, v) => { auto.set(k, v); if (k === 'on' && v) setTimeout(() => auto.rodar(), 1000); return snapshot(); });
 ipcMain.handle('kick:notifyBonus:set', (_e, on) => { config.notifyBonus = !!on; saveConfig(); return snapshot(); });
 ipcMain.handle('kick:notifyChat:set', (_e, on) => { config.notifyChat = !!on; saveConfig(); return snapshot(); });
 ipcMain.handle('kick:sleepMode:set', (_e, on) => { config.sleepMode = !!on; saveConfig(); return snapshot(); });

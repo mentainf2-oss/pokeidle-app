@@ -248,9 +248,21 @@ async function gql(query) {
 const KINDS = [
   { kind: 'xp', name: '+15% XP', re: /\bXP\b/i, def: 300 },
   { kind: 'capture', name: '+15% Capture Boost', re: /capture/i, def: 500 },
-  { kind: 'lure', name: '+15% Secret Lure', re: /secret\s*lure|\blure\b/i, def: 1000 },
+  { kind: 'lure', name: '+15% Secret Lure', re: /secret\s*lure|\blure\b|shiny/i, def: 1000 },   // a TFToddy chama de "Shiny Boost" (07/12/2026)
 ];
 const KIND = Object.fromEntries(KINDS.map((k) => [k.kind, k]));
+// Tempo de bônus da Twitch que o PRÓPRIO JOGO mostra (estado.twitch.bonus de cada conta): vale o maior de cada tipo
+// entre leituras dos últimos 10 min — igual à Kick. Usado pelo resgate automático.
+const GAME_KEY = { xp: 'xp', capture: 'captura', lure: 'shiny' };
+const gameBonus = new Map();
+function setGameBonus(id, bonus, lido) { if (bonus && typeof bonus === 'object') gameBonus.set(id, { at: Date.now(), lido: Number(lido) || Date.now(), bonus }); }
+const leituraJogoEm = () => Math.max(0, ...[...gameBonus.values()].map((g) => g.lido || 0));
+const temLeituraJogo = () => [...gameBonus.values()].some((g) => Date.now() - g.at < 10 * 60 * 1000);
+function gameEnd(kind, now = Date.now()) {
+  let end = 0;
+  for (const g of gameBonus.values()) if (now - g.at < 10 * 60 * 1000) end = Math.max(end, Number(g.bonus[GAME_KEY[kind]]) || 0);
+  return end > now ? end : null;
+}
 
 function parseRewards(list) {
   const out = [];
@@ -687,6 +699,31 @@ async function claimChest(slug) {
   chestLog({ slug, ms: Date.now() - started, ...result });
   return result.ok;
 }
+
+// 🎟️ Resgate automático (resgateAuto.js): XP primeiro, depois Capture, depois Lure, só em canais oficiais ativos no jogo.
+const auto = require('./resgateAuto').criar({
+  ns: 'twitch', config: new Proxy({}, { get: (_t, k) => config[k], set: (_t, k, v) => { config[k] = v; return true; } }),
+  saveConfig: () => saveConfig(), send: (ch, p) => send(ch, p), notify: (t, b) => notify(t, b), atualizar: () => send('status', snapshot()),
+  tempoJogo: (kind) => gameEnd(kind), temLeitura: temLeituraJogo, leituraEm: leituraJogoEm, loggedIn: () => loggedIn,
+  canais: () => config.channels.filter((slug) => (config.oficiaisAtivos || []).includes(slug)).map((slug) => {
+    const s = status.get(slug) || {};
+    return { slug, nome: s.displayName || slug, points: s.points || 0, packs: (s.rewards || []).filter((r) => r.available).map((r) => ({ kind: r.kind, hours: r.hours, cost: r.cost })) };
+  }).filter((c) => c.packs.length && c.points > 0),
+  urlChat: (slug) => `${TWITCH}/popout/${slug}/chat?popout=`,
+  abrirJanela: () => {
+    const win = new BrowserWindow({ width: 420, height: 720, x: 0, y: 0, show: false, skipTaskbar: true, focusable: false, type: 'toolbar', opacity: 0,
+      webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false } });
+    win.webContents.setAudioMuted(true); win.setIgnoreMouseEvents(true); if (!isLinux) win.showInactive();
+    return win;
+  },
+  saldo: async (slug) => {
+    try {
+      const { status: code, json } = await gql(`query{ user(login: ${JSON.stringify(slug)}){ channel{ self{ communityPoints{ balance } } } } }`);
+      const b = code === 200 && json && json.data && json.data.user && json.data.user.channel && json.data.user.channel.self && json.data.user.channel.self.communityPoints;
+      return b && typeof b.balance === 'number' ? b.balance : null;
+    } catch { return null; }
+  },
+});
 
 // ---------- Chat (IRC da Twitch, só leitura sem login; envio com a sua conta) ----------
 let irc = null;
@@ -1142,7 +1179,7 @@ function snapshot() {
     farming: config.farming, maxWatchers: config.maxWatchers, lowQuality: config.lowQuality, rotation: config.rotation,
     bonusTarget: config.bonusTarget, bonusOptions: bonusOptions(), limitTest: limitTestSnapshot(), limitResult: config.limitResult || null,
     openAtLogin: isOpenAtLogin(), platform: process.platform,
-    notifyBonus: config.notifyBonus, notifyChest: config.notifyChest, autoChest: config.autoChest, chestsToday: (config.chestDaily || {})[dayKey(now)] || 0, notifyChat: config.notifyChat, sleepMode: config.sleepMode,
+    autoResgate: auto.snapshot(), notifyBonus: config.notifyBonus, notifyChest: config.notifyChest, autoChest: config.autoChest, chestsToday: (config.chestDaily || {})[dayKey(now)] || 0, notifyChat: config.notifyChat, sleepMode: config.sleepMode,
     favorites: config.favorites, username, version: app.getVersion(),
     intro: config.lastSeenVersion === app.getVersion() ? null : (firstRun ? 'welcome' : 'news'),
     bonuses: activeBonuses(now),
@@ -1210,6 +1247,7 @@ async function poll() {
     pollFailures = 0;
     send('status', snapshot());
     updateTray();
+    auto.rodar();
     if (process.env.TWITCHTERINO_DEBUG) {
       console.log(JSON.stringify(snapshot()));
       for (const [slug, win] of watchers) {
@@ -1273,6 +1311,7 @@ ipcMain.handle('twitch:channels:remove', (_e, slug) => {
 ipcMain.handle('twitch:farming:set', (_e, on) => { setFarming(on); return snapshot(); });
 ipcMain.handle('twitch:notifyBonus:set', (_e, on) => { config.notifyBonus = !!on; saveConfig(); return snapshot(); });
 ipcMain.handle('twitch:notifyChest:set', (_e, on) => { config.notifyChest = !!on; saveConfig(); return snapshot(); });
+ipcMain.handle('twitch:autoResgate:set', (_e, k, v) => { auto.set(k, v); if (k === 'on' && v) setTimeout(() => auto.rodar(), 1000); return snapshot(); });
 ipcMain.handle('twitch:autoChest:set', (_e, on) => { config.autoChest = !!on; saveConfig(); if (on) poll(); return snapshot(); });
 ipcMain.handle('twitch:notifyChat:set', (_e, on) => { config.notifyChat = !!on; saveConfig(); return snapshot(); });
 ipcMain.handle('twitch:sleepMode:set', (_e, on) => { config.sleepMode = !!on; saveConfig(); return snapshot(); });
@@ -1436,7 +1475,7 @@ function trayInfo() {
   return { started, loggedIn, watching: watchers.size, gained: sumGained(), bonuses: activeBonuses(now) };
 }
 return {
-  ns: 'twitch', start, stop, snapshot, trayInfo, recoverAfterResume, syncOfficial,
+  ns: 'twitch', start, stop, snapshot, trayInfo, recoverAfterResume, syncOfficial, setGameBonus,
   loadConfig, setupSession, setMain: (w) => { mainWin = w; }, get started() { return started; },
 };
 };

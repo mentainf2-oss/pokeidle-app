@@ -406,6 +406,22 @@ function sideCol(ns, s) {
     list.append(r);
   }
 
+  // 3b) 🎟️ Resgate automático (pedido do dono, 07/12/2026): XP sempre ativo, depois Capture, depois Lure.
+  const ra = s.autoResgate;
+  if (ra) {
+    section('Resgate automático', `O app resgata sozinho nos canais oficiais: XP até ${ra.xpAlvoH} h no jogo, depois Capture e Lure até ${ra.outrosAlvoH} h, guardando pontos para ${ra.reservaXpH} h de XP.`);
+    const r = el('div', `bonus${ra.on ? ' on' : ''}`);
+    r.append(el('span', 'n', ra.on ? `Ligado · XP › Capture › Lure` : 'Desligado'), sw(ra.on, async (v) => apply(ns, await call(`${ns}:autoResgate:set`, 'on', v))));
+    list.append(r);
+    if (ra.on && ra.estado) { const e = el('div', 'side-empty', ra.estado); e.style.textAlign = 'left'; list.append(e); }
+    for (const h of (ra.historico || []).slice(0, 3)) {
+      const d = el('div', 'kv');
+      d.append(el('span', null, `${timeStr(h.t)} ${h.nome}`), el('b', h.ok ? null : 'bad', h.ok ? `✓ ${({ xp: 'XP', capture: 'Capture', lure: 'Lure' })[h.kind]} ${h.hours} h` : `✗ ${({ xp: 'XP', capture: 'Capture', lure: 'Lure' })[h.kind]}`));
+      if (!h.ok) d.title = h.erro || '';
+      list.append(d);
+    }
+  }
+
   // 4) Bônus ativos (cronômetro do app) e resumo.
   section('Cronômetro do app');
   for (const bn of s.bonuses || []) {
@@ -492,6 +508,13 @@ function openDrawer(ns) {
   if (ns === 'twitch') {
     card.append(rowOpt('Pegar baú sozinho 🎁', 'O app clica no baú de +50 quando ele aparece. Não gasta pontos.', sw(s.autoChest, set('autoChest')), true));
     card.append(rowOpt('Avisar baú', 'Com o automático desligado: avisa para você clicar.', sw(s.notifyChest, set('notifyChest'))));
+  }
+  if (s.autoResgate) {
+    card.append(rowOpt('Resgatar bônus sozinho 🎟️', 'Nos canais oficiais do jogo: mantém o XP ativo, depois Capture Boost, depois Lure. Gasta os pontos do canal (não Gemas).', sw(s.autoResgate.on, async (v) => apply(ns, await call(`${ns}:autoResgate:set`, 'on', v))), true));
+    const num = (k, min, max) => { const i = el('input'); i.type = 'number'; i.min = min; i.max = max; i.value = s.autoResgate[k]; i.style.width = '64px'; i.onchange = async () => apply(ns, await call(`${ns}:autoResgate:set`, k, Number(i.value))); return i; };
+    card.append(rowOpt('XP: manter pelo menos (h)', 'Quando o XP do jogo fica abaixo disso, o app resgata mais XP. Padrão 6 h.', num('xpAlvoH', 1, 100)));
+    card.append(rowOpt('Capture e Lure: manter (h)', 'Só com o XP garantido e pontos de sobra. Padrão 3 h.', num('outrosAlvoH', 0, 100)));
+    card.append(rowOpt('Pontos guardados para o XP (h)', 'Capture e Lure só gastam o que passar disso. Padrão 24 h de XP.', num('reservaXpH', 0, 200)));
   }
   card.append(rowOpt('Avisar bônus', 'Quando um canal alcança o preço do bônus.', sw(s.notifyBonus, set('notifyBonus'))));
   card.append(rowOpt('🌙 Antes de dormir', 'Mostra em "Próximos bônus" o botão que lista os canais com pontos para o bônus e abre as lojas uma de cada vez. A compra é sempre sua.', sw(s.sleepMode, set('sleepMode'))));
