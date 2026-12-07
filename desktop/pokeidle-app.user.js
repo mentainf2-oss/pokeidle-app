@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.48
+// @version      6.49
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.48';
+  const VERSAO_APP = '6.49';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -59,7 +59,7 @@
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
     // vitrine: até 10 pokémon anunciados; anúncio parado baixa um pouco de preço (nunca abaixo do custo)
-    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, soNotaBoaColecao: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
+    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, soNotaBoaColecao: true, bossTrocaNoTickets: true, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
     // ritmo de pedidos ao servidor (ele segura rajadas por conta)
     pedidoMinMs: 1500, pedidosPorMin: 24,
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
@@ -388,7 +388,7 @@
     if (s.casa?.lista) sincronizarCasas(s.casa.lista);
     if (typeof s.level === 'number') M.nivel = s.level; else if (typeof s.nivel === 'number') M.nivel = s.nivel;
     if (typeof s.nick === 'string' && s.nick) M.nick = s.nick;
-    if (s.boss && typeof s.boss === 'object') { M.emBoss = !!(s.boss.key || s.boss.dentro); if ('auto' in s.boss) M.bossAuto = s.boss.auto; }
+    if (s.boss && typeof s.boss === 'object') { M.emBoss = !!(s.boss.key || s.boss.dentro); if ('auto' in s.boss) M.bossAuto = s.boss.auto; if (s.boss.key) M.bossKeyAtual = s.boss.key; }
   }
   // 🔭 explorador: cataloga os tipos de mensagem do jogo (as que chegam e as que o jogo manda quando VOCÊ clica em algo),
   // com as chaves e um exemplo curto — é assim que o app descobre novas automações (resgatar passe, missões, eventos…)
@@ -3429,12 +3429,23 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     return { preco: 0, como: 'sem preço' };
   }
   const precoGemaItem = (id) => fonteGemaItem(id).preco;
+  /* 🔁 6.49 (pedido do jogador: "nos dias de Tickets daí faria Groudon"): no dia em que o boss da conta (Rayquaza) dá Tickets, a série
+   * vai para o boss da MESMA região que dá o melhor prêmio nesse dia (Peças de TM ou Fragmentos de Mega — o de maior rendimento por token
+   * pelo preço de agora; com o Rayquaza em Tickets é o Groudon em TM ou o Kyogre em Mega). Às 18:00 volta. Desligar: bossTrocaNoTickets. */
+  function bossDoDia(t = Date.now()) {
+    const reg = CFG.bossRegiao, L = BOSSES[reg] || [], par = REGIOES[reg] ?? 2, pos = L.indexOf(CFG.bossKey), premio = premioDe(pos, t);
+    if (premio !== 'tickets' || CFG.bossTrocaNoTickets === false || pos < 0) return { key: CFG.bossKey, pos, premio, trocou: false };
+    const outros = L.map((k, i) => ({ key: k, pos: i, premio: premioDe(i, t) })).filter((b) => b.premio !== 'tickets');
+    for (const b of outros) { try { b.liq = evBoss(b.premio, par).liquidoG || 0; } catch { b.liq = 0; } }
+    const m = outros.sort((a, z) => z.liq - a.liq)[0];
+    return m ? { ...m, trocou: true } : { key: CFG.bossKey, pos, premio, trocou: false };
+  }
   // lucro esperado por boss em 🔮 no melhor dia dos próximos 3 (é quando você usa os tokens): define o teto do token
   function evTokenGemas() {
     const par = REGIOES[CFG.bossRegiao] ?? 2, pos = BOSSES[CFG.bossRegiao].indexOf(CFG.bossKey);
     // 6.07 (pedido do jogador: "leve em consideração sempre o preço do Rayquaza, é o boss que eu faço — o que faz mais token por segundo"):
     // o boss é o da conta (Rayquaza, fixo) e o token vale pelo melhor de hoje e amanhã (o estoque gira em ~1 dia)
-    const evs = [0, 1].map((d) => { const p = premioDe(pos, Date.now() + d * 86400_000); return { premio: p, d, liq: evBoss(p, par).liquidoG }; });
+    const evs = [0, 1].map((d) => { const p = CFG.bossTrocaNoTickets === false ? premioDe(pos, Date.now() + d * 86400_000) : bossDoDia(Date.now() + d * 86400_000).premio; return { premio: p, d, liq: evBoss(p, par).liquidoG }; });
     // o token comprado hoje pode ser usado hoje ou amanhã: vale o PIOR dos dias bons (dia de Tickets o app caça, não usa token) — assim
     // os 2 🔮 de lucro ficam garantidos em qualquer um dos dois
     const bons = evs.filter((x) => x.premio !== 'tickets' && x.liq >= 3);   // 6.25: dia de Tickets nunca é "bom" (o Safari a 599 fazia o Tickets passar de 3 🔮 e virar a referência)
@@ -3801,11 +3812,11 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     { const r = resultadoBossDia(); if (r && r.lutas >= 20 && Date.now() - (M._ritmoBossLog || 0) > 3600_000) { M._ritmoBossLog = Date.now(); log(`👑 boss hoje: ${fmt(r.lutas)} lutas (${Math.round(r.vitPct * 100)}% vitórias), ~${Math.round(r.porHora)}/h${r.seg ? `, ${r.seg} s/luta` : ''}; ${r.dropados} drops valendo ~${fmt(Math.round(r.valorDrops))} 🔮 − tokens ~${fmt(Math.round(r.custo))} 🔮 = lucro ~${fmt(Math.round(r.lucro))} 🔮`, 'ok'); } }
     if (Date.now() - M.mediasEm > 10 * 60_000) await pedirM({ t: 'market.medias' }, 'medias');
     await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens');
-    const par = REGIOES[CFG.bossRegiao] ?? 2, pos = BOSSES[CFG.bossRegiao].indexOf(CFG.bossKey);
-    const premioHoje = premioDe(pos, Date.now()), ev = evBoss(premioHoje, par);
+    const par = REGIOES[CFG.bossRegiao] ?? 2, bd0 = bossDoDia(), keyHoje = bd0.key;
+    const premioHoje = bd0.premio, ev = evBoss(premioHoje, par);
     const bom = premioHoje !== 'tickets' && ev.pct != null && ev.pct >= CFG.bossEvMinPct;   // 6.26: dia de Tickets nunca entra (o token a 9 🔮 rende ~3,8 nele; o custo médio antigo fazia parecer +139%)
 
-    if (bloqueado) { if (M.bossAuto && CFG.bossModo === 'auto' && !CFG.simulacao) enviar({ t: 'boss.auto', ativo: false, key: CFG.bossKey }); return; }   // 5.83: região ainda não liberada
+    if (bloqueado) { if (M.bossAuto && CFG.bossModo === 'auto' && !CFG.simulacao) enviar({ t: 'boss.auto', ativo: false, key: M.bossKeySerie || CFG.bossKey }); return; }   // 5.83: região ainda não liberada
     // 1) tokens: com o módulo Boss ligado e sem a compra automática, segue o estoque-alvo
     if (!CFG.tokenAutoCompra) await comprarTokens();
 
@@ -3816,27 +3827,36 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     // 5.83: já na série, só desliga se o prêmio do dia mudou ou se ficou claramente ruim — antes entrava e saía a cada poucos minutos
     // (o preço dos drops e o ritmo medido oscilam: +43% → +185% → +43%), e cada volta comprava token e perdia caça
     if (M.bossAuto && M.bossPremioSerie == null) M.bossPremioSerie = premioHoje;
-    const segura = M.bossAuto && M.bossPremioSerie === premioHoje && ev.pct != null && ev.pct >= CFG.bossEvMinPct * 0.5 && (bH == null || !ritmo().ok || bH > cacaAgora * 0.8);
+    if (M.bossAuto && !M.bossKeySerie) M.bossKeySerie = M.bossKeyAtual || keyHoje;
+    const segura = M.bossAuto && M.bossPremioSerie === premioHoje && (M.bossKeySerie || keyHoje) === keyHoje && ev.pct != null && ev.pct >= CFG.bossEvMinPct * 0.5 && (bH == null || !ritmo().ok || bH > cacaAgora * 0.8);
     if (bom && !vale && !M.emBoss && (!M._avisoEvento || Date.now() - M._avisoEvento > 3600_000)) {
       M._avisoEvento = Date.now();
       log(`👑 rotação boa, mas a caça rende mais agora (~${curto(cacaAgora)}/h vs boss ~${curto(bH)}/h)${evx ? ` — evento de XP ×${evx.mult} até ${new Date(evx.ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}`);
     }
     if (vale && !M.emBoss && !M.bossAuto && (M.tokens == null || M.tokens >= CFG.bossTokensMin)) {
-      const msg = `👑 dia bom no ${CFG.bossKey}: ${NOME_PREMIO[premioHoje]} (+${Math.round(ev.pct * 100)}% por token, ~${fmt(ev.lucroG)} 🔮 por token)`;
+      const msg = `👑 dia bom no ${keyHoje}${bd0.trocou ? ` (o ${CFG.bossKey} dá Tickets hoje)` : ''}: ${NOME_PREMIO[premioHoje]} (+${Math.round(ev.pct * 100)}% por token, ~${fmt(ev.lucroG)} 🔮 por token)`;
       if (CFG.bossModo === 'avisar') { if (!M._avisoBoss || Date.now() - M._avisoBoss > 3600_000) { M._avisoBoss = Date.now(); log(msg + ' — ligue a série no jogo', 'ok'); notificar(msg); } return; }
       if (CFG.simulacao) { if (M._simBoss && Date.now() - M._simBoss < 3600_000) return; M._simBoss = Date.now(); }
       log(`${sim()}${msg} — entrando com repetição automática`, 'ok');
-      M.bossPremioSerie = premioHoje;
-      if (!CFG.simulacao) { enviar({ t: 'boss.auto', ativo: true, key: CFG.bossKey }); await dormir(800); enviar({ t: 'boss.entrar', key: CFG.bossKey }); }
+      M.bossPremioSerie = premioHoje; M.bossKeySerie = keyHoje;
+      if (!CFG.simulacao) { enviar({ t: 'boss.auto', ativo: true, key: keyHoje }); await dormir(800); enviar({ t: 'boss.entrar', key: keyHoje }); }
+    }
+    // a série está no boss de ontem (virou 18:00 e o boss do dia mudou): desliga; no próximo ciclo entra no boss certo
+    if (vale && M.bossAuto && CFG.bossModo === 'auto' && M.bossKeySerie && M.bossKeySerie !== keyHoje) {
+      log(`${sim()}👑 18:00: o boss do dia agora é o ${keyHoje} (${NOME_PREMIO[premioHoje]}) — saindo do ${M.bossKeySerie}`);
+      if (!CFG.simulacao) enviar({ t: 'boss.auto', ativo: false, key: M.bossKeySerie });
+      M.bossPremioSerie = null; M.bossKeySerie = null;
+      return;
     }
     if (!vale && !segura && M.bossAuto && CFG.bossModo === 'auto') {
       log(`${sim()}👑 ${M.bossPremioSerie != null && M.bossPremioSerie !== premioHoje ? `rotação virou para ${NOME_PREMIO[premioHoje]}` : `o boss deixou de compensar (${ev.pct != null ? `${Math.round(ev.pct * 100)}% por token` : 'sem preço'}${bH != null ? `, boss ~${curto(bH)}/h vs caça ~${curto(cacaAgora)}/h` : ''})`} — desligando a série`);
       M.bossPremioSerie = null;
-      if (!CFG.simulacao) enviar({ t: 'boss.auto', ativo: false, key: CFG.bossKey });
+      if (!CFG.simulacao) enviar({ t: 'boss.auto', ativo: false, key: M.bossKeySerie || CFG.bossKey });
+      M.bossKeySerie = null;
     }
   }
   function aoFimDaSerieBoss() {
-    M.bossPremioSerie = null;
+    M.bossPremioSerie = null; M.bossKeySerie = null;
     if (CFG.bossModo !== 'auto' || !E.huntSlug) return;
     log(`${sim()}👑 série encerrada — voltando para a hunt (${E.huntSlug})`);
     if (!CFG.simulacao) setTimeout(() => enviar({ t: 'hunt.select', slug: E.huntSlug }), 4000);
@@ -6221,7 +6241,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
