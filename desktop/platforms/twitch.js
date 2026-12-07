@@ -718,7 +718,7 @@ const auto = require('./resgateAuto').criar({
   tempoJogo: (kind) => gameEnd(kind), temLeitura: temLeituraJogo, leituraEm: leituraJogoEm, loggedIn: () => loggedIn,
   canais: () => config.channels.filter((slug) => (config.oficiaisAtivos || []).includes(slug)).map((slug) => {
     const s = status.get(slug) || {};
-    return { slug, nome: s.displayName || slug, points: s.points || 0, packs: (s.rewards || []).filter((r) => r.available).map((r) => ({ kind: r.kind, hours: r.hours, cost: r.cost })) };
+    return { slug, nome: s.displayName || slug, live: !!s.live, points: s.points || 0, packs: (s.rewards || []).filter((r) => r.available).map((r) => ({ kind: r.kind, hours: r.hours, cost: r.cost })) };
   }).filter((c) => c.packs.length && c.points > 0),
   urlChat: (slug) => `${TWITCH}/popout/${slug}/chat?popout=`,
   abrirJanela: () => {

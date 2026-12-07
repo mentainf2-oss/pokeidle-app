@@ -45,6 +45,7 @@ function decidir(restanteH, canais, cfg, bloqueado = () => false) {
     // Mais barato por hora; entre iguais, o menor pacote que cobre o que falta (ou o maior, se nenhum cobre);
     // entre canais, o que tem mais pontos.
     opcoes.sort((a, z) => (a.porH - z.porH)
+      || ((z.c.live ? 1 : 0) - (a.c.live ? 1 : 0))   // canal ao vivo primeiro (recompensas carregadas)
       || ((a.p.hours >= falta ? 0 : 1) - (z.p.hours >= falta ? 0 : 1))
       || (a.p.hours >= falta ? a.p.hours - z.p.hours : z.p.hours - a.p.hours)
       || ((z.c.points || 0) - (a.c.points || 0)));
@@ -152,10 +153,25 @@ async function resgatarNaJanela(wc, plataforma, kind, hours) {
     if (!r.ok && !r.naoExiste) { await js('sintetico'); out.sintetico = (out.sintetico || 0) + 1; r = await js(passo, 8000); }
     out.passo = nome; return r;
   };
-  const b = await js('botao', 40000);
+  const dormir = (ms) => new Promise((z) => setTimeout(z, ms));
+  let b = await js('botao', 40000);
+  if (!b.ok) { out.botoes = b.botoes; return out; }
+  // deixa a página terminar de carregar as recompensas do canal (aberto cedo, a Kick mostrava "Não há recompensas
+  // disponíveis · temporariamente pausadas" e não atualizava — 07/12/2026)
+  await dormir(6000);
+  b = await js('botao', 10000);
   if (!b.ok) { out.botoes = b.botoes; return out; }
   out.botao = b.rotulo;
-  const l = await proximo(b, 'lista', 'lista de recompensas', 12000);
+  let l = await proximo(b, 'lista', 'lista de recompensas', 12000);
+  if (!l.ok && !l.naoExiste) {
+    // fecha e abre de novo o menu de pontos (as recompensas chegam depois do primeiro desenho)
+    out.reabriu = true;
+    try { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); } catch {}
+    await dormir(5000);
+    const b2 = await js('botao', 10000);
+    if (b2.ok) { await clicar(b2); await dormir(1500); const vis = await js('lista', 3000); if (!vis.ok && !vis.naoExiste) { await clicar(b2); await dormir(1500); } l = await js('lista', 12000); }
+    if (!l.ok && l.textos && l.textos.some((t) => /pausad|n[aã]o h[aá] recompensas|no rewards|paused/i.test(t))) { out.passo = 'recompensas pausadas no canal'; out.textos = l.textos; return out; }
+  }
   if (l.achadas) out.achadas = l.achadas;
   if (l.naoExiste) { out.passo = 'pacote não existe neste canal'; return out; }
   if (!l.ok) { out.botoes = l.botoes; out.textos = l.textos; return out; }
@@ -255,6 +271,7 @@ function criar(api) {
     } else {
       // pacote que não existe no canal: evita aquele pacote 12 h; outra falha: aquele canal 30 min
       if (r.pagina && /não existe/.test(r.pagina.passo || '')) falhas.set(`${d.slug}|${d.pack.kind}:${d.pack.hours}`, Date.now() + 12 * H);
+      else if (r.pagina && /pausadas/.test(r.pagina.passo || '')) falhas.set(d.slug, Date.now() + 2 * H);
       else falhas.set(d.slug, Date.now() + 30 * 60_000);
       estado = `✗ não consegui resgatar em ${d.nome}: ${r.erro}`;
     }

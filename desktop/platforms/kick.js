@@ -411,7 +411,7 @@ const auto = require('./resgateAuto').criar({
   leituraEm: () => Math.max(0, ...[...gameBonus.values()].map((g) => g.lido || 0)),
   canais: () => config.channels.filter((slug) => (config.oficiaisAtivos || []).includes(slug)).map((slug) => {
     const s = status.get(slug) || {};
-    return { slug, nome: s.displayName || slug, points: s.points || 0, packs: PACKS.map((p) => ({ ...p })) };
+    return { slug, nome: s.displayName || slug, live: !!s.live, points: s.points || 0, packs: PACKS.map((p) => ({ ...p })) };
   }).filter((c) => c.points > 0),
   urlChat: (slug) => `${KICK}/popout/${slug}/chat`,
   abrirJanela: () => {
