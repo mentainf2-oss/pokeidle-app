@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.51 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.52 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.51
+// @version      6.52
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.51';
+  const VERSAO_APP = '6.52';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5729,6 +5729,13 @@ contextBridge.executeInMainWorld({
       // Com a vitrine travada, usa o que a espécie vende (p75 do estudo de 14 dias) e desce em degraus dali, sempre acima do piso.
       if (!alvo && (pkTravado(a, ag) || (a.tipo === 'pokemon' && a.ficha && !a.ficha.shiny && ag - desdeQuando(a) > 48 * 3600_000))) {   /* 6.33: parado 48 h+ também (Camerupt Nv 1.065 a 819,7M na DragonLore, espécie vende ~32M) */ const fT = a.ficha || fichaDoPokemon(a.pokemonId), es = estudoDe(fT.nome, fT.shiny, a.moeda); if (es?.p75) alvo = { preco: Math.round(es.p75), justo: Math.round(es.p75), rapido: Math.round(es.p50 || es.p75), h: (ag - desdeQuando(a)) / 3600_000, ref: `vitrine travada: a espécie vende ${curtoM(es.p25, a.moeda)}–${curtoM(es.p75, a.moeda)} (14 dias)` }; }
       if (!alvo) continue;
+      /* 🧊 6.51 (ronda das 14:20): Meganium Nv 806 parado 85 h a 227M na Fernan (pago 30M) — o preço pelo nível dizia ~227M, a espécie vende
+       * por 45–111M e ninguém favoritou. Parado 72 h+, sem favorito e não shiny: o mercado não paga o prêmio do nível — o alvo vai para o p75
+       * da espécie (14 dias, qualquer nível) e segue descendo em degraus como os outros, sempre acima do piso (o que pagou + margem). */
+      if (a.tipo === 'pokemon' && a.ficha && !a.ficha.shiny && ag - desdeQuando(a) > 72 * 3600_000 && !favsDe(a)) {
+        const es72 = estudoDe(a.ficha.nome, false, a.moeda);
+        if (es72?.p75 && es72.p75 < alvo.preco) { alvo = { ...alvo, preco: Math.round(es72.p75), rapido: Math.round(es72.p75), ref: `parado ${Math.round((ag - desdeQuando(a)) / 3600_000)} h sem favorito: o p75 da espécie (${curtoM(es72.p75, a.moeda)}), não o preço pelo nível (${curtoM(alvo.preco, a.moeda)})` }; }
+      }
       const favSegura = favoritosSeguram(a, ag);
       const gpA = a.tipo === 'pokemon' && a.moeda === 'orb' ? gemaParada(a.pokemonId) : null;   // 💎 5.92: comprado em Gemas e parado
       /* 🚪 6.28 VITRINE TRAVADA (pedido do jogador: "analise por que as casas não estão funcionando direito"): o jogo só deixa 10 anúncios,
