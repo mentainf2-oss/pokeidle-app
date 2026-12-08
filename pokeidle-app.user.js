@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.61
+// @version      6.62
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.61';
+  const VERSAO_APP = '6.62';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2142,7 +2142,7 @@
           if (flip && M.soExtremoIt && a.preco > med * (1 - (CFG.snipeExtremoDesc ?? 0.45))) continue;   // 6.35: só o anúncio MUITO abaixo
           // 6.40: o lucro do lote vendendo a 70% da média tem que valer a pena (a HrnFarm entrava a cada minuto em Sacrifice Bone a 8 🔮
           // para ganhar ~1 🔮 por unidade) e o item precisa de vaga na vitrine para revender
-          if (flip && M.soExtremoIt) { const lucroLote = (med * 0.7 * (1 - COMISSAO) - a.preco) * (Number(a.qtd) || 1); if (lucroLote < (moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) || M.itensAbertos() >= limiteItens()) continue; }
+          if (flip && M.soExtremoIt) { const lucroLote = (med * 0.7 * (1 - COMISSAO) - a.preco) * (Number(a.qtd) || 1); if (lucroLote < (moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) || itensAbertos() >= limiteItens()) continue; }
           if (flip && M.soExtremoIt && avisoRaroOk('itExt' + a.id)) log(`🎲 ${E.nomesItens[id] || id} a ${curtoM(a.preco, moeda)}: ${Math.round((1 - a.preco / med) * 100)}% abaixo da média de 7 dias (${curtoM(Math.round(med), moeda)}) — lucra mesmo vendendo a 70% dela: entro no sorteio`, 'compra');
           if (flip) { const ref = Math.min(med, prox ? degrau(prox) : med); if (moeda === 'orb' && (M.medias[id]?.orb?.unidades || 0) < 20) continue; await flipItem(id, a, ref, moeda, moeda); }
           else if (cruz) await flipItem(id, a, medOrb, 'gold', 'orb', cambio);
@@ -5814,7 +5814,8 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       <span>Bronze Boss Tokens</span><b>${M.tokens ?? '?'}</b>
       <span>Conexão com o jogo</span><b>${M.ws?.readyState === 1 ? 'ok' : '…'}</b>
       <span>Pedidos ao mercado</span><b>${pedidosPorMin()}/min <span class="mudo">(teto ${CFG.pedidosPorMin})</span>${Date.now() < M.pausaAte ? ` · <span class="ruim">pausa ${Math.ceil((M.pausaAte - Date.now()) / 1000)} s</span>` : ''}</b>
-      <span>Vitrine de pokémon</span><b>${pkAnunciados()} / ${CFG.vagasPk}${(E.filaVenda || []).length ? ` · fila ${E.filaVenda.length}` : ''}</b>`;
+      <span>Vitrine de pokémon</span><b>${pkAnunciados()} / ${CFG.vagasPk}${(E.filaVenda || []).length ? ` · fila ${E.filaVenda.length}` : ''}</b>
+      <span>Travadas (2 h)</span><b>${(() => { const t = travadas(2); if (!t.n) return 'nenhuma'; const c = t.causas.slice(0, 3).map((x) => `${esc(x.quem)} ${x.n}× (máx ${(x.max / 1000).toFixed(1).replace('.', ',')} s)`).join(' · '); return `${t.n} · ${c}`; })()}${ESTADO_KB ? ` <span class="mudo">· estado ${fmt(ESTADO_KB)} KB</span>` : ''}</b>`;
     $('#i-aviso').innerHTML = (CFG.simulacao ? '<div class="aviso">🧪 Simulação: nada é comprado nem anunciado. O log mostra o que o app faria.</div>' : '')
       + (Date.now() < (E.disjuntorAte || 0) ? `<div class="aviso">⚡ Disjuntor: compras pausadas até ${new Date(E.disjuntorAte).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} por gasto rápido. <button class="bt lar" id="i-disj">Liberar compras</button></div>` : '');
     const bd = W.querySelector('#i-disj'); if (bd) bd.onclick = () => { E.disjuntorAte = 0; E.gastosRecentes = []; persistir(); log('⚡ compras liberadas'); pintar(); };
