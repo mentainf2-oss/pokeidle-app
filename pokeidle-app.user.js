@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.74
+// @version      6.75
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.74';
+  const VERSAO_APP = '6.75';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4011,9 +4011,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   // compra todo token anunciado abaixo do teto: lucro esperado do boss (preço de agora dos drops) menos o seu lucro mínimo
   async function comprarTokens() {
     if (Date.now() < (E.tokenPausaAte || 0)) return avisoRaro('tokPausa', `👑 compra de token parada até ${new Date(E.tokenPausaAte).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${E.tokenPausaMotivo || ''}`, 120);
-    // 🪙 6.74: em 'ambas', compra primeiro na moeda em que o token sai mais barato pelo câmbio (hoje: Coins)
-    const cbT = cambioImplicito()?.taxa || 0, tG = M.resumo[ITEM.TOKEN]?.minOrb || M.medias[ITEM.TOKEN]?.orb?.media || 0, tC = tokenPreco();
-    const moedas = CFG.bossTokenMoeda === 'ambas' ? (cbT && tC && tG && tC / cbT > tG ? ['orb', 'gold'] : ['gold', 'orb']) : [CFG.bossTokenMoeda === 'orb' ? 'orb' : 'gold'];
+    // 🪙 6.75: em 'ambas', compra SEMPRE primeiro em Coins (o jogador: "comprar os Boss Tokens por Coins está valendo muito mais a pena
+    // do que por Gemas" — Gema é dinheiro de verdade, vale mais para ele do que o câmbio do mercado); Gemas só depois, até o teto dele
+    const moedas = CFG.bossTokenMoeda === 'ambas' ? ['gold', 'orb'] : [CFG.bossTokenMoeda === 'orb' ? 'orb' : 'gold'];
     if (Date.now() - M.mediasEm > 10 * 60_000) await pedirM({ t: 'market.medias' }, 'medias');
     if (Date.now() - (M.resumoEm || 0) > 2 * 60_000) await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens');
     for (const tm of moedas) {
@@ -4023,6 +4023,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       if (minAgora && minAgora > teto) continue;                                   // nada abaixo do teto: nem abre a lista
       const resp = await pedirM({ t: 'market.item', itemId: ITEM.TOKEN, moeda: tm }, 'item', (m) => m.itemId === ITEM.TOKEN && m.moeda === tm);
       let falta = CFG.tokenAutoCompra ? Infinity : CFG.tokenEstoqueAlvo - (M.tokens ?? 0);
+      // 🏠 6.75: token em Coins nunca come o dinheiro das casas — guarda a reserva + CFG.tokenReservaCasas (200M) para comprar pokémon
+      if (tm === 'gold') { const livre = (M.gold ?? 0) - (CFG.reservaCoins || 0) - (CFG.tokenReservaCasas ?? 200_000_000); falta = Math.min(falta, Math.max(0, Math.floor(livre / Math.max(1, M.resumo[ITEM.TOKEN]?.minGold || tokenPreco() || 1)))); if (falta <= 0) { avisoRaro('tokCoinsRes', `👑 token em Coins parado: guardando ${curto((CFG.reservaCoins || 0) + (CFG.tokenReservaCasas ?? 200_000_000))} para as casas`, 120); continue; } }
       for (const a of resp?.linhas || []) {
         if (falta <= 0 || a.preco > teto) break;
         if (M.meus.some((x) => x.id === a.id) || M.agendados.has(a.id)) continue;
