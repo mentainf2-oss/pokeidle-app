@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.63 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.64 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.63
+// @version      6.64
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.63';
+  const VERSAO_APP = '6.64';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3186,6 +3186,8 @@ contextBridge.executeInMainWorld({
   setTimeout(() => { try { salvar('pkapp.explorar', EXP); } catch {} }, 5000);
   function receber(txt) {
     try { explorar('entrada', txt); } catch {}
+    // 🎲 6.64: qualquer mensagem do jogo que fale de sorteio fica guardada (para saber quantos disputaram)
+    if (txt.length < 4000 && /sorteio/i.test(txt) && !/"k":"mktSorteio"/.test(txt)) { try { (E.sorteiosRaw ||= []).unshift({ em: Date.now(), txt: txt.slice(0, 600) }); E.sorteiosRaw.length = Math.min(E.sorteiosRaw.length, 30); } catch {} }
     const c = txt.slice(0, 22);
     if (!/"t":"(market|estado|batalha|erro|csv|welcome|comercio|passe)"/.test(c)) return;
     let m; try { m = JSON.parse(txt); } catch { return; }
@@ -3285,7 +3287,13 @@ contextBridge.executeInMainWorld({
       }
       case 'marketVendido': M.meusEm = 0; log('💰 vendido: ' + (e.descricao || '') + detalheVenda(e), 'ok'); try { const d = String(e.descricao || ''); for (const [id, n] of Object.entries(E.nomesItens || {})) if (n && d.includes(n)) (E.vendaItemEm ??= {})[id] = Date.now(); } catch {} op({ tipo: 'venda', desc: e.descricao }); break;
       case 'marketCriado': M.meusEm = 0; log('📢 anunciado: ' + (e.descricao || '')); break;
-      case 'mktSorteio': if (e.perdeu) log('🎲 perdeu o sorteio'); break;
+      case 'mktSorteio': {   // 🎲 6.64 (o jogador: "da para saber de quantos eu ganhei o sorteio?"): guarda o aviso inteiro do jogo e diz quantos disputaram, se ele contar
+        const ex = { ...e }; delete ex.k; (E.sorteios ||= []).unshift({ em: Date.now(), ...ex }); E.sorteios.length = Math.min(E.sorteios.length, 40); persistir();
+        const nP = [e.participantes, e.jogadores, e.total, e.n, e.qtd, e.concorrentes, e.entradas].map(Number).find((x) => Number.isFinite(x) && x > 0);
+        const campos = Object.keys(ex).filter((k) => k !== 'perdeu').join(', ');
+        log(`🎲 ${e.perdeu ? 'perdeu' : 'ganhou'} o sorteio${nP ? ` entre ${nP}` : ''}${ex.descricao || ex.nome ? ` — ${ex.descricao || ex.nome}` : ''}${!nP && campos ? ` (o jogo mandou: ${campos})` : ''}`, e.perdeu ? 'info' : 'ok');
+        break;
+      }
       case 'bossMorto': {
         registrarLutaBoss(true, e.drops);
         const d = (e.drops || []).filter((x) => x.itemId);
@@ -9179,7 +9187,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
