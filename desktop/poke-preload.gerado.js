@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.65 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.66 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.65
+// @version      6.66
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.65';
+  const VERSAO_APP = '6.66';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5657,15 +5657,15 @@ contextBridge.executeInMainWorld({
       const f = a.ficha ? fichaMin(a.ficha) : fichaDoPokemon(a.pokemonId); if (!f) return null;
       // ✨ shiny vale mais (pedido do jogador): começa no preço justo, sem desconto do giro; só depois de 24 h desce para o meio entre
       // justo e rápido, e depois de 48 h para o rápido
-      if (a.moeda === 'orb' && (a.ficha?.shiny || f.shiny) && !giroTotal()) { const r = precoPrecificador(f); if (!r) return null; const h = (Date.now() - desdeQuando(a)) / 3600_000; const pr = h < 24 ? r.justo : h < 48 ? Math.round((r.justo + r.rapido) / 2) : r.rapido; return { preco: Math.max(1, Math.round(pr)), justo: r.justo, shiny: true, ref: `shiny: precificador ${r.rapido}/${r.justo}/${r.esperar} 🔮 — ${h < 24 ? 'preço justo nas primeiras 24 h' : h < 48 ? 'meio entre justo e rápido (24–48 h)' : 'rápido (48 h+)'}` }; }
+      if (a.moeda === 'orb' && (a.ficha?.shiny || f.shiny)) { const r = precoPrecificador(f); if (!r) return null; const h = (Date.now() - desdeQuando(a)) / 3600_000; const pr = h < 24 ? r.justo : h < 48 ? Math.round((r.justo + r.rapido) / 2) : r.rapido; return { preco: Math.max(1, Math.round(pr)), justo: r.justo, shiny: true, ref: `shiny: precificador ${r.rapido}/${r.justo}/${r.esperar} 🔮 — ${h < 24 ? 'preço justo nas primeiras 24 h' : h < 48 ? 'meio entre justo e rápido (24–48 h)' : 'rápido (48 h+)'}` }; }
       // 5.67 (pedido do jogador: descia demais, dava para vender pelo dobro): todo pokémon entra no preço JUSTO; depois de 12 h vai
       // para o meio entre justo e rápido, e só depois de 24 h para o rápido — sem pular etapas
       const h = (Date.now() - desdeQuando(a)) / 3600_000;
       // 6.04: em Coins a escada anda em 6 h / 12 h (em Gemas segue 12 h / 24 h)
       // 6.47 (pedido do jogador: "vá colocando preços justos, assim gira muito mais rápido, logo mais lucro"): escada na metade do tempo
       const pj = CFG.precoJustoGiro !== false, hJ = a.moeda === 'gold' ? (pj ? 3 : 6) : (pj ? 6 : 12), hR = a.moeda === 'gold' ? (pj ? 6 : 12) : (pj ? 12 : 24);
-      const escada = (justo, rap) => (giroTotal() ? rap : h < hJ ? justo : h < hR ? Math.round((justo + rap) / 2) : rap);
-      const fase = giroTotal() ? 'giro total de hoje' : h < hJ ? `preço justo (até ${hJ} h)` : h < hR ? `meio do justo e do rápido (${hJ}–${hR} h)` : `preço rápido (${hR} h+)`;
+      const gTf = giroTotal() && !(a.ficha?.shiny || f.shiny), escada = (justo, rap) => (gTf ? rap : h < hJ ? justo : h < hR ? Math.round((justo + rap) / 2) : rap);
+      const fase = gTf ? 'giro total de hoje' : h < hJ ? `preço justo (até ${hJ} h)` : h < hR ? `meio do justo e do rápido (${hJ}–${hR} h)` : `preço rápido (${hR} h+)`;
       if (a.moeda === 'orb') { let r = precoPrecificador(f), fg = fatorGemasAgora(); if (!r) return null; { const t = tetoDaEspecie(f.nome, f.shiny, f.nota); if (t && r.justo > t.p75) r = { ...r, justo: t.p75, rapido: Math.min(r.rapido, t.p50), esperar: Math.min(r.esperar, Math.round(t.p75 * 1.15)) }; } const rap = Math.round(r.rapido * fg); return { preco: Math.max(1, escada(r.justo, rap)), justo: r.justo, rapido: rap, h, ref: `precificador ${r.rapido}/${r.justo}/${r.esperar} 🔮${fg < 1 ? ` × ${fg} (giro)` : ''} — ${fase}` }; }
       const r = precoMercado(f.nome, f.level, f.nota, f.potencia, a.ficha?.ivTotal ?? Object.values(f.ivs || {}).reduce((x, y) => x + y, 0)); if (!r || !String(r.como || '').startsWith('espécie') || r.n < 3) return null;
       const fr = fatorRapidoAgora(), rap = Math.round(r.preco * fr); return { preco: escada(r.preco, rap), justo: r.preco, rapido: rap, h, ref: `mercado ${curto(r.preco)} × ${fr}${emGiro() ? ' (giro)' : ''} — ${fase}` };
@@ -5689,7 +5689,7 @@ contextBridge.executeInMainWorld({
   //  · fora do giro: a margem normal.
   function liquidoMinimo(pokemonId, custo, moeda, margemNormal) {
     if (!(custo > 0)) return 0;
-    if (giroTotal()) return custo * (1 - perdaGiroTotal());   // 🌀 6.63
+    if (giroTotal()) return custo * 1.05;   // 🌀 6.66: no giro total o anúncio ENTRA com lucro (custo + 5%); a perda só vem depois de horas sem vender (reajuste)
     const o = pokemonId != null && E.ops.find((x) => x.tipo === 'compra' && x.pokemonId != null && String(x.pokemonId) === String(pokemonId));
     if (o && /sniper/.test(o.motivo || '') && !/casa/.test(o.motivo || '')) return custo + Math.max(custo * 0.15, (moeda === 'orb' ? CFG.snipeLucroMinGemas : CFG.snipeLucroMin) * 0.5);   // 5.67: +15% (era +5%)
     if (emGiro()) return Math.max(custo * Math.max(1.15, 1 + CFG.giroMargem), custo + (moeda === 'orb' ? 10 : 2_000_000));
@@ -5923,9 +5923,12 @@ contextBridge.executeInMainWorld({
       // 👥 5.92: veio de outra conta sua — preço justo nas primeiras 24 h, depois até 90% do justo (o valor da transferência não conta)
       if (a.tipo === 'pokemon' && semCusto && alvo.justo && compraDeIrma(a.pokemonId)) piso = Math.round(alvo.justo * (ag - desdeQuando(a) > 24 * 3600_000 ? 0.9 : 1));
       if (a.tipo === 'pokemon' && !semCusto && a.moeda === 'gold' && E.baratoPk?.[String(a.pokemonId)]) piso = Math.ceil(c.custo / (1 - COMISSAO) * 1.05);   // 🪙 casa barata
-      if (gpA) { piso = giroTotal() ? precoParaLiquido(gpA.custo * (1 - perdaGiroTotal()), 'orb', 'pokemon') : pisoGemaParada(gpA.custo); if (alvo.shiny) alvo = { ...alvo, shiny: false }; }
+      const shA = !!a.ficha?.shiny, gTA = giroTotal() && a.tipo === 'pokemon' && !shA, perdaOk = gTA && hPar >= (CFG.giroTotalPerdaApos ?? 3);
+      if (gpA) { piso = perdaOk ? precoParaLiquido(gpA.custo * (1 - perdaGiroTotal()), 'orb', 'pokemon') : pisoGemaParada(gpA.custo); if (alvo.shiny) alvo = { ...alvo, shiny: false }; }
       // 🌀 6.63 giro total: custo conhecido → aceita até giroTotalPerda abaixo dele; sem custo → até 50% do justo
-      if (giroTotal() && a.tipo === 'pokemon') piso = !semCusto ? precoParaLiquido(c.custo * (1 - perdaGiroTotal()), a.moeda, tipoV) : alvo.justo ? Math.round(alvo.justo * 0.5) : Math.min(piso, alvo.preco);   // custo pelo livro/compra em Gemas: + comissão + 2%
+      // 🌀 6.66 (o jogador: "por que colocou à venda o Dragonair shiny que snipou por 4800, por 4800?"): shiny fica fora do giro total; e o
+      // anúncio só aceita perda depois de giroTotalPerdaApos horas sem vender — antes disso, custo + 5% (o comprado barato entra com lucro)
+      if (gTA) piso = !semCusto ? precoParaLiquido(c.custo * (perdaOk ? 1 - perdaGiroTotal() : 1.05), a.moeda, tipoV) : alvo.justo ? Math.round(alvo.justo * (perdaOk ? 0.5 : 0.75)) : Math.min(piso, alvo.preco);   // custo pelo livro/compra em Gemas: + comissão + 2%
       if (a.tipo === 'item' && a.moeda === 'orb') { const ex = !dropAuto(a.itemId); const pd = Math.max(pisoDropBoss(a.itemId), ex ? 0 : seguraDropDiaRay(a.itemId)?.alvo || 0, ex ? 0 : tendenciaDrop(a.itemId)?.alvo || 0); if (pd > piso) piso = pd; }   // 💰 6.57: drop vendido para pagar token: só o piso do token   // 📉 6.32: no dia do Rayquaza não desce abaixo do preço dos outros dias   // 👑 6.23: drop de boss só com lucro sobre o token a 9 🔮
       // acima do preço rápido: baixa até ele (nunca abaixo do piso); bem abaixo dele: sobe até ele (está deixando dinheiro na mesa)
       const desce = Math.max(alvo.preco, piso), sobe = !semCusto ? Math.max(alvo.preco, piso) : Math.max(alvo.preco, a.tipo === 'pokemon' ? piso : 0);
@@ -5934,10 +5937,10 @@ contextBridge.executeInMainWorld({
       if (gpA && novo > a.preco && a.preco >= piso) novo = a.preco;
       // 6.04: em Coins o anúncio de pokémon só desce (subia de volta ao "justo" depois de entrar abaixo do menor parecido) — a não ser abaixo do piso
       if (a.tipo === 'pokemon' && a.moeda === 'gold' && novo > a.preco && a.preco >= piso) novo = a.preco;
-      if (giroTotal() && a.tipo === 'pokemon' && novo > a.preco) novo = a.preco;   // 🌀 giro total: só desce
+      if (gTA && novo > a.preco && a.preco >= piso) novo = a.preco;   // 🌀 giro total: só desce (a não ser abaixo do piso)
       if (favSegura && novo < a.preco) { avisoRaro('fav' + a.id, `❤️ ${a.ficha?.nome || E.nomesItens?.[a.itemId] || 'anúncio'}: ${favSegura} favorito(s) — seguro o preço (quem favorita quer comprar)`, 180); continue; }
       // giro: já está no preço rápido e não vendeu em 30+ min → desce mais um degrau, até o piso (sempre com lucro)
-      const gT = giroTotal() && a.tipo === 'pokemon';
+      const gT = gTA;
       if (gT && !favSegura && novo >= a.preco * 0.97 && ag - Math.max(desdeQuando(a), E.editados[a.id] || 0) > 60 * 60_000) { const passo = Math.max(piso, Math.round(a.preco * (1 - (CFG.giroTotalPasso ?? 0.08))), 1); if (passo < a.preco) novo = passo; }   // 🌀 giro total: um degrau por hora até o piso
       else if ((giro || gpA || travada) && !favSegura && !alvo.shiny && novo >= a.preco * 0.97 && ag - desdeQuando(a) > (gpA ? (prazoGemas() ? 2 : 12) : 24) * 3600_000 && (!gpA || ag - ((E.degrauGema ||= {})[a.id] || 0) > 2 * 3600_000) && (!travada || giro || ag - ((E.degrauVit ||= {})[a.id] || 0) > 6 * 3600_000)) {   // 💎 5.96: um degrau a cada 2 h (descia a cada 30 min); 🚪 6.28: vitrine travada, a cada 6 h
         if (gpA) E.degrauGema[a.id] = ag; if (travada) (E.degrauVit ||= {})[a.id] = ag; const passo = Math.max(piso, Math.round(a.preco * (1 - (travada && !giro ? Math.max(0.1, CFG.giroPasso) : CFG.giroPasso))), 1); if (passo < a.preco) novo = passo; }   // só desce
@@ -6250,14 +6253,14 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     let piso = moeda === 'orb' ? precoParaLiquido(liquidoMinimo(pokemonId, custo || 0, 'orb', 1.15) + (cbV ? pensao / cbV : 0), 'orb', 'pokemon') : Math.ceil(((custo || 0) + pensao) / (1 - COMISSAO) * mg);
     // custo desconhecido ou zero (pokémon seu, adotado ou da coleção): não entra abaixo de 90% do justo (75% no giro), igual ao reajuste
     const justoRef = moeda === 'orb' ? (ref?.prc?.justo ?? ref?.preco) : ref?.preco;
-    if (!(custo > 0) && justoRef) piso = Math.max(piso, Math.round(justoRef * (giroTotal() ? 0.5 : emGiro() ? 0.75 : 0.9)));
+    if (!(custo > 0) && justoRef) piso = Math.max(piso, Math.round(justoRef * (emGiro() || (giroTotal() && !shiny) ? 0.75 : 0.9)));
     const gp = moeda === 'orb' && moedaCompra === 'orb' && custo > 0 ? gemaParada(pokemonId) : null;   // 💎 5.92: comprado em Gemas e parado
-    if (gp) piso = giroTotal() ? precoParaLiquido(custo * (1 - perdaGiroTotal()), 'orb', 'pokemon') : pisoGemaParada(custo);
+    if (gp) piso = pisoGemaParada(custo);
     if (barato && custo > 0 && moeda === 'gold') { piso = Math.ceil((custo + pensao) / (1 - COMISSAO) * 1.05); (E.baratoPk ||= {})[String(pokemonId)] = Date.now(); }   // 🪙 6.03 casa barata: custo + comissão + 5%
     // vitrine quase cheia: em Gemas usa o "Vender rápido" do precificador, para girar a vaga
     // vender rápido: em Gemas o "vender rápido" do precificador; em Coins o preço de mercado × fatorRapido; nunca abaixo do piso (custo)
-    const rapido = giroTotal() || !!gp || barato || CFG.vendaRapida || (moeda === 'orb' && ref.rapido && vagasPk().livres <= 1);
-    const girado = giroTotal() || !!gp || barato || Date.now() - (E.primeiroAnuncio?.[String(pokemonId)] || Date.now()) > (moeda === 'gold' ? 6 : 12) * 3600_000;   // 5.79: voltou do giro da vitrine: segue a escada
+    const rapido = (giroTotal() && !shiny) || !!gp || barato || CFG.vendaRapida || (moeda === 'orb' && ref.rapido && vagasPk().livres <= 1);
+    const girado = (giroTotal() && !shiny) || !!gp || barato || Date.now() - (E.primeiroAnuncio?.[String(pokemonId)] || Date.now()) > (moeda === 'gold' ? 6 : 12) * 3600_000;   // 5.79: voltou do giro da vitrine: segue a escada
     const justoSh = girado ? null : moeda === 'orb' ? (ref?.prc?.justo ?? ref?.justo ?? null) : (ref?.como !== 'sniper' ? ref?.preco ?? null : null);   // 5.67: todo pokémon entra no preço justo (antes só shiny)
     const alvoV = justoSh ? justoSh : rapido ? (moeda === 'orb' && ref.rapido ? ref.rapido * fatorGemasAgora() : ref.preco * fatorRapidoAgora()) : ref.preco * CFG.vendaFatorMediana;
     let alvoC = alvoV;
