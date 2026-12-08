@@ -280,7 +280,7 @@ const pkQuando = (ms) => ms ? `${new Date(ms).toLocaleDateString('pt-BR', { day:
 const pkDur = (ms) => { const h = ms / 3600_000; return h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : h < 48 ? `${h.toFixed(h < 10 ? 1 : 0)} h` : `${Math.round(h / 24)} d`; };
 async function pkMercado(root, s, c) {
   if (!pkLivro || Date.now() - pkLivroEm > 60_000) { pkLivro = await window.idle.invoke('poke:pkapp:livro', null).catch(() => []); pkLivroEm = Date.now(); }
-  const L = (pkLivro || []).filter((x) => x.contaId === c.id || x.conta === pkNome(c));
+  const L = (pkLivro || []).filter((x) => (x.contaId === c.id || x.conta === pkNome(c)) && !x.fora);   // 6.63: "fora" = tirado das contas a pedido do jogador
   const vendidos = L.filter((x) => x.venda), abertos = L.filter((x) => !x.venda), prej = vendidos.filter((x) => x.lucro != null && x.lucro < 0);
   const soma = (arr, moeda, f) => arr.filter((x) => (x.venda ? x.venda.moeda : x.moeda) === moeda).reduce((t, x) => t + (f(x) || 0), 0);
   const kp = el('div', 'pk-kpis');
