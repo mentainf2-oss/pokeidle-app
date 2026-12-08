@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.68 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.69 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.68
+// @version      6.69
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.68';
+  const VERSAO_APP = '6.69';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -7141,9 +7141,12 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   // para cada pokémon na casa: o nível (até nivelMaxCasa) em que ele vale mais, pelas vendas da espécie com 3+ vendas no nível.
   // Pega o MENOR nível que chega a 97% do melhor preço (subir além disso é XP gasto à toa). Menos pokémon prontos, cada um valendo mais.
   // nunca abaixo do nível mínimo de venda (500, pedido do jogador: abaixo disso vende devagar)
-  function alvoDoPokemon(p, cid) { const a0 = alvoDoPokemonBase(p, cid), a = emGiro() ? Math.min(a0, CFG.giroNivelMax) : a0; return Math.min(CFG.nivelMaxCasa, Math.max(CFG.nivelMinVenda || 0, a)); }
+  function alvoDoPokemon(p, cid) { if ((p?.shiny || p?.ficha?.shiny) && M._shAgora?.[p.pokemonId] && Date.now() - M._shAgora[p.pokemonId] < 15 * 60_000) return Math.max(1, nivelDeXp(p.xp || 0)); const a0 = alvoDoPokemonBase(p, cid), a = emGiro() ? Math.min(a0, CFG.giroNivelMax) : a0; return Math.min(CFG.nivelMaxCasa, Math.max(CFG.nivelMinVenda || 0, a)); }
   function alvoDoPokemonBase(p, cid) {
     const base = alvoDaCasa(cid);
+    // ✨ 6.69: shiny que vale mais vendendo já (ex.: Dragonair shiny da HrnFarm, que perde valor subindo) sai da casa no nível de agora,
+    // mesmo com o alvo escolhido na compra
+    if (p?.alvoNv && (p.shiny || p.ficha?.shiny)) { try { const fS = p.ficha || fichaDoPokemon(p.pokemonId), nvA = nivelDeXp(p.xp || 0); const m = fS ? melhorNivelShiny(fS, nvA, null) : null; if (m?.agora) { (M._shAgora ||= {})[p.pokemonId] = Date.now(); return Math.max(1, nvA); } } catch {} }
     if (p?.alvoNv) return p.alvoNv;                                   // escolhido na compra (shiny)
     if (!CFG.alvoPorPokemon || !p?.nome) return base;
     M.alvoCache = M.alvoCache || {}; const k = p.pokemonId + ':' + cid, c = M.alvoCache[k];
