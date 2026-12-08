@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.60 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.61 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.60
+// @version      6.61
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.60';
+  const VERSAO_APP = '6.61';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2944,7 +2944,7 @@ contextBridge.executeInMainWorld({
     TRAV.lista.push(it); const lim = Date.now() - 2 * 3600_000; while (TRAV.lista.length > 300 || (TRAV.lista.length && TRAV.lista[0].em < lim)) TRAV.lista.shift();
     if (it.vis && it.ms >= 700 && Date.now() - (TRAV.ultLog[it.quem] || 0) > 15 * 60_000) {
       TRAV.ultLog[it.quem] = Date.now();
-      log(`🧊 a página travou ${(it.ms / 1000).toFixed(1).replace('.', ',')} s — ${/^jogo/.test(it.quem) ? 'foi o próprio jogo' + (it.quem === 'jogo (desenho)' ? ' (desenhando a tela)' : '') + ', não o app' : 'pelo app: ' + it.quem}`, 'info');
+      log(`🧊 a página travou ${(it.ms / 1000).toFixed(1).replace('.', ',')} s — ${/^jogo/.test(it.quem) ? 'foi o próprio jogo' + (it.quem === 'jogo (desenho)' ? ' (desenhando a tela)' : it.quem.startsWith('jogo · ') ? ` (${it.quem.slice(7)})` : '') + ', não o app' : 'pelo app: ' + it.quem}`, 'info');
     }
   }
   const tarefasEm = (a, b) => [...new Set(TRAV.ex.filter((x) => x.ini < b && x.fim > a).map((x) => x.nome))];
@@ -2962,7 +2962,7 @@ contextBridge.executeInMainWorld({
           if (tApp >= Math.max(tJogo, 100)) {
             const top = app.sort((x, z) => z.duration - x.duration)[0], nomes = tarefasEm(e.startTime, e.startTime + e.duration);
             quem = nomes.length ? nomes.join(' + ') : `outra parte do app (${top.sourceFunctionName || top.invoker || '?'})`;
-          } else quem = tJogo >= 100 ? 'jogo' : 'jogo (desenho)';
+          } else if (tJogo >= 100) { const top = jogo.sort((x, z) => z.duration - x.duration)[0]; quem = `jogo · ${String(top.invoker || top.sourceFunctionName || '?').slice(0, 60)}`; } else quem = 'jogo (desenho)';
           anotarTravada(e.startTime, e.duration, quem);
         }
       }).observe({ type: 'long-animation-frame', buffered: true });
@@ -3021,7 +3021,15 @@ contextBridge.executeInMainWorld({
     log(`🙋 ${nome || 'pokémon ' + pid}: é seu (${motivo}) — o app não mexe nele`, 'ok'); persistir();
   }
   // anúncio de pokémon criado pelo app: o registro do app tem a mesma hora (±15 min) do anúncio
-  const anuncioDoApp = (a) => { if (a.tipo !== 'pokemon') return true; const r = E.anunciosPk?.[String(idPkAnuncio(a))]; if (!r) return false; return !a.criadoEm || Math.abs(a.criadoEm - r.em) < 15 * 60_000; };
+  /* 🔧 6.61 (ronda das 03:33): o jogo renova a data do anúncio quando o preço é editado — depois de cada BAIXAR/SUBIR do app a data não
+   * batia mais com o registro e o anúncio virava "seu" (Metagross e Snorlax da HRNF às 03:26, e muito provavelmente o Blaziken da 6.55).
+   * Agora a edição feita pelo app também vale: se a data do anúncio bate com a última edição do app, o registro passa a usar a data nova. */
+  const anuncioDoApp = (a) => {
+    if (a.tipo !== 'pokemon') return true; const r = E.anunciosPk?.[String(idPkAnuncio(a))]; if (!r) return false;
+    if (!a.criadoEm || Math.abs(a.criadoEm - r.em) < 15 * 60_000) return true;
+    const ed = E.editados?.[a.id]; if (ed && Math.abs(a.criadoEm - ed) < 15 * 60_000) { r.em = a.criadoEm; persistir(); return true; }
+    return false;
+  };
   function vigiarDoJogador() {
     for (const a of M.meus || []) if (a.tipo === 'pokemon' && !anuncioDoApp(a) && !doJogador(idPkAnuncio(a)) && (a.criadoEm || 0) > (E.inicioJogadorEm ||= Date.now()) - 60_000) marcarDoJogador(idPkAnuncio(a), a.ficha?.nome, `anunciado por você a ${a.moeda === 'orb' ? fmt(a.preco) + ' 🔮' : curto(a.preco)}`);
     for (const c of E.real?.compras || []) {
@@ -3096,6 +3104,7 @@ contextBridge.executeInMainWorld({
     // 📗 trava final (5.66): editar preço de um pokémon anotado no livro nunca abaixo do que ele custou (com a comissão)
     if (o.t === 'market.editar' && o.preco > 0) { try { const a = (M.meus || []).find((x) => String(x.id) === String(o.id)); const lv = a && a.tipo === 'pokemon' && !compraDeIrma(a.pokemonId) ? livroAberto(a.pokemonId) : null; const cv = lv ? livroConv(lv.custo, lv.moeda, o.moeda) : null;
       if (cv > 0) { const minimo = o.moeda === 'orb' && lv.moeda === 'orb' && gemaParada(a.pokemonId) ? pisoGemaParada(cv) : Math.ceil(cv / (1 - COMISSAO) * (1 + (CFG.lucroMinLivro ?? 0.08))); if (o.preco < minimo) { log(`📗 trava do livro: ${lv.nome} foi comprado por ${curtoM(lv.custo, lv.moeda)} — preço ${curtoM(o.preco, o.moeda)} → ${curtoM(minimo, o.moeda)}`, 'venda'); o = { ...o, preco: minimo }; } } } catch {} }
+    if (o.t === 'market.editar') { try { (E.editados ||= {})[o.id] = Date.now(); persistir(); } catch {} }   // 6.61: toda edição do app fica anotada (anuncioDoApp)
     M.enviandoNosso = true; try { M.ws.send(JSON.stringify(o)); } finally { M.enviandoNosso = false; } return true;
   };
   // espera a vez: intervalo mínimo entre pedidos, teto por minuto e pausa quando o servidor pede calma
@@ -5824,6 +5833,17 @@ contextBridge.executeInMainWorld({
     /* 🔗 6.55 (ronda das 16:17): o Blaziken Nv 850 da HRNF (sniper a 29M) estava 159 h a 296M — o registro do anúncio tinha se perdido e o app
      * passou a tratá-lo como anúncio do jogador (não mexe). Pokémon que o APP comprou (livro aberto que não veio do histórico, ou compra do
      * app) e que não é seu volta a ser do app: refaz o registro com a data do anúncio. */
+    // 🔧 6.61: desfaz o "é seu" que veio de uma edição do próprio app (marcado até 30 min depois de o app editar o preço desse anúncio)
+    for (const a of M.meus) {
+      if (a.tipo !== 'pokemon') continue;
+      const pid = idPkAnuncio(a), mk = pid != null ? (E.pkDoJogador || {})[String(pid)] : null, ed = E.editados[a.id];
+      if (!mk || !/^anunciado por você/.test(mk.motivo || '') || !ed || mk.em < ed || mk.em - ed > 30 * 60_000) continue;
+      delete E.pkDoJogador[String(pid)];
+      const lv = livroAberto(pid);
+      (E.anunciosPk ||= {})[String(pid)] = { pid, nome: `${a.ficha?.nome || mk.nome || 'pokémon'} Nv ~${a.ficha?.level ?? '?'}`, em: a.criadoEm || ag, preco: a.preco, piso: 0, moeda: a.moeda, custo: lv && lv.moeda === a.moeda ? lv.custo : 0, deCasa: false, ficha: a.ficha || null, readotado: true };
+      persistir();
+      log(`🔗 ${a.ficha?.nome || mk.nome || 'pokémon'} Nv ${a.ficha?.level ?? '?'}: não era seu — o app tinha editado o preço e o jogo renovou a data do anúncio; volto a cuidar dele`, 'ok');
+    }
     for (const a of M.meus) {
       if (a.tipo !== 'pokemon' || anuncioDoApp(a)) continue;
       const pid = idPkAnuncio(a); if (pid == null || doJogador(pid)) continue;
@@ -9132,7 +9152,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
