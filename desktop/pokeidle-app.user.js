@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.66
+// @version      6.67
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.66';
+  const VERSAO_APP = '6.67';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -400,7 +400,7 @@
     if (/^(market|csv)\./.test(o.t || '')) { M.reqs.push(Date.now()); M.reqTotal++; }
     // 📗 trava final (5.66): editar preço de um pokémon anotado no livro nunca abaixo do que ele custou (com a comissão)
     if (o.t === 'market.editar' && o.preco > 0) { try { const a = (M.meus || []).find((x) => String(x.id) === String(o.id)); const lv = a && a.tipo === 'pokemon' && !compraDeIrma(a.pokemonId) ? livroAberto(a.pokemonId) : null; const cv = lv ? livroConv(lv.custo, lv.moeda, o.moeda) : null;
-      if (cv > 0) { const minimo = minimoDoLivro(cv, o.moeda, o.moeda === 'orb' && lv.moeda === 'orb' && gemaParada(a.pokemonId)); if (o.preco < minimo) { log(`📗 trava do livro: ${lv.nome} foi comprado por ${curtoM(lv.custo, lv.moeda)} — preço ${curtoM(o.preco, o.moeda)} → ${curtoM(minimo, o.moeda)}`, 'venda'); o = { ...o, preco: minimo }; } } } catch {} }
+      if (cv > 0) { const minimo = minimoDoLivro(cv, o.moeda, o.moeda === 'orb' && lv.moeda === 'orb' && gemaParada(a.pokemonId), !!(a.ficha?.shiny || lv.shiny)); if (o.preco < minimo) { log(`📗 trava do livro: ${lv.nome} foi comprado por ${curtoM(lv.custo, lv.moeda)} — preço ${curtoM(o.preco, o.moeda)} → ${curtoM(minimo, o.moeda)}`, 'venda'); o = { ...o, preco: minimo }; } } } catch {} }
     if (o.t === 'market.editar') { try { (E.editados ||= {})[o.id] = Date.now(); persistir(); } catch {} }   // 6.61: toda edição do app fica anotada (anuncioDoApp)
     M.enviandoNosso = true; try { M.ws.send(JSON.stringify(o)); } finally { M.enviandoNosso = false; } return true;
   };
@@ -2529,6 +2529,14 @@
       const x = { L, venda: r.rapido, justo: r.justo, liq, lucro, horas, porH, conf: r.confianca, familia: r.familia, nFam: r.nFamilia };
       if (!melhor || (custo != null ? porH > melhor.porH : r.rapido > melhor.venda * 1.03)) melhor = x;
     }
+    /* ✨ 6.67 (o jogador: "qual seria o preço justo do Dragonair, ou vale a pena upar?"): o Dragonair shiny Nv 87 valia 10.042 🔮 (justo)
+     * e foi para a casa subir até o Nv 500 — no Nv 438 o precificador dá 4.800. Este cálculo nunca comparava com VENDER JÁ, no nível de
+     * agora. Agora compara: se subir não rende pelo menos 10% a mais que o preço rápido de hoje, a resposta é "vende como está" (agora). */
+    const r0 = nvAgora ? precoPrecificador({ ...fichaMin(f), level: nvAgora }) : null;
+    if (r0?.rapido && (!melhor || melhor.venda < r0.rapido * 1.1)) {
+      const liq = liquidoVenda(r0.rapido, 'orb', 'pokemon');
+      return { L: nvAgora, venda: r0.rapido, justo: r0.justo, liq, lucro: custo != null ? liq - custo : liq, horas: 0, porH: custo != null ? liq - custo : liq, conf: r0.confianca, familia: r0.familia, nFam: r0.nFamilia, agora: true };
+    }
     return melhor;
   }
   // famílias de shiny "úteis": muita venda em 30 dias e vendas no nível alto; ordenadas por volume × ganho ao subir
@@ -2563,7 +2571,7 @@
     for (const a of linhas) {
       const f = a.ficha, m = melhorNivelShiny(f, f.level, a.preco, f.xp ?? null, xpH);
       await new Promise((r) => setTimeout(r, 30));                        // o precificador é pesado: cede a vez ao jogo
-      if (!m || (m.nFam || 0) < CFG.casaShinyVendasMin) continue;                      // família pouco vendida: difícil de revender
+      if (!m || m.agora || (m.nFam || 0) < CFG.casaShinyVendasMin) continue;                      // família pouco vendida: difícil de revender; 6.67: subir não rende mais que vender já
       if (emAndamento(f.nome) >= (CFG.maxPorEspecieShiny || 1) || paradosSemFavorito(f.nome, true)) continue;   // 🔁 5.71: já tenho um desta espécie (ou parado sem favorito)
       if (m.lucro < CFG.casaShinyLucroMin || m.lucro < a.preco * CFG.casaShinyMargemMin) continue;
       if (!melhor || m.porH > melhor.m.porH) melhor = { a, f, m };
@@ -3503,7 +3511,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     // 6.40: captura (sem custo) com 3+ já esperando casa vende como está — a DragonLore mandava 1 Gabite Nv 40 por vez para "esperar casa"
     // a cada 10 min (10 esperando, as 5 casas ocupadas) e ele nunca ia para a vitrine
     const capturaSemCasa = !(custo > 0) && (E.filaCasa || []).filter((x) => String(x.pokemonId) !== String(pokemonId)).length >= 3;
-    if ((nv || ficha?.level || 0) < (CFG.nivelMinVenda || 0) && !esperouCasa && !capturaSemCasa) {   // 5.83: quem já esperou 24 h por casa vende como está
+    const shinyVendeJa = shiny && (() => { try { const f0 = ficha || fichaDoPokemon(pokemonId); return !!(f0 && melhorNivelShiny({ ...f0, shiny: true }, nv || f0.level, custo || null)?.agora); } catch { return false; } })();   // ✨ 6.67
+    if ((nv || ficha?.level || 0) < (CFG.nivelMinVenda || 0) && !esperouCasa && !capturaSemCasa && !shinyVendeJa) {   // 5.83: quem já esperou 24 h por casa vende como está
       E.filaCasa = E.filaCasa || [];
       if (!E.filaCasa.some((x) => String(x.pokemonId) === String(pokemonId))) { E.filaCasa.push({ pokemonId, nome, nv, nota, pot, iv, shiny: !!shiny, ficha: ficha || null, custo: custo || 0, moedaCompra, em: Date.now() }); persistir(); log(`${sim()}🏠 ${nome} Nv ${nv}: não anuncio abaixo do Nv ${CFG.nivelMinVenda} — vai para as casas upar até lá (${E.filaCasa.length} esperando casa)`, 'venda'); }
       return false;
@@ -3565,7 +3574,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     let preco = Math.max(Math.round(alvoC), piso, 1);
     if (deIrma) porque += ' — 👥 veio de outra conta sua: preço justo do mercado, não o da transferência';
     { const lv = deIrma ? null : livroAberto(pokemonId), cv = lv ? livroConv(lv.custo, lv.moeda, moeda) : null;    // 📗 trava: nunca abaixo do custo de compra (já com a comissão)
-      if (cv > 0) { const minimo = minimoDoLivro(cv, moeda, gp && moeda === 'orb'); if (preco < minimo) { porque += ` — subi ao mínimo do livro (comprado por ${curtoM(lv.custo, lv.moeda)})`; preco = minimo; } } }
+      if (cv > 0) { const minimo = minimoDoLivro(cv, moeda, gp && moeda === 'orb', !!shiny); if (preco < minimo) { porque += ` — subi ao mínimo do livro (comprado por ${curtoM(lv.custo, lv.moeda)})`; preco = minimo; } } }
     if (gp) porque += ` — 💎 comprado por ${fmt(Math.round(gp.custo))} 🔮 há ${Math.round((Date.now() - gp.em) / 3600_000)} h: menor preço sem prejuízo (piso ${fmt(piso)} 🔮) para girar as Gemas`;
     else if (justoSh) porque += shiny ? ' — shiny no preço justo' : ' — preço justo nas primeiras 12 h';
     else if (rapido) porque += emGiro() ? ' — giro rápido' : ' — vender rápido';
@@ -3864,7 +3873,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   function giroTotal() { return Date.now() < (Number(CFG.giroTotalAte) || 0); }
   const perdaGiroTotal = () => Math.min(0.5, Math.max(0, Number(CFG.giroTotalPerda ?? 0.15)));
   // o menor preço de anúncio que devolve o custo do livro: normal = custo + comissão + lucroMinLivro; no giro total aceita a perda combinada
-  const minimoDoLivro = (cv, moeda, gp) => giroTotal() ? Math.ceil(cv * (1 - perdaGiroTotal()) / (1 - COMISSAO)) : gp ? pisoGemaParada(cv) : Math.ceil(cv / (1 - COMISSAO) * (1 + (CFG.lucroMinLivro ?? 0.08)));
+  const minimoDoLivro = (cv, moeda, gp, shiny) => giroTotal() && !shiny ? Math.ceil(cv * (1 - perdaGiroTotal()) / (1 - COMISSAO)) : gp ? pisoGemaParada(cv) : Math.ceil(cv / (1 - COMISSAO) * (1 + (CFG.lucroMinLivro ?? 0.08)));
   // giro rápido: 'auto' liga sozinho durante o evento de XP
   function emGiro() {
     // 🏠 6.65 (o jogador: "por que a Fernan está sem nada nas casas"): o giro total da 6.63 ligava este giro também, e ele limita as casas
