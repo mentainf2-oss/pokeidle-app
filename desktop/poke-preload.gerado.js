@@ -2690,7 +2690,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.73 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.74 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2719,7 +2719,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.73
+// @version      6.74
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2749,7 +2749,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.73';
+  const VERSAO_APP = '6.74';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4995,7 +4995,15 @@ contextBridge.executeInMainWorld({
   }
 
   /* --------- 💱 em que moeda vender: o que entra mais, pelo câmbio --------- */
-  const valorGema = () => (cambioImplicito()?.taxa || 0) * (1 + (CFG.premioGemas || 0));
+  /* 🪙 6.74 (o jogador, 08/12 15:47: "tente lucrar o máximo possível de Coins, pois comprar os Boss Tokens por Coins está valendo muito
+   * mais a pena do que por Gemas"): na hora de escolher a moeda de uma venda, a Gema vale o que ela compra de token — se o token sai mais
+   * barato em Coins (ex.: 46M ou 9,5 🔮 → 4,8M por 🔮, abaixo do câmbio geral), a Gema vale menos e o app prefere vender em Coins. */
+  function cambioPeloToken() {
+    if (CFG.coinsPeloToken === false) return null;
+    const c = M.medias[ITEM.TOKEN]?.gold?.media || M.resumo[ITEM.TOKEN]?.minGold, g = M.medias[ITEM.TOKEN]?.orb?.media || M.resumo[ITEM.TOKEN]?.minOrb;
+    return c > 0 && g > 0 ? c / g : null;
+  }
+  const valorGema = () => { const t = cambioImplicito()?.taxa || 0, k = cambioPeloToken(); return (k && t ? Math.min(t, k) : t) * (1 + (CFG.premioGemas || 0)); };
   function moedaVendaPokemon({ nome, nv, nota, pot, iv, shiny, ficha }) {
     const pensao = PENSAO_DIA * CFG.vendaDias;
     const opc = [];
@@ -5490,6 +5498,7 @@ contextBridge.executeInMainWorld({
     if (!E.mig637) { E.mig637 = true; delete E.relBoss; persistir(); }
     if (!E.mig636) { E.mig636 = true; if (E.relBoss) { delete E.relBoss; log('👑 relatório do boss pelo histórico: o cálculo antigo misturava períodos (lucro muito acima do real) — clique em "Calcular agora" na aba Boss', 'ok'); } persistir(); }
     // 🌀 6.63: giro total pedido para HOJE (08/12) — até 00:00 de 09/12 (horário de Brasília); instalado depois disso, não liga
+    if (!CFG.mig674) { CFG.mig674 = true; if (CFG.bossTokenMoeda !== 'ambas') { CFG.bossTokenMoeda = 'ambas'; } if (CFG.tokenPrecoMax > 0 && CFG.tokenPrecoMax < 40_000_000) CFG.tokenPrecoMax = 0; salvarCfg(); log('🪙 Boss Token agora em Coins e em Gemas (o mais barato pelo câmbio); teto em Coins automático; a Gema vale o que compra de token na hora de escolher a moeda da venda (pedido seu: lucrar o máximo de Coins)', 'ok'); }
     if (!CFG.mig673) { CFG.mig673 = true; CFG.nivelMaxCasa = 2000; CFG.compraNivelMax = Math.max(CFG.compraNivelMax || 0, 1500); CFG.giroNivelMax = 2000; salvarCfg(); log('📈 casas sobem até o Nv 2.000, compra para casa até o Nv 1.500 e o giro não corta mais no Nv 500 (pedido seu); cada pokémon vende no nível que dá mais valor por hora de casa', 'ok'); }
     if (!CFG.mig672) { CFG.mig672 = true; if ((CFG.nivelMinVenda || 0) > 0) { CFG.nivelMinVenda = 0; log('📈 sem nível mínimo de venda (era Nv 500, pedido seu): um pokémon só sobe na casa antes de vender se subir valer 30%+ a mais pelo mercado', 'ok'); } salvarCfg(); }
     if (!CFG.mig663) { CFG.mig663 = true; const fim = Date.UTC(2026, 11, 9, 3, 0); if (Date.now() < fim) { CFG.giroTotalAte = fim; log(`🌀 giro total da vitrine até 00:00 (pedido seu): tudo direto no preço rápido com desconto (Coins ×${CFG.giroTotalFator ?? 0.7}, Gemas ×${CFG.giroTotalFatorGemas ?? 0.75}), um degrau por hora, aceitando vender até ${Math.round(perdaGiroTotal() * 100)}% abaixo do custo`, 'ok'); } salvarCfg(); }
@@ -6720,7 +6729,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   // compra todo token anunciado abaixo do teto: lucro esperado do boss (preço de agora dos drops) menos o seu lucro mínimo
   async function comprarTokens() {
     if (Date.now() < (E.tokenPausaAte || 0)) return avisoRaro('tokPausa', `👑 compra de token parada até ${new Date(E.tokenPausaAte).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${E.tokenPausaMotivo || ''}`, 120);
-    const moedas = CFG.bossTokenMoeda === 'ambas' ? ['orb', 'gold'] : [CFG.bossTokenMoeda === 'orb' ? 'orb' : 'gold'];
+    // 🪙 6.74: em 'ambas', compra primeiro na moeda em que o token sai mais barato pelo câmbio (hoje: Coins)
+    const cbT = cambioImplicito()?.taxa || 0, tG = M.resumo[ITEM.TOKEN]?.minOrb || M.medias[ITEM.TOKEN]?.orb?.media || 0, tC = tokenPreco();
+    const moedas = CFG.bossTokenMoeda === 'ambas' ? (cbT && tC && tG && tC / cbT > tG ? ['orb', 'gold'] : ['gold', 'orb']) : [CFG.bossTokenMoeda === 'orb' ? 'orb' : 'gold'];
     if (Date.now() - M.mediasEm > 10 * 60_000) await pedirM({ t: 'market.medias' }, 'medias');
     if (Date.now() - (M.resumoEm || 0) > 2 * 60_000) await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens');
     for (const tm of moedas) {
