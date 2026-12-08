@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.59
+// @version      6.60
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.59';
+  const VERSAO_APP = '6.60';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -140,7 +140,21 @@
     dia: hoje(), gastoHoje: 0, gemasHoje: 0, lucroEstimado: 0, lucroGemas: 0, ultimoCsv: 0, ultimoSnapItens: 0, ultimoClaude: 0,
     regras: [], postos: {}, ultimaPlanilhaHora: 0, boss: { lutas: 0, vitorias: 0, derrotas: 0, duracoes: [], drops: {} }, prey: { dia: null, gasto: 0, hist: [] }, estudoInicio: null, estudoConcluido: false, recomendacoes: [], custosItens: {}, pendentes: {}, ops: [], claudeHist: [], nomesItens: {}, huntSlug: null,
   }, ler('pkapp.estado', {}));
-  const persistir = () => salvar('pkapp.estado', E);
+  /* ⚡ 6.60: o estado (E) era convertido em texto e gravado no disco a cada persistir() — 131 lugares chamam, às vezes várias vezes
+   * no mesmo ciclo. Agora junta: grava no máximo a cada 2 s (e na hora, se a página for fechada/recarregada). Se o navegador recusar
+   * (estado grande demais para o armazenamento), avisa no log em vez de perder o estado calado. */
+  let _persT = null, _persErro = 0;
+  const persistirJa = () => {
+    if (_persT) { clearTimeout(_persT); _persT = null; }
+    let j = ''; try { j = JSON.stringify(E); localStorage.setItem('pkapp.estado', j); _persErro = 0; }
+    catch (e) { if (Date.now() - _persErro > 3600_000) { _persErro = Date.now(); try { log(`⚠️ não consegui guardar o estado da conta (${(j.length / 1e6).toFixed(1)} MB): ${e && e.name}`, 'erro'); } catch {} } }
+    ESTADO_KB = Math.round(j.length / 1024);
+    if (j.length > 2e6 && Date.now() - _persGrande > 6 * 3600_000) { _persGrande = Date.now(); try { log(`📦 o estado da conta está com ${(j.length / 1e6).toFixed(1)} MB (o navegador guarda até ~5 MB)`, 'info'); } catch {} }
+  };
+  let _persGrande = 0;
+  let ESTADO_KB = 0;
+  const persistir = () => { if (!_persT) _persT = setTimeout(persistirJa, 2000); };
+  try { addEventListener('pagehide', persistirJa); addEventListener('beforeunload', persistirJa); } catch {}
   if ((CFG.cfgVersao || 0) < 52) {                                // v5.2: tokens pelo lucro por boss (pedido do jogador: ≥ 2 🔮), nas duas moedas
     CFG.tokenPrecoMaxGemas = 0; CFG.tokenAutoCompra = true; CFG.tokenLucroMinGemas = CFG.tokenLucroMinGemas || 2; CFG.bossTokenMoeda = 'orb';   // em Gemas, como pedido (Coins ficam para as casas; dá para escolher "Coins e Gemas" na aba Boss)
     CFG.cfgVersao = Math.max(CFG.cfgVersao || 0, 52); salvarCfg();
@@ -6327,7 +6341,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
       const r24 = resumoReal(24), r7 = resumoReal(168), cb = cambioImplicito()?.taxa || 0, vg = vagasPk(), bd = (() => { try { return resultadoBossDia(); } catch { return null; } })();
       const rv = (() => { try { return revendasDoApp(7); } catch { return []; } })();
       return JSON.parse(JSON.stringify({
-        trav: (() => { try { const t = travadas(1); return { n: t.n, ms: t.ms, max: t.max, causa: t.causas[0]?.quem || null }; } catch { return null; } })(),
+        trav: (() => { try { const t = travadas(1); return { n: t.n, ms: t.ms, max: t.max, causa: t.causas[0]?.quem || null, estadoKB: ESTADO_KB }; } catch { return null; } })(),
         nick: M.nick || null, vendedorId: meuId(), anuncios: (M.meus || []).map((a) => String(a.id)), versao: VERSAO_APP, ligado: !!M.ligado, simulacao: !!CFG.simulacao, papel: CFG.papel || 'tudo', mod: CFG.mod,
         coins: M.gold ?? null, gemas: M.gemas ?? null, tokens: M.tokens ?? null, gemasHoje: E.gemasHoje, gastoHoje: E.gastoHoje, limiteGemasDia: CFG.gemasMaxPorDia, cambio: cb || null,
         vitrine: { usadas: vg.usadas, livres: vg.livres, fila: (E.filaVenda || []).length, filaCasa: (E.filaCasa || []).length }, giro: (() => { try { return emGiro(); } catch { return false; } })(),
