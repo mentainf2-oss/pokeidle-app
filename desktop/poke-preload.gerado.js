@@ -2690,7 +2690,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.75 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.76 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2719,7 +2719,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.75
+// @version      6.76
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2749,7 +2749,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.75';
+  const VERSAO_APP = '6.76';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2971,7 +2971,10 @@ contextBridge.executeInMainWorld({
     if ((PerformanceObserver.supportedEntryTypes || []).includes('long-animation-frame')) {
       new PerformanceObserver((l) => {
         for (const e of l.getEntries()) {
-          if (e.duration < 300) continue;
+          /* 🧊 6.76: conta só o tempo em que a página ficou de fato TRAVADA (blockingDuration). Com a janela da conta escondida/coberta o
+           * navegador não desenha, e um "quadro" chegava a durar 1–3 min sem travar nada (18:02 de 08/12: 26–182 s em todas as contas). */
+          const dur = typeof e.blockingDuration === 'number' ? e.blockingDuration : e.duration;
+          if (dur < 300) continue;
           const sc = [...(e.scripts || [])], app = sc.filter((x) => !/^(https?|blob|chrome|devtools|chrome-extension):/.test(x.sourceURL || '')), jogo = sc.filter((x) => !app.includes(x));
           const tApp = app.reduce((t, x) => t + x.duration, 0), tJogo = jogo.reduce((t, x) => t + x.duration, 0);
           let quem;
@@ -2979,7 +2982,7 @@ contextBridge.executeInMainWorld({
             const top = app.sort((x, z) => z.duration - x.duration)[0], nomes = tarefasEm(e.startTime, e.startTime + e.duration);
             quem = nomes.length ? nomes.join(' + ') : `outra parte do app (${top.sourceFunctionName || top.invoker || '?'})`;
           } else if (tJogo >= 100) { const top = jogo.sort((x, z) => z.duration - x.duration)[0]; quem = `jogo · ${String(top.invoker || top.sourceFunctionName || '?').slice(0, 60)}`; } else quem = 'jogo (desenho)';
-          anotarTravada(e.startTime, e.duration, quem);
+          anotarTravada(e.startTime, dur, quem);
         }
       }).observe({ type: 'long-animation-frame', buffered: true });
       loaf = true;
