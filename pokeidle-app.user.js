@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.58
+// @version      6.59
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.58';
+  const VERSAO_APP = '6.59';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -221,17 +221,42 @@
   const marcaTarefa = (nome) => { const r = { nome, ini: performance.now(), fim: Infinity }; TRAV.ex.push(r); if (TRAV.ex.length > 120) TRAV.ex.splice(0, TRAV.ex.length - 120); return r; };
   async function medirTarefa(nome, fn) { const r = marcaTarefa(nome); try { return await fn(); } finally { r.fim = performance.now(); } }
   function medirSync(nome, fn) { const r = marcaTarefa(nome); try { return fn(); } finally { r.fim = performance.now(); } }
+  function anotarTravada(a, dur, quem) {
+    const it = { em: Math.round(Date.now() - (performance.now() - a)), ms: Math.round(dur), quem, vis: document.visibilityState === 'visible' };
+    TRAV.lista.push(it); const lim = Date.now() - 2 * 3600_000; while (TRAV.lista.length > 300 || (TRAV.lista.length && TRAV.lista[0].em < lim)) TRAV.lista.shift();
+    if (it.vis && it.ms >= 700 && Date.now() - (TRAV.ultLog[it.quem] || 0) > 15 * 60_000) {
+      TRAV.ultLog[it.quem] = Date.now();
+      log(`🧊 a página travou ${(it.ms / 1000).toFixed(1).replace('.', ',')} s — ${/^jogo/.test(it.quem) ? 'foi o próprio jogo' + (it.quem === 'jogo (desenho)' ? ' (desenhando a tela)' : '') + ', não o app' : 'pelo app: ' + it.quem}`, 'info');
+    }
+  }
+  const tarefasEm = (a, b) => [...new Set(TRAV.ex.filter((x) => x.ini < b && x.fim > a).map((x) => x.nome))];
+  /* 🧊 6.59: com o "long-animation-frame" o navegador diz QUAL script segurou a página (o do jogo vem de um endereço da web; o do app não
+   * tem endereço) — a travada vai para o app só quando foi o código do app; antes, uma tarefa do app que só esperava a rede levava a culpa. */
+  let loaf = false;
   try {
-    new PerformanceObserver((l) => {
+    if ((PerformanceObserver.supportedEntryTypes || []).includes('long-animation-frame')) {
+      new PerformanceObserver((l) => {
+        for (const e of l.getEntries()) {
+          if (e.duration < 300) continue;
+          const sc = [...(e.scripts || [])], app = sc.filter((x) => !/^(https?|blob|chrome|devtools|chrome-extension):/.test(x.sourceURL || '')), jogo = sc.filter((x) => !app.includes(x));
+          const tApp = app.reduce((t, x) => t + x.duration, 0), tJogo = jogo.reduce((t, x) => t + x.duration, 0);
+          let quem;
+          if (tApp >= Math.max(tJogo, 100)) {
+            const top = app.sort((x, z) => z.duration - x.duration)[0], nomes = tarefasEm(e.startTime, e.startTime + e.duration);
+            quem = nomes.length ? nomes.join(' + ') : `outra parte do app (${top.sourceFunctionName || top.invoker || '?'})`;
+          } else quem = tJogo >= 100 ? 'jogo' : 'jogo (desenho)';
+          anotarTravada(e.startTime, e.duration, quem);
+        }
+      }).observe({ type: 'long-animation-frame', buffered: true });
+      loaf = true;
+    }
+  } catch {}
+  try {
+    if (!loaf) new PerformanceObserver((l) => {
       for (const e of l.getEntries()) {
         if (e.duration < 300) continue;
-        const a = e.startTime, b = a + e.duration, quem = [...new Set(TRAV.ex.filter((x) => x.ini < b && x.fim > a).map((x) => x.nome))];
-        const it = { em: Math.round(Date.now() - (performance.now() - a)), ms: Math.round(e.duration), quem: quem.length ? quem.join(' + ') : 'jogo', vis: document.visibilityState === 'visible' };
-        TRAV.lista.push(it); const lim = Date.now() - 2 * 3600_000; while (TRAV.lista.length > 300 || (TRAV.lista.length && TRAV.lista[0].em < lim)) TRAV.lista.shift();
-        if (it.vis && it.ms >= 700 && Date.now() - (TRAV.ultLog[it.quem] || 0) > 15 * 60_000) {
-          TRAV.ultLog[it.quem] = Date.now();
-          log(`🧊 a página travou ${(it.ms / 1000).toFixed(1).replace('.', ',')} s — ${it.quem === 'jogo' ? 'nada do app rodava (foi o próprio jogo)' : 'durante: ' + it.quem}`, 'info');
-        }
+        const quem = tarefasEm(e.startTime, e.startTime + e.duration);
+        anotarTravada(e.startTime, e.duration, quem.length ? quem.join(' + ') : 'jogo');
       }
     }).observe({ type: 'longtask', buffered: true });
   } catch {}
@@ -1120,7 +1145,8 @@
    * Usa as vendas em Gemas dos últimos 30 dias: curva do mercado por Poder no PvE (Nv 100), nota e nível, mais as
    * vendas parecidas da mesma família. Devolve Vender rápido (1º quartil), Preço justo (mediana) e Esperar (3º quartil). */
   const PRC = (() => {
-    const BASE_URL = 'https://briaoale.github.io/precificador-pokemon/';
+    // 🔧 6.59: o site mudou para briaoale.github.io/tools/ em 07/12 (o endereço antigo dá 404 nos dados) — tenta o novo e, se falhar, o antigo
+    const BASES = ['https://briaoale.github.io/tools/', 'https://briaoale.github.io/precificador-pokemon/'];
     const KEYS = ['hp', 'atk', 'def', 'spAtk', 'spDef', 'speed'];
     const on = (v) => v === true || v === 1 || v === 'true';
     // --- pve-power.js
@@ -1407,7 +1433,9 @@
         const cache = forcar ? null : await lerCache();
         if (cache && Date.now() - cache.em < 6 * 3600_000) { precosTxt = cache.precos; espTxt = cache.especies; S.em = cache.em; }
         else {
-          [precosTxt, espTxt] = await Promise.all([baixar(BASE_URL + 'precos.json'), baixar(BASE_URL + 'catalogo/especies.js')]);
+          let ult = null;
+          for (const B of BASES) { try { [precosTxt, espTxt] = await Promise.all([baixar(B + 'precos.json'), baixar(B + 'catalogo/especies.js')]); ult = null; break; } catch (e) { ult = e; } }
+          if (ult) throw ult;
           S.em = Date.now(); salvarCache({ k: 'precificador', em: S.em, precos: precosTxt, especies: espTxt });
         }
         const i = espTxt.indexOf('['), j = espTxt.lastIndexOf(']');           // o catálogo é JS: lê só a lista, como JSON
@@ -1436,7 +1464,7 @@
         familias.push({ nome, vendas: rs.length, baixo, nB: lo.length, alto, nA: hi.length, nvBaixo: Math.round(med(lo.map((r) => r.level))), nvAlto: Math.round(med(hi.map((r) => r.level))), ganho: alto - baixo });
       }
       familias.sort((x, y) => y.ganho - x.ganho);
-      const ats = S.ord.s.map((r) => r.at), dias = ats.length ? Math.max(1, (Math.max(...ats) - Math.min(...ats)) / DAY_MS) : 30;
+      const ats = S.ord.s.map((r) => r.at), dias = ats.length ? Math.max(1, (maiorDe(ats, (x) => x) - menorDe(ats, (x) => x)) / DAY_MS) : 30;
       const r = { faixas, familias, nShiny: S.ord.s.length, nNormal: S.ord.n.length, dias };
       S.resumoSh = { de: S.rows, r }; return r;
     }
@@ -1625,7 +1653,7 @@
     const por = {};
     for (const v of M.base) { const k = v.nome + '|' + faixaDe(v.nv); (por[k] ??= []).push(v.preco); }
     const L = [['especie', 'faixa_nivel', 'vendas', 'mediana', 'min', 'max'].join(';')];
-    for (const [k, a] of Object.entries(por).sort()) { const [n, f] = k.split('|'); L.push([n, f, a.length, Math.round(mediana(a)), Math.min(...a), Math.max(...a)].join(';')); }
+    for (const [k, a] of Object.entries(por).sort()) { const [n, f] = k.split('|'); L.push([n, f, a.length, Math.round(mediana(a)), menorDe(a, (x) => x), maiorDe(a, (x) => x)].join(';')); }
     L.push('', 'curva_de_nivel;vendas;mediana;horas_casa_40pct;lucro;lucro_por_hora');
     for (const c of curvaNivel()) L.push([c.faixa, c.vendas, Math.round(c.mediana || 0), (c.horas || 0).toFixed(1), Math.round(c.lucro || 0), Math.round(c.porHora || 0)].join(';'));
     L.push('', 'ranking_para_upar;mediana_baixo;mediana_alto;lucro');
@@ -4653,7 +4681,7 @@ Recomende compras SOMENTE dentro de interesses_do_jogador (listas vazias = qualq
     }).sort((a, z) => z.vendas - a.vendas).slice(0, 40);
     const porItem = {};
     for (const v of it) (porItem[`${v.nome}|${v.moeda}`] ??= []).push(v);
-    const itens = Object.entries(porItem).map(([k, a]) => { const [nome, moeda] = k.split('|'); const u = a.map((v) => v.unitario); return { nome, moeda, vendas: a.length, unidades: a.reduce((s, v) => s + v.qtd, 0), mediana: Math.round(mediana(u)), min: Math.round(Math.min(...u)), max: Math.round(Math.max(...u)) }; }).sort((a, z) => z.vendas - a.vendas).slice(0, 40);
+    const itens = Object.entries(porItem).map(([k, a]) => { const [nome, moeda] = k.split('|'); const u = a.map((v) => v.unitario); return { nome, moeda, vendas: a.length, unidades: a.reduce((s, v) => s + v.qtd, 0), mediana: Math.round(mediana(u)), min: Math.round(menorDe(u, (x) => x)), max: Math.round(maiorDe(u, (x) => x)) }; }).sort((a, z) => z.vendas - a.vendas).slice(0, 40);
     const trajetoria = {};
     for (const sn of snaps) { const nome = E.nomesItens[sn.itemId] || sn.itemId; if (/Stone$/.test(nome)) continue; (trajetoria[nome] ??= []).push([new Date(sn.em - BRT).toISOString().slice(11, 16), sn.min]); }
     return {
