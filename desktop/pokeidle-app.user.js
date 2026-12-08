@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.64
+// @version      6.65
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.64';
+  const VERSAO_APP = '6.65';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2769,7 +2769,9 @@
         const nf = notaFinal(p), fraca = CFG.soNotaBoaColecao !== false && nf != null && nf < 3.5;
         if (ag - E.vistoSolto[k] < 6 * 3600_000 || nCapt >= 2 || (!fraca && preEvoBoa(p))) continue;
         if (vagaLivre == null) { const v = vagasPk(); vagaLivre = v.livres - v.aCaminho - v.reserva; }
-        if (vagaLivre - nCapt <= 0) continue;
+        // 🧹 6.65: no giro total a captura fraca (nota < 3,5 na evolução final) entra na fila de venda mesmo com a vitrine cheia — a vitrine
+        // gira rápido hoje e a coleção estava enchendo de Garchomp fraco na Fernan
+        if (vagaLivre - nCapt <= 0 && !(fraca && giroTotal() && (E.filaVenda || []).length < 8)) continue;
         const ivc = Object.values(p.ivs || {}).reduce((a, b) => a + b, 0), ref = precoMercado(p.nome, Math.max(50, p.level || 100), p.nota, p.potencia, ivc);
         if (!ref || ref.n < 3 || !/espécie/.test(ref.como) || ref.preco < (fraca ? 1 : (CFG.venderCapturaMin ?? 15_000_000))) continue;
         captura = true; nCapt++;
@@ -3862,7 +3864,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   const minimoDoLivro = (cv, moeda, gp) => giroTotal() ? Math.ceil(cv * (1 - perdaGiroTotal()) / (1 - COMISSAO)) : gp ? pisoGemaParada(cv) : Math.ceil(cv / (1 - COMISSAO) * (1 + (CFG.lucroMinLivro ?? 0.08)));
   // giro rápido: 'auto' liga sozinho durante o evento de XP
   function emGiro() {
-    const on = giroTotal() || CFG.giro === 'sempre' || (CFG.giro === 'auto' && !!eventoXp());
+    // 🏠 6.65 (o jogador: "por que a Fernan está sem nada nas casas"): o giro total da 6.63 ligava este giro também, e ele limita as casas
+    // ao Nv 500 — os pokémon Nv 800+ saíram como "prontos" e nenhum novo cabia. O giro total agora mexe só no preço da vitrine.
+    const on = CFG.giro === 'sempre' || (CFG.giro === 'auto' && !!eventoXp());
     if (on !== M.giroAntes) { if (M.giroAntes !== undefined || on) log(on ? `🌀 giro rápido ligado${CFG.giro === 'auto' ? ' (evento de XP)' : ''}: vende a ${Math.round(CFG.giroFator * 100)}% do mercado, casas até Nv ${CFG.giroNivelMax}, lucro mínimo menor` : '🌀 giro rápido desligado: volta ao preço e ao lucro normais', 'ok'); M.giroAntes = on; }
     return on;
   }
@@ -3947,7 +3951,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     for (const a of M.meus) {
       const c = custoDoAnuncio(a); if (!c || !(c.custo > 0)) continue;
       const liq = liquidoVenda(a.preco, a.moeda, a.tipo === 'pokemon' ? 'pokemon' : 'item') / (a.tipo === 'item' ? 1 : 1);
-      if (liq < c.custo * 0.98) achados.push(`${a.ficha?.nome || E.nomesItens[a.itemId] || 'anúncio'} a ${curtoM(a.preco, a.moeda)} paga menos que o custo (~${curtoM(Math.round(c.custo), a.moeda)})`);
+      if (liq < c.custo * 0.98 * (giroTotal() && a.tipo === 'pokemon' ? 1 - perdaGiroTotal() : 1)) achados.push(   // 🌀 6.65: no giro total, a perda combinada (até 15%) não é alerta
+        `${a.ficha?.nome || E.nomesItens[a.itemId] || 'anúncio'} a ${curtoM(a.preco, a.moeda)} paga menos que o custo (~${curtoM(Math.round(c.custo), a.moeda)})`);
     }
     for (const [k, c] of Object.entries(E.custosItens || {})) {
       if (!c?.custoMedio || !c.qtd) continue; const [id, m] = k.split(':'); const moeda = m === 'orb' ? 'orb' : 'gold';
