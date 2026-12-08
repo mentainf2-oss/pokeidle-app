@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.70 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.71 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.70
+// @version      6.71
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.70';
+  const VERSAO_APP = '6.71';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5111,7 +5111,28 @@ contextBridge.executeInMainWorld({
       if (livre && CFG.casaDaColecao && encherComColecao(key, cid)) continue;   // primeiro um pokémon que já é seu
       if ((livre || !p.bot) && await comprarShinyParaUpar(key, cid)) continue;
       if (livre || !p.bot) await comprarParaUpar(key, cid);
+      // 🏠 6.71 (o jogador: "não deixe a Fernan sem poke nas casas"): se a casa segue vazia 20 min depois de tentar coleção e compra,
+      // entra o pokémon da fila ou da coleção que mais ganha valor subindo (mesmo nota < 3,5 — com o XP alto qualquer nível vale algo)
+      const pAgora = E.postos[key];
+      if (!pAgora?.pokemonId) { E.casaVaziaDesde ||= {}; E.casaVaziaDesde[key] ||= Date.now(); if (Date.now() - E.casaVaziaDesde[key] > (CFG.casaVaziaMaxMin ?? 20) * 60_000) encherQualquer(key, cid); }
+      else if (E.casaVaziaDesde?.[key]) { delete E.casaVaziaDesde[key]; persistir(); }
     }
+  }
+  function encherQualquer(key, cid) {
+    if (CFG.casaNuncaVazia === false || CFG.simulacao) return false;
+    const ocupados = new Set([...Object.keys(E.pkDoJogador || {}), ...Object.entries(E.casaFalhas || {}).filter(([, n]) => n > 2).map(([k]) => k), ...Object.values(E.postos).filter(Boolean).map((p) => p.pokemonId), ...M.meus.map((a) => a.pokemonId), ...Object.keys(E.anunciosPk || {}), M.activeId].filter((x) => x != null).map(String));
+    const ivDe = (p) => Object.values(p.ivs || {}).reduce((x, y) => x + y, 0), maxC = CFG.nivelMaxCasa || 1000;
+    const cands = (M.pokemons || []).filter((p) => p.slot == null && !p.shiny && !p.heldItemId && !ocupados.has(String(p.id)) && !doJogador(p.id) && (p.level || 0) < maxC - 50 && !(CFG.evitarOutland && ehOutland(p)))
+      .map((p) => { const nv = p.level || 1, alvo = Math.min(maxC, nv + (CFG.passoReupar ?? 250)), a0 = precoMercado(p.nome, Math.max(50, nv), p.nota, p.potencia, ivDe(p)), a1 = precoMercado(p.nome, alvo, p.nota, p.potencia, ivDe(p)); return { p, alvo, ganho: (a1?.preco || 0) - (a0?.preco || 0), naFila: (E.filaVenda || []).some((x) => String(x.pokemonId) === String(p.id)) }; })
+      .sort((a, z) => z.ganho - a.ganho || (a.p.level || 0) - (z.p.level || 0));
+    if (!cands.length) { if (!M._avisoCasaVazia?.[key] || Date.now() - M._avisoCasaVazia[key] > 3600_000) { (M._avisoCasaVazia ||= {})[key] = Date.now(); log(`🏠 casa ${cid}: vazia e não achei nenhum pokémon na coleção para pôr (nem para comprar) — vou tentando`, 'info'); } return false; }
+    const { p, alvo, ganho, naFila } = cands[0];
+    log(`🏠 casa ${cid}: vazia há ${Math.round((Date.now() - E.casaVaziaDesde[key]) / 60000)} min — coloco ${p.nome} Nv ${p.level} (nota ${Number(p.nota || 0).toFixed(2)}${naFila ? ', estava na fila de venda' : ''}) para subir até o Nv ${alvo}${ganho > 0 ? ` (+${curto(ganho)} de valor)` : ''}`, 'ok');
+    registrarNoPosto({ pokemonId: p.id, nome: p.nome, nv: p.level, xp: p.xp, nota: p.nota, pot: p.potencia, iv: ivDe(p), ficha: fichaMin(p), preco: custoConhecido(p.id), moeda: 'gold', casaKey: key });
+    if (E.postos[key]) { E.postos[key].alvoNv = alvo; E.postos[key].bot = true; }
+    if (naFila) E.filaVenda = (E.filaVenda || []).filter((y) => String(y.pokemonId) !== String(p.id));
+    delete E.casaVaziaDesde[key]; persistir();
+    return true;
   }
   // casa vazia: coloca o pokémon da sua coleção que mais ganha valor até o nível-alvo (vendável: nota 3,5+, shiny ou P5)
   function custoConhecido(pid) {
