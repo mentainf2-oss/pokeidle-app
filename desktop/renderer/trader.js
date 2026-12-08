@@ -459,7 +459,8 @@ async function pkRelBoss(root, c) {
     corpo.append(el('p', 'tip', `Histórico do jogo desde ${pkQuando(r.desde)}${r.historicoCurto ? ' (é o que o jogo guarda)' : ''} · calculado ${pkQuando(r.em)}. Recebido já sem a comissão de 15%; Coins convertidos pelo câmbio de ${r.cambio ? pkFmt(Math.round(r.cambio)) : '?'} por Gema. Tokens usados = comprados − revendidos − ${pkFmt(t.noInventario)} no inventário; o custo deles vai pelo preço médio. Drops que você tirou antes do primeiro token comprado também entram.`));
   }
   await atualizar();
-  clearInterval(pkRelTimer); pkRelTimer = setInterval(atualizar, 4000);
+  // 🧊 6.58: só com a página do Painel na tela — antes seguia pedindo à conta a cada 4 s com o jogo aberto
+  clearInterval(pkRelTimer); pkRelTimer = setInterval(() => { if (page === 'trader' && !document.hidden) atualizar(); }, 4000);
 }
 
 // ---------- 🪞 Abas do painel antigo (Compras, Casas, Lucro, Boss, Análise, Claude, e Config/Início em Ajustes) ----------
@@ -520,6 +521,9 @@ async function pkEspelho(root, c, grupo) {
   clearInterval(pkEspTimer);
   pkEspTimer = setInterval(async () => {
     if (!document.body.contains(corpo)) { clearInterval(pkEspTimer); return; }
+    // 🧊 6.58: o Painel some quando você vai para o jogo, mas continuava redesenhando a aba da conta a cada 5 s (no Mercado do boss, um
+    // cálculo de 100 mil vendas) — o jogo travava. Agora só atualiza com o Painel na tela.
+    if (page !== 'trader' || document.hidden) return;
     if (corpo.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
     const r = await window.idle.invoke('poke:pkapp:espelho', c.id, sub).catch(() => null); if (r && document.body.contains(corpo)) pintarEsp(r);
   }, 5000);

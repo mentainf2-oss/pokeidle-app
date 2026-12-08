@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.57
+// @version      6.58
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.57';
+  const VERSAO_APP = '6.58';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -213,6 +213,32 @@
     M.log.length = Math.min(M.log.length, 250);
     console.log('[PKApp]', msg); pintarLog();
     try { catalogar(msg, tipo); } catch {}
+  }
+  /* 🧊 6.58 (o jogador: "veja por que está travando o game"): o navegador avisa cada tarefa que segurou a página por mais de 50 ms;
+   * as de 300 ms+ ficam guardadas (2 h) com o que o app estava fazendo naquela hora — se nada do app rodava, a travada foi do próprio jogo.
+   * Na tela (conta visível), travadas de 700 ms+ vão para o log (uma por causa a cada 15 min). */
+  const TRAV = { ex: [], lista: [], ultLog: {} };
+  const marcaTarefa = (nome) => { const r = { nome, ini: performance.now(), fim: Infinity }; TRAV.ex.push(r); if (TRAV.ex.length > 120) TRAV.ex.splice(0, TRAV.ex.length - 120); return r; };
+  async function medirTarefa(nome, fn) { const r = marcaTarefa(nome); try { return await fn(); } finally { r.fim = performance.now(); } }
+  function medirSync(nome, fn) { const r = marcaTarefa(nome); try { return fn(); } finally { r.fim = performance.now(); } }
+  try {
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) {
+        if (e.duration < 300) continue;
+        const a = e.startTime, b = a + e.duration, quem = [...new Set(TRAV.ex.filter((x) => x.ini < b && x.fim > a).map((x) => x.nome))];
+        const it = { em: Math.round(Date.now() - (performance.now() - a)), ms: Math.round(e.duration), quem: quem.length ? quem.join(' + ') : 'jogo', vis: document.visibilityState === 'visible' };
+        TRAV.lista.push(it); const lim = Date.now() - 2 * 3600_000; while (TRAV.lista.length > 300 || (TRAV.lista.length && TRAV.lista[0].em < lim)) TRAV.lista.shift();
+        if (it.vis && it.ms >= 700 && Date.now() - (TRAV.ultLog[it.quem] || 0) > 15 * 60_000) {
+          TRAV.ultLog[it.quem] = Date.now();
+          log(`🧊 a página travou ${(it.ms / 1000).toFixed(1).replace('.', ',')} s — ${it.quem === 'jogo' ? 'nada do app rodava (foi o próprio jogo)' : 'durante: ' + it.quem}`, 'info');
+        }
+      }
+    }).observe({ type: 'longtask', buffered: true });
+  } catch {}
+  function travadas(horas = 2) {
+    const lim = Date.now() - horas * 3600_000, L = TRAV.lista.filter((x) => x.em >= lim), por = {};
+    for (const x of L) { const k = x.quem, e = (por[k] ||= { quem: k, n: 0, ms: 0, max: 0 }); e.n++; e.ms += x.ms; e.max = Math.max(e.max, x.ms); }
+    return { n: L.length, ms: L.reduce((t, x) => t + x.ms, 0), max: L.reduce((m, x) => Math.max(m, x.ms), 0), causas: Object.values(por).sort((a, z) => z.ms - a.ms), ultimas: L.slice(-15) };
   }
   // 📚 catálogo: toda decisão do app fica guardada com o motivo (o texto do log já traz o porquê), por 4 dias
   const DEC = (() => { const L = ler('pkapp.decisoes', []); return Array.isArray(L) ? L : []; })();
@@ -479,7 +505,9 @@
       .sort((a, z) => a[1].em - z[1].em);                            // a mais antiga primeiro: as confirmações chegam na ordem das compras
     return c.length ? { ...c[0][1], _k: c[0][0] } : null;
   }
-  const norm2 = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/✨/g, '').toLowerCase().trim();
+  // ⚡ 6.58: com memória — era chamada 2–3× por venda em laços de 100 mil+ (normalize + 2 regex por linha travava o jogo)
+  const _norm2 = new Map();
+  const norm2 = (t) => { const k = String(t || ''); let r = _norm2.get(k); if (r === undefined) { r = k.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/✨/g, '').toLowerCase().trim(); if (_norm2.size > 20000) _norm2.clear(); _norm2.set(k, r); } return r; };
   function aoEvento(e) {
     if (!e?.k) return;
     const agoraEv = Date.now();
@@ -535,15 +563,33 @@
     };
     r.onsuccess = () => { DB.db = r.result; res(); }; r.onerror = () => res();
   });
-  const gravar = (store, linhas) => { if (!DB.db) return; const st = DB.db.transaction(store, 'readwrite').objectStore(store); for (const v of linhas) st.put(v); };
-  // ⚡ 6.42: só as linhas desde `t` (pelo índice da data); sem índice, cai no getAll + filtro de antes
-  const tudoDesde = (store, t) => new Promise((res) => {
-    if (!DB.db) return res([]);
-    try { const os = DB.db.transaction(store).objectStore(store); if (!os.indexNames.contains('em')) throw 0; const r = os.index('em').getAll(IDBKeyRange.lowerBound(Number(t) || 0)); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); }
-    catch { tudo(store).then((a) => res(a.filter((x) => (x.em || 0) >= (Number(t) || 0)))); }
-  });
+  const gravar = (store, linhas) => { if (!DB.db) return; delete _lido[store]; const st = DB.db.transaction(store, 'readwrite').objectStore(store); for (const v of linhas) st.put(v); };
+  /* ⚡ 6.42: só as linhas desde `t` (pelo índice da data); sem índice, cai no getAll + filtro de antes.
+   * 🐢 6.58 (o jogador: "veja por que está travando o game"): 14 dias de vendas (100 mil+ linhas) num getAll só travavam a página
+   * por segundos (o navegador copia tudo de uma vez). Agora lê em fatias de 6 h, devolvendo a vez ao jogo entre elas, e guarda a
+   * leitura por 90 s (o Mercado do boss, o estudo do Rayquaza e o recentesOrb liam a mesma coisa em seguida). */
+  const folga = () => new Promise((r) => { try { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); } catch { setTimeout(r, 0); } });
+  const _lido = {};
+  const lerFaixa = (store, a, b) => new Promise((res) => { try { const r = DB.db.transaction(store).objectStore(store).index('em').getAll(IDBKeyRange.bound(a, b, false, true)); r.onsuccess = () => res(r.result || []); r.onerror = () => res([]); } catch { res([]); } });
+  async function tudoDesde(store, t) {
+    if (!DB.db) return [];
+    t = Number(t) || 0;
+    const c = _lido[store], ag = Date.now();
+    if (c && ag - c.em < 90_000 && c.t <= t) return c.t === t ? c.linhas.slice() : c.linhas.filter((x) => x.em >= t);
+    let temIdx = false; try { temIdx = DB.db.transaction(store).objectStore(store).indexNames.contains('em'); } catch {}
+    if (!temIdx) { const a = await tudo(store); return a.filter((x) => (x.em || 0) >= t); }
+    const out = [], passo = 6 * 3600_000, fim = ag + 86400_000;   // + 1 dia: relógio adiantado de alguma conta
+    let a = t;
+    if (!t) { const r = await lerFaixa(store, 0, ag - 31 * 86400_000); for (const x of r) out.push(x); a = ag - 31 * 86400_000; await folga(); }
+    for (; a < fim; a += passo) { const r = await lerFaixa(store, a, Math.min(a + passo, fim)); for (const x of r) out.push(x); await folga(); }
+    { const r = await lerFaixa(store, fim, Infinity); for (const x of r) out.push(x); }
+    if (t >= ag - 16 * 86400_000) _lido[store] = { t, em: Date.now(), linhas: out.slice() };
+    return out;
+  }
   // ⚡ 6.42: apaga do banco o que tem mais de 35 dias (ninguém usa mais que 30) — o banco só crescia
-  async function podarBanco() {
+  // 🧊 6.58: medido (travadas) e um por vez
+  function podarBanco() { if (M._run_podarBanco) return M._run_podarBanco; const p = medirTarefa('limpeza do banco', () => podarBanco0()); M._run_podarBanco = p; const f = () => { if (M._run_podarBanco === p) M._run_podarBanco = null; }; p.then(f, f); return p; }
+  async function podarBanco0() {
     if (!DB.db || Date.now() - (E.podaBancoEm || 0) < 6 * 3600_000) return; E.podaBancoEm = Date.now(); persistir();
     const lim = Date.now() - 35 * 86400_000; let n = 0;
     for (const st of ['vendas', 'itensVendas', 'itens']) {
@@ -566,16 +612,18 @@
     log(`📊 planilha: ${linhas.length} vendas de pokémon (o jogo baixou o .csv)`, 'ok');
     setTimeout(async () => { await atualizarBase(); if (CFG.mod.claude) cicloClaude(true); }, 1500);
   }
-  async function atualizarBase() {
+  // 🧊 6.58: medido (travadas) e um por vez
+  function atualizarBase() { if (M._run_atualizarBase) return M._run_atualizarBase; const p = medirTarefa('base de vendas (14 dias)', () => atualizarBase0()); M._run_atualizarBase = p; const f = () => { if (M._run_atualizarBase === p) M._run_atualizarBase = null; }; p.then(f, f); return p; }
+  async function atualizarBase0() {
     const lim = Date.now() - 14 * 86400_000;
     // a mesma venda pode vir da planilha do jogo e do coletor: fica uma só (a do coletor, que é mais completa)
-    const unicas = new Map();
-    for (const v of await tudoDesde('vendas', lim)) { const k = `${v.nome}|${v.preco}|${v.vendedor}|${v.comprador}|${Math.floor(v.em / 120_000)}`; const j = unicas.get(k); if (!j || (v.completa && !j.completa)) unicas.set(k, v); }
+    const unicas = new Map(); let i = 0;
+    for (const v of await tudoDesde('vendas', lim)) { if ((++i & 8191) === 0) await folga(); const k = `${v.nome}|${v.preco}|${v.vendedor}|${v.comprador}|${Math.floor(v.em / 120_000)}`; const j = unicas.get(k); if (!j || (v.completa && !j.completa)) unicas.set(k, v); }
     const todas = [...unicas.values()];
     M.base = todas.filter((v) => v.moeda === 'gold' && !v.shiny);
     M.baseOrb = todas.filter((v) => v.moeda === 'orb');
-    aprenderFatores(); aprenderCategorias();
-    try { estudar(); } catch (e) { console.warn('[PKApp] estudo', e); }
+    await folga(); aprenderFatores(); await folga(); aprenderCategorias(); await folga();
+    try { medirSync('estudo do mercado', () => estudar()); } catch (e) { console.warn('[PKApp] estudo', e); }
     pintar();
   }
   // 🗄️ banco de dados único: no app de PC uma conta (a líder) coleta as vendas e baixa as planilhas; as outras recebem dela e não baixam nada
@@ -615,7 +663,8 @@
     const qtd = m ? Number(m[1]) : 1;
     return { k: `${l.em}|${l.vendedor}|${l.comprador}|${l.bruto}|${l.descricao}`, idVenda: l.id, em: l.em, nome: m ? m[2] : l.descricao, qtd, moeda: l.moeda, preco: l.bruto, unitario: l.bruto / qtd, vendedor: l.vendedor, comprador: l.comprador };
   }
-  async function coletarTipo(tipo, maxPaginas) {
+  function coletarTipo(tipo, maxPaginas) { return medirTarefa('coletor de vendas', () => coletarTipo0(tipo, maxPaginas)); }
+  async function coletarTipo0(tipo, maxPaginas) {
     let novos = 0, pagina = 0, viuConhecido = false, maior = 0;
     const ultimo = (E.ultimoIdHist || {})[tipo] || 0;
     while (pagina < maxPaginas && !viuConhecido) {
@@ -639,7 +688,9 @@
     M.coletados[tipo] += novos;
     return novos;
   }
-  async function recentesOrb() {
+  // 🧊 6.58: medido (travadas) e um por vez
+  function recentesOrb() { if (M._run_recentesOrb) return M._run_recentesOrb; const p = medirTarefa('preços recentes em Gemas', () => recentesOrb0()); M._run_recentesOrb = p; const f = () => { if (M._run_recentesOrb === p) M._run_recentesOrb = null; }; p.then(f, f); return p; }
+  async function recentesOrb0() {
     const lim = Date.now() - 6 * 3600_000, porId = {}, idDe = Object.fromEntries(Object.entries(E.nomesItens).map(([id, n]) => [n, Number(id)]));
     if (Date.now() - (M.recentesOrbEm || 0) < 5 * 60_000) return; M.recentesOrbEm = Date.now();   // ⚡ 6.42: no máximo a cada 5 min
     for (const v of await tudoDesde('itensVendas', lim)) if (v.moeda === 'orb' && idDe[v.nome]) (porId[idDe[v.nome]] ??= []).push(v.unitario);
@@ -865,7 +916,8 @@
   }
   const csvCel = (v) => { if (v == null) return ''; const t = typeof v === 'number' ? String(v).replace('.', ',') : String(v); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   const dataBR = (t) => (t ? new Date(t).toLocaleString('pt-BR') : '');
-  async function baixarPlanilhaPropria(janelaMs = 0, automatica = false) {
+  function baixarPlanilhaPropria(janelaMs = 0, automatica = false) { return medirTarefa('planilha de vendas', () => baixarPlanilhaPropria0(janelaMs, automatica)); }
+  async function baixarPlanilhaPropria0(janelaMs = 0, automatica = false) {
     const desde = janelaMs ? Date.now() - janelaMs : 0;
     const pk = (await tudoDesde('vendas', desde)).sort((a, b) => b.em - a.em);
     const it = (await tudoDesde('itensVendas', desde)).sort((a, b) => b.em - a.em);
@@ -3902,7 +3954,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   /* 📈 6.24 MERCADO DO BOSS (pedido do jogador: "analise quantos boss tokens saem no dia e itens de boss, e se o preço deve continuar
    * subindo ou descer"). Lê as vendas de itens que o coletor guarda (todas as vendas do jogo) e agrupa por dia de rotação. */
   const ITENS_MERC_BOSS = () => [ITEM.TOKEN, ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI];
-  async function mercadoBoss() {
+  // 🧊 6.58: medido (travadas) e um por vez
+  function mercadoBoss() { if (M._run_mercadoBoss) return M._run_mercadoBoss; const p = medirTarefa('Mercado do boss', () => mercadoBoss0()); M._run_mercadoBoss = p; const f = () => { if (M._run_mercadoBoss === p) M._run_mercadoBoss = null; }; p.then(f, f); return p; }
+  async function mercadoBoss0() {
     const ids = ITENS_MERC_BOSS(), nomeDe = {};
     for (const id of ids) { const n = E.nomesItens?.[id] || (id === ITEM.TOKEN ? 'Bronze Boss Token' : null); if (n) nomeDe[norm2(n)] = id; }
     nomeDe[norm2('Bronze Boss Token')] = ITEM.TOKEN; nomeDe[norm2('Boss Token')] = ITEM.TOKEN;   // 6.31: o jogo trocou o nome em 02/12 — as vendas antigas sumiam da tabela
@@ -3915,8 +3969,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     etapa('lendo as vendas guardadas');
     const V = (await tudoDesde('itensVendas', lim)).filter((v) => nomeDe[norm2(v.nome)] != null);
     etapa(`somando ${fmt(V.length)} vendas`);
-    const dias = {}, ult = {}, base = {}, primeiro = V.length ? menorDe(V, (v) => v.em) : ag;
+    const dias = {}, ult = {}, base = {}, primeiro = V.length ? menorDe(V, (v) => v.em) : ag; let nV = 0;
     for (const v of V) {
+      if ((++nV & 4095) === 0) await folga();
       const id = nomeDe[norm2(v.nome)], k = chaveDia(v.em), q = Number(v.qtd) || 1, u = Number(v.unitario) || (Number(v.preco) || 0) / q;
       const d = ((dias[k] ||= { k, t: Date.parse(k + 'T00:00:00Z') + DESL + 3600_000, itens: {} }).itens[id] ||= { orb: { q: 0, p: [] }, gold: { q: 0, p: [] }, meusCompra: 0, meusVenda: 0 });
       const m = v.moeda === 'orb' ? 'orb' : 'gold'; d[m].q += q; for (let i = 0; i < Math.min(q, 50); i++) d[m].p.push(u);
@@ -3934,14 +3989,16 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
         ate: (p) => alheios.filter((a) => a.preco <= p).reduce((t, a) => t + (Number(a.qtd) || 0), 0), med7: M.medias?.[id]?.orb?.media || 0, un7: M.medias?.[id]?.orb?.unidades || 0 };
     });
     etapa('comparando os dias do Rayquaza');
-    try { await estudoDiaRay(true); } catch (e) { console.warn('[PKApp] estudoDiaRay', e); }
+    try { await estudoDiaRay(Date.now() - (M._estRay?.em || 0) > 10 * 60_000); } catch (e) { console.warn('[PKApp] estudoDiaRay', e); }   // 🐢 6.58: não refaz a cada 2 min
     /* 🕵️ 6.56 (o jogador: "olhe a que preço o mikaias está comprando os Boss Token e se ele está lucrando legal — ele coloca MUITOS itens de
      * boss por dia, nas 4 contas dele"): pelas vendas do jogo inteiro dos últimos 7 dias, quem mais VENDE drops do boss, quanto cada um
      * COMPROU de token no mercado (Coins pelo câmbio) e o resultado estimado = drops recebidos (sem a comissão) − tokens comprados.
      * Estimativa: token que a pessoa ganhou/estocou fora da janela e drop guardado sem vender não aparecem. */
     const camb = cambioImplicito()?.taxa || 0, de7 = ag - 7 * 86400_000, P = {};
     const pl = (n) => (P[n] ||= { nome: n, tokQ: 0, tokG: 0, tokCoinsQ: 0, dropQ: 0, dropG: 0, itens: {} });
+    nV = 0;
     for (const v of V) {
+      if ((++nV & 8191) === 0) await folga();
       if (v.em < de7) continue;
       const id = nomeDe[norm2(v.nome)], q = Math.max(1, Number(v.qtd) || 1), g = v.moeda === 'orb' ? Number(v.preco) || 0 : camb ? (Number(v.preco) || 0) / camb : 0;
       if (id === ITEM.TOKEN) { if (v.comprador) { const p = pl(String(v.comprador)); p.tokQ += q; p.tokG += g; if (v.moeda !== 'orb') p.tokCoinsQ += q; } }
@@ -4006,12 +4063,20 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
    * das 18:00 — vende no dia seguinte, quando o preço volta. */
   const PREMIO_DO_ITEM = () => ({ [ITEM.ZFRAG]: 'tm', [ITEM.AOE]: 'tm', [ITEM.MEGA]: 'mega', [ITEM.MEGASH]: 'mega', [ITEM.SAFARI]: 'tickets' });
   const posRayquaza = () => Math.max(0, (BOSSES.hoenn || []).indexOf('rayquaza'));
-  async function estudoDiaRay(forcar) {
-    if (!forcar && M._estRay && Date.now() - M._estRay.em < 30 * 60_000) return M._estRay;
+  // 🐢 6.58: um cálculo por vez (o Mercado do boss e a venda de drops pediam juntos e liam 14 dias duas vezes)
+  function estudoDiaRay(forcar) {
+    if (!forcar && M._estRay && Date.now() - M._estRay.em < 30 * 60_000) return Promise.resolve(M._estRay);
+    if (M._estRayP) return M._estRayP;
+    const p = medirTarefa('estudo do Rayquaza', () => estudoDiaRay0()); M._estRayP = p;
+    const fim = () => { if (M._estRayP === p) M._estRayP = null; }; p.then(fim, fim);
+    return p;
+  }
+  async function estudoDiaRay0() {
     const PI = PREMIO_DO_ITEM(), ids = Object.keys(PI).map(Number), nomeDe = {};
     for (const id of ids) { const n = E.nomesItens?.[id]; if (n) nomeDe[norm2(n)] = id; }
-    const lim = Date.now() - 14 * 86400_000, r = {};
+    const lim = Date.now() - 14 * 86400_000, r = {}; let nI = 0;
     for (const v of await tudoDesde('itensVendas', lim)) {
+      if ((++nI & 4095) === 0) await folga();
       if (v.moeda !== 'orb') continue;
       const id = nomeDe[norm2(v.nome)]; if (id == null) continue;
       const q = Number(v.qtd) || 1, u = Number(v.unitario) || (Number(v.preco) || 0) / q; if (!(u > 0)) continue;
@@ -5668,7 +5733,9 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     const el = W?.querySelector('#i-log'); if (!el) return;
     el.innerHTML = M.log.slice(0, 80).map((l) => `<div class="${l.tipo}"><span class="mudo">${l.t}</span> ${esc(l.msg)}</div>`).join('');
   }
-  function pintar() {
+  // 🧊 6.58: painel escondido (app de PC) não redesenha sozinho a cada 20 s — o app de PC pede a aba que estiver na tela dele
+  function pintar() { if (W && W.style.display === 'none') return; return medirSync('painel (desenho)', pintar0); }
+  function pintar0() {
     if (!W) return;
     pintarNav();
 
@@ -5820,7 +5887,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       // 6.43: recalcula sem apagar o resultado anterior. 6.44: um erro no cálculo aparece na aba (antes o "Calculando…" o escondia) e um
       // cálculo preso há 3 min+ é dado como perdido e refeito
       const bc = M._bmCalc, agB = Date.now();
-      if (!bc || (bc.rodando && agB - bc.em > 180_000) || (!bc.rodando && agB - bc.em > (bc.erro ? 60_000 : 120_000))) {
+      if (!bc || (bc.rodando && agB - bc.em > 180_000) || (!bc.rodando && agB - bc.em > (bc.erro ? 60_000 : 300_000))) {
         const meu = { em: agB, r: bc?.r || null, rodando: true }; M._bmCalc = meu;
         mercadoBoss().then((r) => { if (M._bmCalc !== meu) return; M._bmCalc = { em: Date.now(), r }; if (abaAtual === 'bossMerc') pintar(); })
           .catch((e) => { if (M._bmCalc !== meu) return; meu.rodando = false; meu.em = Date.now(); meu.erro = String(e?.message || e); console.warn('[PKApp] mercado do boss', e); if (abaAtual === 'bossMerc') pintar(); });
@@ -6196,10 +6263,11 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
       else el.setAttribute('value', el.value ? '••••••••' : '');      // a chave da API nunca sai do jogo
     } catch {} });
   }
-  function painelEspelho(aba) {
+  function painelEspelho(aba) { return medirSync('Painel do app de PC', () => painelEspelho0(aba)); }
+  function painelEspelho0(aba) {
     if (!W) return null;
     if (aba && ABAS.some(([k]) => k === aba)) abaAtual = aba;
-    try { pintar(); } catch (e) { console.warn('[PKApp] espelho', e); }
+    try { pintar0(); } catch (e) { console.warn('[PKApp] espelho', e); }
     const sec = W.querySelector('#sec-' + abaAtual); if (!sec) return null;
     espelhoTag(sec); espelhoValores(sec);
     return { aba: abaAtual, html: sec.innerHTML };
@@ -6226,10 +6294,12 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     return { ...painelEspelho(abaAtual), avisos, confirmar: pediu };
   }
   const ponteDesktop = {
-    resumoConta() {
+    resumoConta() { return medirSync('leitura do app de PC', () => this.resumoConta0()); },
+    resumoConta0() {
       const r24 = resumoReal(24), r7 = resumoReal(168), cb = cambioImplicito()?.taxa || 0, vg = vagasPk(), bd = (() => { try { return resultadoBossDia(); } catch { return null; } })();
       const rv = (() => { try { return revendasDoApp(7); } catch { return []; } })();
       return JSON.parse(JSON.stringify({
+        trav: (() => { try { const t = travadas(1); return { n: t.n, ms: t.ms, max: t.max, causa: t.causas[0]?.quem || null }; } catch { return null; } })(),
         nick: M.nick || null, vendedorId: meuId(), anuncios: (M.meus || []).map((a) => String(a.id)), versao: VERSAO_APP, ligado: !!M.ligado, simulacao: !!CFG.simulacao, papel: CFG.papel || 'tudo', mod: CFG.mod,
         coins: M.gold ?? null, gemas: M.gemas ?? null, tokens: M.tokens ?? null, gemasHoje: E.gemasHoje, gastoHoje: E.gastoHoje, limiteGemasDia: CFG.gemasMaxPorDia, cambio: cb || null,
         vitrine: { usadas: vg.usadas, livres: vg.livres, fila: (E.filaVenda || []).length, filaCasa: (E.filaCasa || []).length }, giro: (() => { try { return emGiro(); } catch { return false; } })(),
@@ -6316,7 +6386,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));

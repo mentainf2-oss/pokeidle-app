@@ -32,7 +32,16 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
   let salvando = false;
   async function salvarBase() {
     if (!base.sujo || salvando) return; base.sujo = false; salvando = true; podarBase();
-    try { await fs.promises.writeFile(arqBase() + '.tmp', JSON.stringify({ liderDesde: base.liderDesde, vendas: [...base.vendas.values()], itens: [...base.itens.values()] })); await fs.promises.rename(arqBase() + '.tmp', arqBase()); } catch {} finally { salvando = false; }
+    // 🧊 6.58: 150 mil vendas viravam um texto de ~90 MB num JSON.stringify só — o processo principal parava ~1 s a cada 10 min e todas
+    // as janelas (o jogo junto) congelavam. Agora grava em pedaços de 2.000, devolvendo a vez entre eles.
+    let fh = null;
+    try {
+      fh = await fs.promises.open(arqBase() + '.tmp', 'w');
+      const pedaco = async (arr) => { for (let i = 0; i < arr.length; i += 2000) { let t = ''; for (let j = i; j < Math.min(i + 2000, arr.length); j++) t += (j ? ',' : '') + JSON.stringify(arr[j]); await fh.write(t); await new Promise((r) => setImmediate(r)); } };
+      await fh.write(`{"liderDesde":${Number(base.liderDesde) || 0},"vendas":[`); await pedaco([...base.vendas.values()]);
+      await fh.write('],"itens":['); await pedaco([...base.itens.values()]); await fh.write(']}');
+      await fh.close(); fh = null; await fs.promises.rename(arqBase() + '.tmp', arqBase());
+    } catch {} finally { if (fh) { try { await fh.close(); } catch {} } salvando = false; }
   }
   async function sincronizarBase() {
     if (Date.now() - base.em < 2 * 60_000) return; base.em = Date.now();
@@ -54,8 +63,9 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
         if (q) { for (const v of q.vendas || []) base.vendas.set(v.k, v); for (const v of q.itens || []) base.itens.set(v.k, v); if ((q.vendas || []).length) base.sujo = true; }
       }
       const e = base.enviado[a.id] || { v: 0, i: 0 }, d14 = Date.now() - 14 * 86400_000;
-      const v = [...base.vendas.values()].filter((x) => x.em > Math.max(e.v, d14)).sort((x, y) => x.em - y.em).slice(0, 6000);
-      const it = [...base.itens.values()].filter((x) => x.em > Math.max(e.i, d14)).sort((x, y) => x.em - y.em).slice(0, 3000);
+      const novos = (m, desde, max) => { const o = []; for (const x of m.values()) if (x.em > desde) o.push(x); return o.sort((x, y) => x.em - y.em).slice(0, max); };   // 🧊 6.58: sem copiar as 150 mil
+      const v = novos(base.vendas, Math.max(e.v, d14), 6000);
+      const it = novos(base.itens, Math.max(e.i, d14), 3000);
       const r = await ponte(a.id, 'baseImportar', { vendas: v, itens: it }, nomeLider);   // mesmo sem nada novo: avisa que a líder segue entregando
       if (r && r.ok) base.enviado[a.id] = { v: v.length ? v[v.length - 1].em : e.v, i: it.length ? it[it.length - 1].em : e.i };
     }
