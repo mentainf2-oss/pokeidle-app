@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.56 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.57 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.56
+// @version      6.57
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.56';
+  const VERSAO_APP = '6.57';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2763,7 +2763,7 @@ contextBridge.executeInMainWorld({
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
     // vitrine: até 10 pokémon anunciados; anúncio parado baixa um pouco de preço (nunca abaixo do custo)
-    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, soNotaBoaColecao: true, bossTrocaNoTickets: true, vagasDropsBoss: 3, concorrentes: 'mikaias', vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
+    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, soNotaBoaColecao: true, bossTrocaNoTickets: true, vagasDropsBoss: 3, concorrentes: 'mikaias', gemasParaToken: 2000, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
     // ritmo de pedidos ao servidor (ele segura rajadas por conta)
     pedidoMinMs: 1500, pedidosPorMin: 24,
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
@@ -5548,7 +5548,7 @@ contextBridge.executeInMainWorld({
     const p = precoRapidoItem(a.itemId, a.moeda, a.id); if (!p) return null;
     const ehDrop = [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI].includes(Number(a.itemId)), med = M.medias[a.itemId]?.[a.moeda]?.media;
     if (ehDrop) {
-      const td = a.moeda === 'orb' ? tendenciaDrop(a.itemId, M.meus.filter((x) => x.itemId === a.itemId && x.moeda === 'orb' && x.id !== a.id && x.preco < a.preco).length) : null;
+      const td = a.moeda === 'orb' && dropAuto(a.itemId) ? tendenciaDrop(a.itemId, M.meus.filter((x) => x.itemId === a.itemId && x.moeda === 'orb' && x.id !== a.id && x.preco < a.preco).length) : null;
       const menor = menorListadoItem(a.itemId, a.moeda, a.id);
       if (td && (!menor || td.alvo >= menor)) return { preco: td.alvo, ref: `drop subindo ~${Math.round(td.pctDia * 100)}%/dia (agora ~${fmt(td.cur)}): à frente da alta` };
       if (menor) { const piso = med && CFG.bossDropPisoMedia ? Math.round(med * CFG.bossDropPisoMedia) : 0; return { preco: Math.max(menor, piso), ref: `drop de boss: o menor preço listado (${curtoM(menor, a.moeda)})` }; }
@@ -5742,7 +5742,7 @@ contextBridge.executeInMainWorld({
     for (const a of M.meus) {
       if (!CFG.mexerEmTodos && !(a.tipo === 'pokemon' ? E.anunciosPk?.[a.pokemonId] : E.custosItens[ck(a.itemId, a.moeda)])) continue;
       if (a.tipo === 'pokemon' && (doJogador(idPkAnuncio(a)) || !anuncioDoApp(a))) continue;   // 🙋 6.15: anúncio seu — o app não mexe
-      if (a.tipo === 'item' && DROPS_BOSS().includes(Number(a.itemId)) && (!CFG.bossVenderDrops || !dropAuto(a.itemId))) continue;   // 🙋 6.53: drop de boss é o jogador que anuncia — o app não mexe no preço
+      if (a.tipo === 'item' && DROPS_BOSS().includes(Number(a.itemId)) && (!CFG.bossVenderDrops || !dropDoApp(a))) continue;   // 🙋 6.53: drop de boss é o jogador que anuncia — o app não mexe no preço
       const ult = Math.max(E.editados[a.id] || 0, a.criadoEm || 0);
       if (ag - ult < 31 * 60_000 || ag < (a.editavelEm || 0)) continue;                 // o jogo só deixa mudar o preço a cada 30 min
       if (a.tipo === 'item' && Date.now() - (M.listaItem?.[a.itemId + ':' + a.moeda]?.em || 0) > 10 * 60_000) await pedirM({ t: 'market.item', itemId: Number(a.itemId), moeda: a.moeda }, 'item', (m) => m.itemId === Number(a.itemId) && m.moeda === a.moeda);
@@ -5787,7 +5787,7 @@ contextBridge.executeInMainWorld({
       if (a.tipo === 'pokemon' && semCusto && alvo.justo && compraDeIrma(a.pokemonId)) piso = Math.round(alvo.justo * (ag - desdeQuando(a) > 24 * 3600_000 ? 0.9 : 1));
       if (a.tipo === 'pokemon' && !semCusto && a.moeda === 'gold' && E.baratoPk?.[String(a.pokemonId)]) piso = Math.ceil(c.custo / (1 - COMISSAO) * 1.05);   // 🪙 casa barata
       if (gpA) { piso = pisoGemaParada(gpA.custo); if (alvo.shiny) alvo = { ...alvo, shiny: false }; }   // custo pelo livro/compra em Gemas: + comissão + 2%
-      if (a.tipo === 'item' && a.moeda === 'orb') { const pd = Math.max(pisoDropBoss(a.itemId), seguraDropDiaRay(a.itemId)?.alvo || 0, tendenciaDrop(a.itemId)?.alvo || 0); if (pd > piso) piso = pd; }   // 📉 6.32: no dia do Rayquaza não desce abaixo do preço dos outros dias   // 👑 6.23: drop de boss só com lucro sobre o token a 9 🔮
+      if (a.tipo === 'item' && a.moeda === 'orb') { const ex = !dropAuto(a.itemId); const pd = Math.max(pisoDropBoss(a.itemId), ex ? 0 : seguraDropDiaRay(a.itemId)?.alvo || 0, ex ? 0 : tendenciaDrop(a.itemId)?.alvo || 0); if (pd > piso) piso = pd; }   // 💰 6.57: drop vendido para pagar token: só o piso do token   // 📉 6.32: no dia do Rayquaza não desce abaixo do preço dos outros dias   // 👑 6.23: drop de boss só com lucro sobre o token a 9 🔮
       // acima do preço rápido: baixa até ele (nunca abaixo do piso); bem abaixo dele: sobe até ele (está deixando dinheiro na mesa)
       const desce = Math.max(alvo.preco, piso), sobe = !semCusto ? Math.max(alvo.preco, piso) : Math.max(alvo.preco, a.tipo === 'pokemon' ? piso : 0);
       let novo = a.preco > desce ? desce : a.preco < sobe * 0.97 ? sobe : a.preco;
@@ -6806,8 +6806,19 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     out.total = out.gemas + out.coinsG + out.pk.g + out.itens.g + out.casas.g;
     return JSON.parse(JSON.stringify(out));
   }
+  /* 💰 6.57 (o jogador: "compre todos até 9, e na conta que estiver faltando Gemas vá vendendo os itens para não parar de comprar Boss
+   * Token — mas sempre dando lucro"): com menos de gemasParaToken (2.000 🔮) na conta, o app anuncia também os drops que o jogador
+   * segura (TM, AoE, Mega Shiny, Safari) — só a quantidade que cobre o que falta, pelo menor anúncio, nunca abaixo do piso do token
+   * (o drop paga o token a 9 🔮 com lucro). Primeiro o drop que está mais caro em relação à média dos 7 dias (vende no bom momento). */
+  const faltaGemasToken = () => { const alvo = Number(CFG.gemasParaToken ?? 2000); const g = Number(M.gemas); return alvo > 0 && Number.isFinite(g) && g < alvo ? alvo - g : 0; };
+  const dropDoApp = (a) => dropAuto(a.itemId) || (E.dropApp || []).some((r) => Number(r.id) === Number(a.itemId) && Math.abs((a.criadoEm || 0) - r.em) < 15 * 60_000);
   async function venderDropsBoss() {
     try { await estudoDiaRay(); } catch {}
+    E.dropApp = (E.dropApp || []).filter((r) => Date.now() - r.em < 14 * 86400_000);
+    await atualizarMeus();
+    // o que já está anunciado para cobrir a falta conta como Gemas a caminho (não anuncia de novo a cada 2 min)
+    const aCaminho = (M.meus || []).filter((a) => a.tipo === 'item' && a.moeda === 'orb' && !dropAuto(a.itemId) && dropDoApp(a)).reduce((t, a) => t + (Number(a.qtd) || 1) * (Number(a.preco) || 0) * (1 - COMISSAO), 0);
+    let falta = Math.max(0, faltaGemasToken() - aCaminho);
     // 6.19 (pedido do jogador: "até agora tive que colocar os itens à venda manualmente"): vender drop por Gemas é RECEBER Gemas, não gastar —
     // não depende mais de "Operar em Gemas" (que estava desligado nas alts e guardava os drops)
     await atualizarMeus();
@@ -6815,8 +6826,13 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     // 6.33: primeiro os drops sem nenhum anúncio (a HrnFarm tinha 3 anúncios de item ocupando as vagas e 13 Mega + 5 Mega Shiny + 3 TM
     // esperando no inventário). Segundo anúncio do mesmo drop só se sobrar vaga além de uma.
     const nAnun = (id) => M.meus.filter((a) => a.itemId === id && a.moeda === 'orb').length;
-    for (const id of [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI].filter(dropAuto).sort((x, z) => (nAnun(x) > 0) - (nAnun(z) > 0))) {
-      const tem = Number(M.itens[id] || 0);
+    const razao = (id) => { const med = M.medias[id]?.orb?.media, menor = menorListadoItem(id, 'orb'); return med && menor ? menor / med : 0; };
+    const lista = [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI].filter((id) => dropAuto(id) || (falta > 0 && Number(M.itens[id] || 0) > 0))
+      .sort((x, z) => (nAnun(x) > 0) - (nAnun(z) > 0) || (falta > 0 ? razao(z) - razao(x) : 0));
+    for (const id of lista) {
+      const extra = !dropAuto(id);   // 💰 6.57: drop que o jogador segura, vendido só para não faltar Gemas de token
+      if (extra && falta <= 0) continue;
+      let tem = Number(M.itens[id] || 0);
       if (tem && nAnun(id) > 0 && itensAbertos() >= limiteItens() - 1) continue;
       // cada leva de drop vira um anúncio próprio (até bossAnunciosPorItem por item): vende aos poucos, sem despejar tudo de uma vez
       if (!tem || M.meus.filter((a) => a.itemId === id && a.moeda === 'orb').length >= CFG.bossAnunciosPorItem) continue;
@@ -6826,8 +6842,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       const med = M.medias[id]?.orb?.media, menor = menorListadoItem(id, 'orb') ?? med;   // pedido do jogador: pelo menor preço listado, não pela média
       let preco = Math.round(Math.max(menor || 0, med && CFG.bossDropPisoMedia ? med * CFG.bossDropPisoMedia : 0));
       if (!preco) preco = Math.round(fonteGemaItem(id)?.preco || 0);                          // sem anúncio e sem média: o preço que o app usa no boss
-      { const sg = seguraDropDiaRay(id); if (sg && sg.alvo > preco) { avisoRaro('dropRay' + id, `📉 ${tem}× ${E.nomesItens[id] || id}: hoje esse drop vende ~${Math.round(sg.queda * 100)}% abaixo do melhor dia da rotação do Rayquaza — anuncio a ${fmt(sg.alvo)} 🔮 e espero ${sg.dias === 1 ? 'a troca das 18:00' : `${sg.dias} trocas (até ${new Date(sg.ate).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })})`}`, 120); preco = sg.alvo; } }
-      { const td = tendenciaDrop(id, nAnun(id)); if (td && td.alvo > preco) { avisoRaro('dropTend' + id, `📈 ${tem}× ${E.nomesItens[id] || id}: subindo ~${Math.round(td.pctDia * 100)}% ao dia (agora ~${fmt(td.cur)} 🔮, em 24 h ~${fmt(td.proj24)}) — anuncio a ${fmt(td.alvo)} 🔮, à frente da alta`, 120); preco = td.alvo; } }
+      if (!extra) { const sg = seguraDropDiaRay(id); if (sg && sg.alvo > preco) { avisoRaro('dropRay' + id, `📉 ${tem}× ${E.nomesItens[id] || id}: hoje esse drop vende ~${Math.round(sg.queda * 100)}% abaixo do melhor dia da rotação do Rayquaza — anuncio a ${fmt(sg.alvo)} 🔮 e espero ${sg.dias === 1 ? 'a troca das 18:00' : `${sg.dias} trocas (até ${new Date(sg.ate).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })})`}`, 120); preco = sg.alvo; } }
+      if (!extra) { const td = tendenciaDrop(id, nAnun(id)); if (td && td.alvo > preco) { avisoRaro('dropTend' + id, `📈 ${tem}× ${E.nomesItens[id] || id}: subindo ~${Math.round(td.pctDia * 100)}% ao dia (agora ~${fmt(td.cur)} 🔮, em 24 h ~${fmt(td.proj24)}) — anuncio a ${fmt(td.alvo)} 🔮, à frente da alta`, 120); preco = td.alvo; } }
       { const pd = pisoDropBoss(id); if (pd > preco) { avisoRaro('dropPiso' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: o menor anúncio (${fmt(preco)} 🔮) não paga o token a ${fmt(CFG.dropCustoToken)} 🔮 — anuncio a ${fmt(pd)} 🔮 (piso) e espero o preço subir`, 120); preco = pd; } }
       if (!preco) { avisoRaro('dropSemPreco' + id, `👑 ${tem}× ${E.nomesItens[id] || id} sem preço de referência — anuncio quando aparecer um anúncio ou a média`, 60); continue; }
       // 5.88: o jogo pode recusar o anúncio (a HRNF repetia "ANUNCIAR 3× TM Disk Piece" a cada 2–3 min e as peças seguiam no inventário).
@@ -6842,8 +6858,14 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
         if (Date.now() - (T.pausaEm ||= Date.now()) < pausa) { const er = M.ultimoErroJogo && Date.now() - M.ultimoErroJogo.em < 40 * 60_000 ? ` (o jogo disse: "${M.ultimoErroJogo.txt}")` : ''; avisoRaro('dropRecusa' + id, `👑 ${tem}× ${E.nomesItens[id] || id}: o jogo não aceitou o anúncio 2 vezes${er} — tento de novo em ${Math.round(pausa / 60_000)} min`, 30, 'erro'); continue; }
         T.n = 0; T.pausaEm = 0; T.pausas = (T.pausas || 0) + 1;
       }
+      if (extra) {
+        const q = Math.max(1, Math.min(tem, Math.ceil(falta / Math.max(1, preco * (1 - COMISSAO)))));
+        avisoRaro('dropFalta' + id, `💰 faltam ~${fmt(Math.round(falta))} 🔮 para seguir comprando Boss Token — anuncio ${q} de ${tem}× ${E.nomesItens[id] || id} a ${fmt(preco)} 🔮 (com lucro sobre o token)`, 30, 'ok');
+        falta -= q * preco * (1 - COMISSAO); tem = q;
+        (E.dropApp ||= []).push({ id, em: Date.now() }); persistir();
+      }
       E.custosItens[ck(id, 'orb')] = { qtd: tem, custoTotal: 0, custoMedio: 0 };
-      T.em = Date.now(); T.tem = tem;
+      T.em = Date.now(); T.tem = Number(M.itens[id] || 0);
       await revenderItem(id, preco, 'orb', true);
     }
   }
