@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.72
+// @version      6.73
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.72';
+  const VERSAO_APP = '6.73';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -54,7 +54,7 @@
 
     // casas
     casas: [], casasOcupadas: 'manter', nivelAlvo: 420, alvoPorCasa: true,   // casasOcupadas: manter | adotar | trocar   // 5.68: casas vazias por padrão (vinham as da HRNF em conta nova)
-    compraNivelMax: 200, compraNotaMin: 3.6, compraPrecoMax: 60_000_000,
+    compraNivelMax: 1500, compraNotaMin: 3.6, compraPrecoMax: 60_000_000,
     evitarOutland: true,                                           // nunca compra pokémon de Outland (#2001–2999)
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
@@ -65,7 +65,7 @@
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
     vendaRapida: true, fatorRapido: 0.9, mexerEmTodos: true,   // vender rápido (com lucro) e gerir todos os seus anúncios, não só os do app
     casaDaColecao: true, casaNaoParar: true, filaMax: 4, lucroMinLivro: 0.08,         // casa pronta com vitrine cheia: vai para a fila e entra outro
-    alvoPorPokemon: true, nivelMaxCasa: 1000, nivelMinVenda: 0, uparGanhoMin: 0.3, uparGanhoMinCoins: 30_000_000, trocarParaCoinsH: 6,
+    alvoPorPokemon: true, nivelMaxCasa: 2000, horasPorVenda: 6, nivelMinVenda: 0, uparGanhoMin: 0.3, uparGanhoMinCoins: 30_000_000, trocarParaCoinsH: 6,
     // giro rápido da vitrine (no evento de XP upar é barato: vender mais rápido, com menos lucro por pokémon)
     // estudo contínuo do mercado: o que vale, o que vende rápido e o que deu lucro decide o que comprar
     estudoAtivo: true, estudoVendasDiaMin: 3, estudoHorasLenta: 36,
@@ -76,7 +76,7 @@
                                                  // no máximo N da mesma espécie entre casas, fila e vitrine (não inundar o próprio mercado)
     ancoraPct: 0.12, ancoraMinGemas: 2000, ancoraHShiny: 12,   // 🏷 6.70 caro entra um pouco acima do justo
     giroTotalAte: 0, giroTotalPerda: 0.15, giroTotalFator: 0.7, giroTotalFatorGemas: 0.75, giroTotalPasso: 0.08,   // 🌀 6.63 giro total (até giroTotalAte)
-    giro: 'auto', giroFator: 0.82, giroFatorGemas: 0.9, giroNivelMax: 500, giroTrocaH: 2, giroPasso: 0.06, giroMargem: 0.10, giroCasaFator: 0.8,
+    giro: 'auto', giroFator: 0.82, giroFatorGemas: 0.9, giroNivelMax: 2000, giroTrocaH: 2, giroPasso: 0.06, giroMargem: 0.10, giroCasaFator: 0.8,
     negociar: false, negociarMaxRespostas: 8,
     // shiny nas casas (em Gemas): desligado até você ligar
     casaShiny: true, casaShinyPrecoMax: 5000, casaShinyNvMax: 300, casaShinyLucroMin: 800, casaShinyMargemMin: 0.35, casaShinyDia: 0, casaShinyVendasMin: 40, casaShinyBuscas: 2,
@@ -2460,7 +2460,7 @@
     M.simCasa = M.simCasa || {};
     if (CFG.simulacao && M.simCasa[key]) return true;                 // na simulação a casa "já recebeu" (não repete o log)
     // 5.64: o mesmo alvo que decide quando vender (no giro o teto é menor) — senão coloca um Nv 510 e já vende, em loop
-    const alvo0 = alvoDaCasa(cid), alvo = Math.min(CFG.nivelMaxCasa, Math.max(CFG.nivelMinVenda || 0, emGiro() ? Math.min(alvo0, CFG.giroNivelMax) : alvo0));
+    const alvo0 = alvoDaCasa(cid), alvo = Math.min(CFG.nivelMaxCasa, Math.max(CFG.nivelMinVenda || 0, alvo0));   // 6.73: sem o teto do giro
     // 6.02: quem saiu da casa 3 vezes não volta para casa nenhuma (fim do vai-e-volta)
     const ocupados = new Set([...Object.keys(E.pkDoJogador || {}).flatMap((k) => [k, Number(k)]), ...Object.entries(E.casaFalhas || {}).filter(([, n]) => n > 2).flatMap(([k]) => [k, Number(k)]), ...Object.values(E.postos).filter(Boolean).map((p) => p.pokemonId), ...M.meus.map((a) => a.pokemonId), ...Object.keys(E.anunciosPk || {}), M.activeId, ...(E.filaVenda || []).map((x) => x.pokemonId), ...Object.values(M.simCasa)].filter((x) => x != null).map(String));
     // primeiro os que esperam casa (comprados para revender abaixo do Nv 500); depois o melhor da coleção
@@ -2518,7 +2518,7 @@
     E.casaBusca[cid] = ag; persistir();
     const feitas = E.casaComprasHoje?.dia === E.dia ? E.casaComprasHoje.n : 0;
     if (CFG.casaComprasDia > 0 && feitas >= CFG.casaComprasDia) return avisoRaro('casaDia', `🏠 já foram ${feitas} compras para casas hoje (limite ${CFG.casaComprasDia})`, 60);
-    const gf = emGiro() ? CFG.giroCasaFator : 1, alvo = Math.max(CFG.nivelMinVenda || 0, emGiro() ? Math.min(alvoDaCasa(cid), CFG.giroNivelMax) : alvoDaCasa(cid)), pct = E.postos[key]?.pct || 25, xpH = xpHoraCasa(pct);
+    const gf = emGiro() ? CFG.giroCasaFator : 1, alvo = Math.max(CFG.nivelMinVenda || 0, alvoDaCasa(cid)), pct = E.postos[key]?.pct || 25, xpH = xpHoraCasa(pct);
     // só espécies que vendem no nível-alvo e dão bom lucro na mediana; 4 buscas no máximo
     const cands = rankingEspecies(alvo).filter((e) => e.nAlto >= CFG.casaVendasMinAlvo && e.lucro >= CFG.casaLucroMin * gf * 0.7 && !especieRuim(e.nome, false)).slice(0, 4);
     // 6.14: sem espécie que dê lucro no alvo da casa, vai para a casa barata (antes desistia aqui e o pronto ficava na casa subindo
@@ -2772,6 +2772,7 @@
     if (!E.mig637) { E.mig637 = true; delete E.relBoss; persistir(); }
     if (!E.mig636) { E.mig636 = true; if (E.relBoss) { delete E.relBoss; log('👑 relatório do boss pelo histórico: o cálculo antigo misturava períodos (lucro muito acima do real) — clique em "Calcular agora" na aba Boss', 'ok'); } persistir(); }
     // 🌀 6.63: giro total pedido para HOJE (08/12) — até 00:00 de 09/12 (horário de Brasília); instalado depois disso, não liga
+    if (!CFG.mig673) { CFG.mig673 = true; CFG.nivelMaxCasa = 2000; CFG.compraNivelMax = Math.max(CFG.compraNivelMax || 0, 1500); CFG.giroNivelMax = 2000; salvarCfg(); log('📈 casas sobem até o Nv 2.000, compra para casa até o Nv 1.500 e o giro não corta mais no Nv 500 (pedido seu); cada pokémon vende no nível que dá mais valor por hora de casa', 'ok'); }
     if (!CFG.mig672) { CFG.mig672 = true; if ((CFG.nivelMinVenda || 0) > 0) { CFG.nivelMinVenda = 0; log('📈 sem nível mínimo de venda (era Nv 500, pedido seu): um pokémon só sobe na casa antes de vender se subir valer 30%+ a mais pelo mercado', 'ok'); } salvarCfg(); }
     if (!CFG.mig663) { CFG.mig663 = true; const fim = Date.UTC(2026, 11, 9, 3, 0); if (Date.now() < fim) { CFG.giroTotalAte = fim; log(`🌀 giro total da vitrine até 00:00 (pedido seu): tudo direto no preço rápido com desconto (Coins ×${CFG.giroTotalFator ?? 0.7}, Gemas ×${CFG.giroTotalFatorGemas ?? 0.75}), um degrau por hora, aceitando vender até ${Math.round(perdaGiroTotal() * 100)}% abaixo do custo`, 'ok'); } salvarCfg(); }
     if (!CFG.mig633) { CFG.mig633 = true; if ((CFG.bossAnunciosPorItem || 0) > 2) CFG.bossAnunciosPorItem = 2; salvarCfg(); }   // 6.33: 3 anúncios do mesmo drop ocupavam as vagas dos outros drops
@@ -4481,7 +4482,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (!a0?.preco || !a1?.preco) return false;
     return a1.preco >= a0.preco * (1 + (CFG.uparGanhoMin ?? 0.3)) && a1.preco - a0.preco >= (CFG.uparGanhoMinCoins ?? 30_000_000);
   }
-  function alvoDoPokemon(p, cid) { if ((p?.shiny || p?.ficha?.shiny) && M._shAgora?.[p.pokemonId] && Date.now() - M._shAgora[p.pokemonId] < 15 * 60_000) return Math.max(1, nivelDeXp(p.xp || 0)); const a0 = alvoDoPokemonBase(p, cid), a = emGiro() ? Math.min(a0, CFG.giroNivelMax) : a0; return Math.min(CFG.nivelMaxCasa, Math.max(CFG.nivelMinVenda || 0, a)); }
+  function alvoDoPokemon(p, cid) { if ((p?.shiny || p?.ficha?.shiny) && M._shAgora?.[p.pokemonId] && Date.now() - M._shAgora[p.pokemonId] < 15 * 60_000) return Math.max(1, nivelDeXp(p.xp || 0)); const a0 = alvoDoPokemonBase(p, cid); return Math.min(CFG.nivelMaxCasa, Math.max(CFG.nivelMinVenda || 0, a0)); }   // 6.73: sem o teto do giro (Nv 500)
   function alvoDoPokemonBase(p, cid) {
     const base = alvoDaCasa(cid);
     // ✨ 6.69: shiny que vale mais vendendo já (ex.: Dragonair shiny da HrnFarm, que perde valor subindo) sai da casa no nível de agora,
@@ -4498,10 +4499,20 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       M.alvoCache[k] = { em: Date.now(), alvo, como: m ? `shiny: ~${fmt(m.venda)} 🔮 no Nv ${m.L}` : 'shiny sem preço: Nv máx.' };
       return alvo;
     }
-    const pontos = [];
-    for (let L = 300; L <= CFG.nivelMaxCasa; L += 50) { const r = precoMercado(p.nome, L, p.nota, p.pot, p.iv); if (r && String(r.como || '').startsWith('espécie') && r.n >= 3) pontos.push({ L, v: r.preco }); }
+    /* 📈 6.73 (o jogador: "deixe o app escolher quando vender cada pokémon, sem nível máximo/mínimo"): o nível de venda de cada pokémon é
+     * o que dá mais valor por hora de casa — (preço no nível L − preço de agora) ÷ (horas da casa até L + horasPorVenda, o tempo de vitrine
+     * que cada venda ocupa). Procura de agora até o teto das casas (nivelMaxCasa, 2.000); sem ganho, vende como está. */
+    const xpNow = p.xp ?? (p.nv ? xpDoNivel(p.nv) : 0), nvA = Math.max(1, nivelDeXp(xpNow || 0) || p.nv || 1), pct = E.postos?.[`${cid}:0`]?.pct || p.pct || 25, xpH = Math.max(1, xpHoraCasa(pct));
+    const v0r = precoMercado(p.nome, Math.max(50, nvA), p.nota, p.pot, p.iv), v0 = v0r?.preco || 0, hV = CFG.horasPorVenda ?? 6;
+    let melhor = null;
+    for (let L = nvA + 25; L <= CFG.nivelMaxCasa; L += L < 500 ? 25 : L < 1000 ? 50 : 100) {
+      const r = precoMercado(p.nome, L, p.nota, p.pot, p.iv); if (!r || !String(r.como || '').startsWith('espécie') || !(r.n >= 3)) continue;
+      const h = Math.max(0, xpDoNivel(L) - xpNow) / xpH, ganho = r.preco - v0, porH = ganho / (h + hV);
+      if (ganho > 0 && (!melhor || porH > melhor.porH)) melhor = { L, v: r.preco, h, porH };
+    }
     let alvo = base, como = 'padrão da casa';
-    if (pontos.length) { const max = Math.max(...pontos.map((x) => x.v)); const melhor = pontos.find((x) => x.v >= max * 0.97); alvo = melhor.L; como = `vale ~${curto(melhor.v)} no Nv ${melhor.L} (melhor preço até ${CFG.nivelMaxCasa})`; }
+    if (melhor) { alvo = melhor.L; como = `vale ~${curto(melhor.v)} no Nv ${melhor.L} (~${Math.round(melhor.h)} h de casa; ~${curto(melhor.porH)}/h)`; }
+    else if (v0) { alvo = nvA; como = `subir não aumenta o preço — vende no Nv ${nvA}`; }
     M.alvoCache[k] = { em: Date.now(), alvo, como };
     return alvo;
   }

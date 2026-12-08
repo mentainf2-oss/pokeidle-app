@@ -31,6 +31,9 @@ window.__REGRAS_DO_JOGADOR = async function () {
     await regra('vende outros drops só com menos de 2.000 🔮 (6.57)', () => { const g = M.gemas; M.gemas = 5000; const a = R.faltaGemasToken(); M.gemas = 100; const b = R.faltaGemasToken(); M.gemas = g; return (a === 0 && b > 0) || `com 5000: ${a}, com 100: ${b}`; });
     await regra('teto do token é o do jogador quando ele define', () => { const t0 = CFG.tokenPrecoMax; CFG.tokenPrecoMax = 12345678; const t = R.tetoToken(); CFG.tokenPrecoMax = t0; return t === 12345678 || `teto ${t}`; });
     await regra('sem nível mínimo de venda: Nv 500 não é mais base (08/12)', () => (CFG.nivelMinVenda || 0) === 0 || `nivelMinVenda = ${CFG.nivelMinVenda}`);
+    await regra('casas sobem até o Nv 2.000 (08/12 "suba para 2 mil")', () => (CFG.nivelMaxCasa || 0) >= 2000 || `nivelMaxCasa = ${CFG.nivelMaxCasa}`);
+    await regra('nem o giro rápido corta as casas no Nv 500 (08/12 "tire o giro de 500")', () => { CFG.giro = 'sempre'; const a = R.alvoDoPokemon({ pokemonId: 2, bot: true, xp: 0, nome: 'Garchomp', alvoNv: 1500 }, CFG.casas?.[0] ?? 0); CFG.giro = 'nunca'; return a > 500 || `alvo ${a} com o giro ligado`; });
+    await regra('compra para casa aceita pokémon acima do Nv 200 (08/12)', () => (CFG.compraNivelMax || 0) > 200 || `compraNivelMax = ${CFG.compraNivelMax}`);
     // 🏪 vitrine
     await regra('10 vagas de pokémon e 10 de itens, separadas (07/12)', () => ((CFG.vagasPk ?? 10) >= 10 && (CFG.limiteAnunciosItens ?? 10) >= 10) || `vagasPk ${CFG.vagasPk}, itens ${CFG.limiteAnunciosItens}`);
     await regra('coleção: só fica quem passa de 3,5 na evolução final (07/12)', () => CFG.soNotaBoaColecao !== false);
