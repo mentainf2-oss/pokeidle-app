@@ -1742,6 +1742,8 @@ contextBridge.executeInMainWorld({
         const P = pks[pkId] || (pks[pkId] = { ms: 0, ab: 0, xp: 0, gold: 0 });
         P.ms += agora.ms - p.ms; P.ab += agora.ab - p.ab;
         P.xp += Math.max(0, agora.xp - p.xp); P.gold += Math.max(0, agora.gold - p.gold);
+        // 6.72: XP medido sem o bônus da hora (evento, boosts mudam): na comparação multiplica pelo bônus de agora
+        P.xpN = (P.xpN || 0) + Math.max(0, agora.xp - p.xp) / Math.max(0.01, (bonusXp && bonusXp.tr) || 1); P.msN = (P.msN || 0) + (agora.ms - p.ms);
         salvarMedido(true);
       }
       ultimaSessao = agora;
@@ -1847,13 +1849,25 @@ contextBridge.executeInMainWorld({
         }
         const f = kph / l.kph;
         const hit = Number(l.hitPct) || 0;
+        /* 6.72 (o jogador: "como tem AoE e Z-Move o /hunt não calcula direito às vezes, assim o Garchomp dá muito mais"): o XP/h que esta
+         * conta MEDIU nesta hunt com este pokémon (sessão do jogo, 20 min+), no bônus de XP de agora, vale mais que a estimativa. */
+        let xpHMedido = null;
+        try {
+          const Pm = l.slug && medido[l.slug] && medido[l.slug].pk && medido[l.slug].pk[pk.id];
+          const trNow = (bonusXp && bonusXp.tr) || 1;
+          if (Pm && Pm.msN >= 20 * 60 * 1000 && Pm.xpN > 0) xpHMedido = Math.round(Pm.xpN / (Pm.msN / 3.6e6) * trNow);
+          else if (Pm && Pm.ms >= 20 * 60 * 1000 && Pm.xp > 0) xpHMedido = Math.round(Pm.xp / (Pm.ms / 3.6e6));
+        } catch {}
         out.push({ slug: l.slug || null, nome: String(l.nome || l.slug || '?'), nivel: Number(l.nivel) || 0, regiao: nomeReg(l.regiao),
           kph: Math.round(kph), kphHunt: Math.round(l.kph), xpH: Math.round((l.xpTreinadorH || 0) * f), xpPkH: Math.round((l.xpPokemonH || 0) * f),
           goldH: Math.round((l.ouroH || 0) * f), goldLiq: Math.round((l.ouroH || 0) * f),
           seg: Math.round((Number(l.ttk) || 0) * 10) / 10, golpe: l.melhorGolpe ? l.melhorGolpe.nome : null, effH: Math.round((Number(l.efetividade) || 0) * 100) / 100,
           risco: hit < 0.25 ? 1 : hit < 0.5 ? 1.5 : 2.5, riscoPct: Math.round(hit * 100), medidoMin: 0, kphMedido: l.kphMedido || null,
-          teto: false, lenta: !!(l.aoe && l.aoe.estimado) && bandoMed == null, bando: Math.round(pg * 10) / 10, bandoMedido: bandoMed != null ? Math.round(bandoMed * 10) / 10 : null });
+          teto: false, lenta: !!(l.aoe && l.aoe.estimado) && bandoMed == null, bando: Math.round(pg * 10) / 10, bandoMedido: bandoMed != null ? Math.round(bandoMed * 10) / 10 : null,
+          xpHEstimado: Math.round((l.xpTreinadorH || 0) * f), xpHMedido });
       }
+      // 6.72: com medida, o XP/h da hunt é o medido (a estimativa fica em xpHEstimado)
+      for (const h of out) if (h.xpHMedido > 0) h.xpH = h.xpHMedido;
       out.sort((a, b) => b.xpH - a.xpH);
       const atualEst = out.find((h) => h.slug && h.slug === atualSlug) || null;
       const tipos = [...new Set([...(pk.tipos || []), pk.tmElemental ? String(pk.tmElemental).toUpperCase() : null].filter(Boolean))];

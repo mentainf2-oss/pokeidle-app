@@ -1,0 +1,41 @@
+// Regras que o jogador pediu e que nenhuma versão nova pode quebrar (rodadas no teste antes de publicar).
+// Cada regra: nome, pedido do jogador (data) e a checagem, rodando dentro da página do jogo com window.__PKAPP.
+// Uso no teste: const falhas = await page.evaluate(REGRAS_SRC) — devolve a lista de regras quebradas.
+window.__REGRAS_DO_JOGADOR = async function () {
+  const A = window.__PKAPP, R = A._regras(), CFG = A.CFG, E = A.E, M = A.M, falhas = [], ok = [];
+  for (let i = 0; i < 60 && !A.PRC.pronto(); i++) await new Promise((r) => setTimeout(r, 1000));
+  const salva = JSON.stringify(CFG), salvaE = { giroTotalAte: CFG.giroTotalAte };
+  const regra = async (nome, fn) => { try { const r = await fn(); if (r === true) ok.push(nome); else falhas.push(`${nome}: ${r === false ? 'falhou' : r}`); } catch (e) { falhas.push(`${nome}: erro ${String(e && e.message || e).slice(0, 160)}`); } };
+  try {
+    // 🏠 casas
+    await regra('giro total não liga o giro das casas (08/12 "não deixe a Fernan sem poke nas casas")', () => { CFG.giro = 'nunca'; CFG.giroTotalAte = Date.now() + 3600_000; return R.emGiro() === false || 'emGiro() ligou com o giro em Nunca'; });
+    await regra('casas sobem até o alvo normal com o giro em Nunca (não Nv 500)', () => { CFG.giro = 'nunca'; CFG.giroTotalAte = Date.now() + 3600_000; const a = R.alvoDoPokemon({ pokemonId: 1, bot: true, xp: 0, nome: 'Garchomp' }, CFG.casas?.[0] ?? 0); return a > (CFG.giroNivelMax || 500) || CFG.nivelMaxCasa <= (CFG.giroNivelMax || 500) || `alvo ${a}`; });
+    await regra('casa nunca fica vazia (encherQualquer existe e está ligado)', () => typeof R.encherQualquer === 'function' && CFG.casaNuncaVazia !== false);
+    // ✨ shiny e preços
+    await regra('shiny entra no preço justo ou acima (nunca abaixo) — "shiny vale mais"', () => {
+      const f = { nome: 'Dragonair', speciesId: 148, level: 445, potencia: 1, quality: 1.165, shiny: true, ivs: { hp: 27, atk: 32, def: 32, spAtk: 9, spDef: 30, speed: 17 }, nota: 6.019 };
+      const r = A.PRC.precificar(f); if (!r) return 'precificador sem preço';
+      CFG.giroTotalAte = Date.now() + 3600_000;   // nem no giro total
+      const x = R.alvoRapidoAnuncio({ tipo: 'pokemon', moeda: 'orb', ficha: f, pokemonId: 999001, criadoEm: Date.now() });
+      return (x && x.preco >= r.justo) || `entrou a ${x && x.preco} com justo ${r.justo}`;
+    });
+    await regra('pokémon caro entra acima do justo (08/12 "sempre coloque um pouco acima")', () => { const v = R.precoAncora(3000, 4000, 'orb'); return v > 3000 && v <= 4000 || `âncora ${v}`; });
+    await regra('barato não ganha âncora', () => R.precoAncora(500, 900, 'orb') === 500);
+    await regra('giro total: o anúncio entra com lucro (custo + 5%), a perda só depois de 3 h', () => { CFG.giroTotalAte = Date.now() + 3600_000; const l = R.liquidoMinimo(123456, 1000, 'orb'); return l >= 1000 || `líquido mínimo ${l} < custo 1000`; });
+    await regra('shiny nunca aceita perda no giro total (trava do livro)', () => { CFG.giroTotalAte = Date.now() + 3600_000; const m = R.minimoDoLivro(4800, 'orb', false, true); return m >= Math.ceil(4800 / (1 - R.COMISSAO)) || `mínimo ${m}`; });
+    await regra('sem giro total, a trava do livro exige custo + comissão + lucro mínimo', () => { CFG.giroTotalAte = 0; const m = R.minimoDoLivro(1000, 'orb', false, false); return m >= Math.ceil(1000 / (1 - R.COMISSAO)) || `mínimo ${m}`; });
+    // 📗 anúncios do app
+    await regra('anúncio que o app editou continua do app (6.61)', () => { const ag = Date.now(); (E.anunciosPk ||= {})['999002'] = { pid: 999002, em: ag - 5 * 3600_000 }; (E.editados ||= {})[888002] = ag - 60_000; const ok1 = A.anuncioDoApp({ id: 888002, tipo: 'pokemon', pokemonId: 999002, criadoEm: ag - 50_000, ficha: { id: 999002 } }); delete E.anunciosPk['999002']; delete E.editados[888002]; return ok1; });
+    // 👑 boss e drops
+    await regra('o app só anuncia sozinho o Mega Stone Fragment (07/12 "apenas os fragmentos de mega stone")', () => { const ids = (CFG.dropsAutoVenda || []).map(Number); return (ids.length === 1 && R.dropAuto(ids[0]) && !R.dropAuto(40530) && !R.dropAuto(70015)) || `dropsAutoVenda = ${JSON.stringify(CFG.dropsAutoVenda)}`; });
+    await regra('vende outros drops só com menos de 2.000 🔮 (6.57)', () => { const g = M.gemas; M.gemas = 5000; const a = R.faltaGemasToken(); M.gemas = 100; const b = R.faltaGemasToken(); M.gemas = g; return (a === 0 && b > 0) || `com 5000: ${a}, com 100: ${b}`; });
+    await regra('teto do token é o do jogador quando ele define', () => { const t0 = CFG.tokenPrecoMax; CFG.tokenPrecoMax = 12345678; const t = R.tetoToken(); CFG.tokenPrecoMax = t0; return t === 12345678 || `teto ${t}`; });
+    await regra('sem nível mínimo de venda: Nv 500 não é mais base (08/12)', () => (CFG.nivelMinVenda || 0) === 0 || `nivelMinVenda = ${CFG.nivelMinVenda}`);
+    // 🏪 vitrine
+    await regra('10 vagas de pokémon e 10 de itens, separadas (07/12)', () => ((CFG.vagasPk ?? 10) >= 10 && (CFG.limiteAnunciosItens ?? 10) >= 10) || `vagasPk ${CFG.vagasPk}, itens ${CFG.limiteAnunciosItens}`);
+    await regra('coleção: só fica quem passa de 3,5 na evolução final (07/12)', () => CFG.soNotaBoaColecao !== false);
+  } finally {
+    const c = JSON.parse(salva); for (const k of Object.keys(CFG)) if (!(k in c)) delete CFG[k]; Object.assign(CFG, c);
+  }
+  return { falhas, ok: ok.length };
+};
