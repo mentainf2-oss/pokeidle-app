@@ -616,9 +616,10 @@ ipcMain.handle('app:stream:preview', (_e, url) => {
 ipcMain.handle('app:image:copy', (_e, dataUrl) => { const buf = pngOf(dataUrl); if (!buf) return false; clipboard.writeImage(nativeImage.createFromBuffer(buf)); return true; });
 // Ferramentas da comunidade numa janela do app, com sessão própria (sem acesso às contas).
 // Precificador de Pokémon, do briaoale (liberado por ele no Discord do PokeIdle).
-const TOOLS = { precificador: { url: 'https://briaoale.github.io/precificador-pokemon/', title: 'Precificador de Pokémon — por briaoale' } };
+// 6.68: o site mudou para briaoale.github.io/tools/ em 07/12 (o endereço antigo não carrega mais os preços)
+const TOOLS = { precificador: { url: 'https://briaoale.github.io/tools/precificador-pokemon/', title: 'Precificador de Pokémon — por briaoale' } };
 const toolWins = new Map();
-trusts.set('persist:tools', (url) => { try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'briaoale.github.io' && u.pathname.startsWith('/precificador-pokemon'); } catch { return false; } });
+trusts.set('persist:tools', (url) => { try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'briaoale.github.io' && (u.pathname.startsWith('/tools/') || u.pathname.startsWith('/precificador-pokemon')); } catch { return false; } });
 ipcMain.handle('app:tool:open', (_e, name) => {
   const t = TOOLS[name];
   if (!t) return false;

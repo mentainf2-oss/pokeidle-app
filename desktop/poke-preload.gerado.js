@@ -2676,7 +2676,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.67 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.68 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2705,7 +2705,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.67
+// @version      6.68
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2735,7 +2735,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.67';
+  const VERSAO_APP = '6.68';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3875,7 +3875,7 @@ contextBridge.executeInMainWorld({
     return null;
   }
   /* ============================== 🔮 PRECIFICADOR EM GEMAS ==============================
-   * Motor de preço do "Precificador de Pokémon" (https://briaoale.github.io/precificador-pokemon/),
+   * Motor de preço do "Precificador de Pokémon" (https://briaoale.github.io/tools/precificador-pokemon/),
    * MIT License, Copyright (c) 2026 briaoAle — copiado aqui (pve-power, nota, central, pve-pricing, ficha) e adaptado.
    * Só os DADOS vêm do site (precos.json e o catálogo de espécies, lidos como JSON); nenhum código remoto roda no jogo.
    * Usa as vendas em Gemas dos últimos 30 dias: curva do mercado por Poder no PvE (Nv 100), nota e nível, mais as
@@ -4030,10 +4030,20 @@ contextBridge.executeInMainWorld({
       const neff = W ? W * W / W2 : 0; if (!(neff >= 5)) return { percent: null, few: true, neff };
       return { percent: Math.min(90, Math.max(10, Math.round(H / W * 10) * 10)), few: false, neff };
     }
-    const NB = { layers: [1, 0.2, 0.05, 0.01], levelSigma: 0.8, megaWeight: 0.2, pveSigma: 0.15, notaSigma: 0.3, halfLifeDays: 14, minWeight: 1e-5, bias: Math.log(1.09), refinedWeight: 1, uncertainPlain: 1 };
+    /* 🏷 6.68 (o jogador: "o precificador coloca o Dragonair como 9 mil se esperar, por quê?"): o motor do site mudou desde a cópia —
+     * shiny olha mais longe no nível (levelSigmaShiny), a família pesa mais (familyK), nenhuma venda leva mais de 30% do peso (maxShare),
+     * a pré-evolução shiny usa a nota da forma final (mixNota), a correção por faixa de nota, a confiança com o acerto histórico e a
+     * faixa mínima das Megas. Copiado de motor/pve-pricing.js (MIT, briaoAle) e reescrito sem travar o navegador. */
+    const NB = { megaBand: { meia: 0.11, soNormal: true }, mixNota: { de: 6, ate: 7.2, meioDe: 6.8, soShiny: true }, familyK: 2, maxShare: 0.3, layers: [1, 0.2, 0.05, 0.01], levelSigma: 0.8, levelSigmaShiny: 1.6, megaWeight: 0.2, pveSigma: 0.15, notaSigma: 0.3, halfLifeDays: 14, minWeight: 1e-5, bias: Math.log(1.09), refinedWeight: 1, uncertainPlain: 1 };
+    const CONF = { minVendas: 5, priorK: 10, step: 5 };
+    const BIAS_CUTS = [4, 4.5], biasBand = (nota) => (!(nota >= BIAS_CUTS[0]) ? 0 : nota < BIAS_CUTS[1] ? 1 : 2);
+    function biasFor(correcao, shiny, nota) { const f = shiny ? undefined : correcao?.normal?.faixas?.[biasBand(nota)]; if (Number.isFinite(f)) return f; const g = correcao?.[shiny ? 'shiny' : 'normal']?.bias; return Number.isFinite(g) ? g : Number.isFinite(correcao?.bias) ? correcao.bias : undefined; }
+    function priorFor(correcao, target) { const v = correcao?.acerto?.[(target?.shiny ? 'shiny' : 'normal') + (target?.mega ? 'Mega' : '')]; return Number.isFinite(v) ? v : undefined; }
+    const ramp = (x, a, b) => (Number.isFinite(x) ? Math.max(0, Math.min(1, (x - a) / (b - a))) : 0);
+    const mixNota = (nota, notaF, m) => (m && Number.isFinite(nota) && Number.isFinite(notaF) ? nota + ramp(notaF, m.de, m.ate) * (notaF - nota) : nota);
     // mesma conta do original (pesos, quantis ponderados, confiança), reescrita para não travar o navegador:
     // um exp por venda, sem criar um objeto por ponto, e os três quantis numa ordenação só
-    function neighbors(target, rows, { addons = 0, typesOf = () => [], megaUnit = () => 0, cfg = NB, bias = cfg.bias ?? 0, fit } = {}) {
+    function neighbors(target, rows, { addons = 0, typesOf = () => [], megaUnit = () => 0, cfg = NB, bias = cfg.bias ?? 0, fit, mix = false, prior } = {}) {
       if (!target || addons == null) return null;
       const ord = S.ord[target.shiny ? 's' : 'n'];
       const l2t = Math.log2(target.level); let nNear = 0, famCount = 0;
@@ -4043,26 +4053,32 @@ contextBridge.executeInMainWorld({
       const tipoCache = new Map();
       const layerOf = (fam) => { if (fam === target.family) return 0; let L = tipoCache.get(fam); if (L != null) return L; const t = typesOf(fam); L = mine.length && t.length === mine.length && mine.every((x) => t.includes(x)) ? 1 : mine.some((x) => t.includes(x)) ? 2 : 3; tipoCache.set(fam, L); return L; };
       const quando = target.at ?? Date.now(), lpt = Math.log(target.pve), llt = Math.log(target.level), meia = DAY_MS * cfg.halfLifeDays;
-      const kL = 1 / (2 * cfg.levelSigma ** 2), kP = 1 / (2 * cfg.pveSigma ** 2), kN = cfg.notaSigma ? 1 / (2 * cfg.notaSigma ** 2) : 0, lnMin = Math.log(cfg.minWeight);
+      const kL = 1 / (2 * ((target.shiny && cfg.levelSigmaShiny) || cfg.levelSigma) ** 2), kP = 1 / (2 * cfg.pveSigma ** 2), kN = cfg.notaSigma ? 1 / (2 * cfg.notaSigma ** 2) : 0, lnMin = Math.log(cfg.minWeight);
       const up = cfg.uncertainPlain ?? 0.5, lnLayer = cfg.layers.map((x) => Math.log(x)), lnMega = Math.log(cfg.megaWeight || 1), lnRef = Math.log(cfg.refinedWeight ?? 1), decPronto = quando === S.agora && meia === 14 * DAY_MS;
-      const V = new Float64Array(ord.length * 2), Wt = new Float64Array(ord.length * 2);
-      let n = 0, W = 0, cw = 0, cw2 = 0, mW = 0, mW2 = 0, mH = 0;
-      const ponto = (v, w) => { if (w > 0) { V[n] = v; Wt[n] = w; n++; W += w; } };
+      const V = new Float64Array(ord.length * 2), Wt = new Float64Array(ord.length * 2), Ly = new Uint8Array(ord.length * 2), Ht = new Uint8Array(ord.length * 2);
+      let n = 0, W = 0;
+      const ponto = (v, w, layer, hit) => { if (w > 0) { V[n] = v; Wt[n] = w; Ly[n] = layer; Ht[n] = hit; n++; W += w; } };
       for (const r of ord) {
         const layer = layerOf(r.family);
         const lnFixo = (r.refined ? lnRef : 0) + (cfg.megaWeight && !!r.mega !== !!target.mega ? lnMega : 0) + lnLayer[layer] + (decPronto ? r.lnDec : -Math.LN2 * (quando - r.at) / meia);
         if (lnFixo < lnMin) continue;
         const dp = r.lpve - lpt; let e = dp * dp * kP; if (lnFixo - e < lnMin) continue;
         const dl = r.llevel - llt; e += dl * dl * kL; if (lnFixo - e < lnMin) continue;
-        if (temNota) { const a = r.nn; if (Number.isFinite(a)) { const dn = a - tNota; e += dn * dn * kN; } }
+        const nnR = mix ? r.nnMix : r.nn, espR = mix ? r.espMix : r.esp;
+        if (temNota) { if (Number.isFinite(nnR)) { const dn = nnR - tNota; e += dn * dn * kN; } }
         const w = Math.exp(lnFixo - e); if (!(w >= cfg.minWeight)) continue;
-        const v = r.logBase - r.esp;
-        if (r.uncertain === true) { const plain = Math.max(1, r.price - (r.mega ? PER_ADDON * megaUnit(r.shiny, r.at) : 0)); ponto(v, w * (1 - up)); ponto(Math.log(plain) - r.esp, w * up); }
-        else ponto(v, w);
-        if (layer <= 1) { cw += w; cw2 += w * w; }
-        if (layer === 0 && typeof r.acertou === 'boolean') { mW += w; mW2 += w * w; if (r.acertou) mH += w; }
+        const v = r.logBase - espR, hit = layer === 0 && typeof r.acertou === 'boolean' ? (r.acertou ? 2 : 1) : 0;
+        if (r.uncertain === true) { const plain = Math.max(1, r.price - (r.mega ? PER_ADDON * megaUnit(r.shiny, r.at) : 0)); ponto(v, w * (1 - up), layer, hit); ponto(Math.log(plain) - espR, w * up, layer, hit); }
+        else ponto(v, w, layer, hit);
       }
       if (!n) return null;
+      // shiny (não Mega): as vendas de fora da família não passam de familyK × o peso efetivo da família
+      if (cfg.familyK && target.shiny && !target.mega) { let wf = 0, wf2 = 0, wo = 0; for (let i = 0; i < n; i++) { if (Ly[i] === 0) { wf += Wt[i]; wf2 += Wt[i] * Wt[i]; } else wo += Wt[i]; }
+        if (wf > 0 && wo > 0) { const sc = Math.min(1, cfg.familyK * wf2 / wf / wo); if (sc < 1) { W = 0; for (let i = 0; i < n; i++) { if (Ly[i] !== 0) Wt[i] *= sc; W += Wt[i]; } } } }
+      // nenhuma venda sozinha passa de maxShare do peso total
+      if (cfg.maxShare) for (let it = 0; it < 4; it++) { const lim = cfg.maxShare * W; let mudou = false; for (let i = 0; i < n; i++) if (Wt[i] > lim * 1.0001) { Wt[i] = lim; mudou = true; } if (!mudou) break; W = 0; for (let i = 0; i < n; i++) W += Wt[i]; }
+      let cw = 0, cw2 = 0, mW = 0, mW2 = 0, mH = 0;
+      for (let i = 0; i < n; i++) { const w = Wt[i]; if (Ly[i] <= 1) { cw += w; cw2 += w * w; } if (Ht[i]) { mW += w; mW2 += w * w; if (Ht[i] === 2) mH += w; } }
       // quantis ponderados: o primeiro ponto (em ordem de valor) em que o peso acumulado alcança q do total
       const idx = new Uint32Array(n); for (let i = 0; i < n; i++) idx[i] = i; idx.sort((a, b) => V[a] - V[b]);
       const qs = [0.25, 0.5, 0.75], q = [V[idx[n - 1]], V[idx[n - 1]], V[idx[n - 1]]]; let acc = 0, qi = 0;
@@ -4070,8 +4086,12 @@ contextBridge.executeInMainWorld({
       const mid = q[1], lo = q[0] - mid, hi = q[2] - mid, center = fit(lpt, llt, tNota, target.ivAtaque) + mid - bias;
       const price = (x) => Math.max(MIN_PRICE, Math.round(Math.exp(x) + addons));
       const neffM = mW ? mW * mW / mW2 : 0;
-      const confidence = neffM >= 5 ? { percent: Math.min(90, Math.max(10, Math.round(mH / mW * 10) * 10)), few: false, neff: neffM } : { percent: null, few: true, neff: neffM };
-      return { low: price(center + lo), median: price(center), high: price(center + hi), base: Math.exp(center), addons, familyCount: famCount, neff: cw ? cw * cw / cw2 : 0, confidence };
+      let confidence;
+      if (neffM >= CONF.minVendas) { const medido = mH / mW, chance = Number.isFinite(prior) ? (medido * neffM + CONF.priorK * prior) / (neffM + CONF.priorK) : medido; confidence = { percent: Math.min(95, Math.max(5, Math.round(chance * 100 / CONF.step) * CONF.step)), few: false, neff: neffM }; }
+      else confidence = { percent: null, few: true, neff: neffM };
+      const mb = cfg.megaBand, minBand = !!mb && !!target.mega && (!mb.soNormal || !target.shiny), pm = price(center);
+      const pl = minBand ? Math.min(price(center + lo), Math.max(MIN_PRICE, Math.round(pm / (1 + mb.meia)))) : price(center + lo), ph = minBand ? Math.max(price(center + hi), Math.round(pm * (1 + mb.meia))) : price(center + hi);
+      return { low: pl, median: pm, high: ph, base: Math.exp(center), addons, familyCount: famCount, neff: cw ? cw * cw / cw2 : 0, confidence };
     }
     const parentMaps = new WeakMap();
     function parentsOf(central) {
@@ -4094,7 +4114,8 @@ contextBridge.executeInMainWorld({
       const rows = vendasDe(precos).filter((r) => r.base > 0 && r.pve > 0 && r.level > 0).map((v) => ({ ...v, logBase: Math.log(v.base), lpve: Math.log(v.pve), llevel: Math.log(v.level), l2: Math.log2(v.level) }));
       const porNome = new Map(); for (const e of central.species.values()) if (!porNome.has(norm(e.n))) porNome.set(norm(e.n), e.id);
       const agora = Date.parse(precos.geradoEm) || Date.now();
-      for (const r of rows) { r.lnDec = -Math.LN2 * (agora - r.at) / (14 * DAY_MS); r.nn = notaOf(r); }
+      for (const r of rows) { r.lnDec = -Math.LN2 * (agora - r.at) / (14 * DAY_MS); r.nn = notaOf(r); r.nnMix = r.shiny && !r.mega ? notaOf({ ...r, nota: mixNota(r.nota, r.notaF, NB.mixNota) }) : r.nn; }
+      S.temNotaF = rows.some((r) => r.shiny && Number.isFinite(r.notaF));
       const ord = { n: rows.filter((r) => !r.shiny), s: rows.filter((r) => r.shiny) };
       S.agora = agora;
       Object.assign(S, { central, rows, precos, ord, fits: {}, memo: new Map(), quote: itemQuotes(precos.itens), porNome, erro: null });
@@ -4110,6 +4131,12 @@ contextBridge.executeInMainWorld({
         for (let i = 0; i < L.length; i++) { const r = L[i]; r.esp = f(r.lpve, r.llevel, r.nn, r.ivAtaque); if (i % 5000 === 4999) await ceder(); }
         S.fits[k] = f;
       }
+      // 6.68: o "mundo misturado" do shiny (nota da forma final nas pré-evoluções): uma curva própria e o esperado de cada venda nela
+      const mixS = S.ord.s.map((r) => (r.nnMix === r.nn ? r : { ...r, nota: r.nnMix }));
+      const fM = await marketFit(mixS, ceder);
+      for (let i = 0; i < S.ord.s.length; i++) { const r = S.ord.s[i]; r.espMix = fM(r.lpve, r.llevel, r.nnMix, r.ivAtaque); if (i % 5000 === 4999) await ceder(); }
+      for (const r of S.ord.n) { r.espMix = r.esp; }
+      S.fits.sMix = fM;
     }
     const especieId = (id, nome) => (S.central.species.has(Number(id)) ? Number(id) : S.porNome.get(norm(nome)) ?? null);
     // ficha do jogo (anúncio, histórico ou coleção) → {rapido, justo, esperar} em Gemas
@@ -4123,11 +4150,28 @@ contextBridge.executeInMainWorld({
       const now = Date.parse(S.precos.geradoEm) || Date.now();
       const addonsVal = target.addons.reduce((s, a) => { const u = Number(itensAgora[a.id]) > 0 ? Number(itensAgora[a.id]) : S.quote(a.id, now); return s + (u ? u * a.quantity : 0); }, 0);
       const typesOf = (id) => S.central.species.get(id)?.t || [], megaUnit = (shiny, t) => S.quote(shiny ? MEGA_SHINY : MEGA, t) ?? 0;
-      const c = S.precos.correcao, g = c?.[target.shiny ? 'shiny' : 'normal']?.bias, bias = Number.isFinite(g) ? g : Number.isFinite(c?.bias) ? c.bias : undefined;
-      const opts = { addons: addonsVal, typesOf, megaUnit, fit: fitDe(target.shiny), ...(Number.isFinite(bias) ? { bias } : {}) };
-      const nota = Number(f.nota);
-      let e = neighbors({ ...target, at: now, nota: Number.isFinite(nota) ? nota : null }, S.rows, opts);
-      for (const fm of earlierForms(S.central, p, target)) { if (!e) break; const a = neighbors({ ...fm.target, at: now }, S.rows, opts); if (a && a.median > e.median) e = { ...e, low: a.low, median: a.median, high: a.high, piso: fm.id }; }
+      const nota = Number(f.nota), notaT = Number.isFinite(nota) && f.nota != null ? nota : null;
+      const c = S.precos.correcao, bias = c ? biasFor(c, target.shiny, notaOf({ ...target, nota: notaT })) : undefined;
+      const opts = { addons: addonsVal, typesOf, megaUnit, fit: fitDe(target.shiny), prior: priorFor(c, target), ...(Number.isFinite(bias) ? { bias } : {}) };
+      const tgt = { ...target, at: now, nota: notaT };
+      // 6.68 = priceTarget do site (sem o caminho especial das Megas shiny): a forma anterior é piso; a pré-evolução shiny usa a nota da final
+      const forms = earlierForms(S.central, p, target), m = NB.mixNota;
+      const withFloor = (e, fs, priceOf) => { for (const fm of fs) { if (!e) break; const a = priceOf(fm.target); if (a && a.median > e.median) e = { ...e, low: a.low, median: a.median, high: a.high, base: a.base, piso: fm.id }; } return e; };
+      let e;
+      const mundo = m && !target.mega && target.shiny && S.temNotaF && S.fits.sMix;
+      if (!mundo) e = withFloor(neighbors(tgt, S.rows, opts), forms, (t) => neighbors({ ...t, at: now }, S.rows, opts));
+      else {
+        const nf = S.central.nota(target.family, p), notaF = Number.isFinite(nf) ? nf : null;
+        const total = earlierForms(S.central, { ...p, speciesId: target.family }, target).length, left = Math.max(0, total - forms.length), fr = left && total ? left / total : 0, pre = left > 0;
+        const oM = { ...opts, fit: S.fits.sMix, mix: true };
+        e = pre ? neighbors({ ...tgt, nota: mixNota(tgt.nota, notaF, m) }, S.rows, oM) : neighbors(tgt, S.rows, opts);
+        e = withFloor(e, forms.map((fm) => ({ ...fm, target: { ...fm.target, nota: mixNota(fm.target.nota, notaF, m) } })), (t) => neighbors({ ...t, at: now }, S.rows, oM));
+        const l = pre ? ramp(notaF, m.meioDe, m.ate) * (1 - fr) : 0;
+        if (e && l > 0) {
+          const eF = neighbors({ ...tgt, nota: notaF }, S.rows, opts), ad = addonsVal || 0, b0 = Math.max(1, e.median - ad), bF = eF ? Math.max(1, eF.median - ad) : 0;
+          if (bF > b0) { const k = Math.exp((1 - l) * Math.log(b0) + l * Math.log(bF)) / b0, fx = (x) => Math.max(MIN_PRICE, Math.round((x - ad) * k + ad)); e = { ...e, low: fx(e.low), median: fx(e.median), high: fx(e.high), base: e.base * k }; }
+        }
+      }
       if (!e) { S.memo.set(chave, null); return null; }
       const res = { rapido: e.low, justo: e.median, esperar: e.high, pve: target.pve, familia: target.familyName, nFamilia: e.familyCount, neff: e.neff, confianca: e.confidence?.percent ?? null, adicionais: Math.round(addonsVal), piso: e.piso ? S.central.species.get(e.piso)?.n : null };
       if (S.memo.size > 400) S.memo.delete(S.memo.keys().next().value); S.memo.set(chave, res);
