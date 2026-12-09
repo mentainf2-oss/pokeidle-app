@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.76
+// @version      6.77
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.76';
+  const VERSAO_APP = '6.77';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2783,6 +2783,10 @@
     if (!E.mig637) { E.mig637 = true; delete E.relBoss; persistir(); }
     if (!E.mig636) { E.mig636 = true; if (E.relBoss) { delete E.relBoss; log('👑 relatório do boss pelo histórico: o cálculo antigo misturava períodos (lucro muito acima do real) — clique em "Calcular agora" na aba Boss', 'ok'); } persistir(); }
     // 🌀 6.63: giro total pedido para HOJE (08/12) — até 00:00 de 09/12 (horário de Brasília); instalado depois disso, não liga
+    // 🌀 6.77 (o jogador, 09/12 01:00: "pode deixar rodando a loja como estava hoje, obtive muito lucro e a coleção girou muito bem"):
+    // o giro total da vitrine fica ligado sem data para acabar (mesmas regras: entra com lucro, perda até 15% só após 3 h, shiny fora,
+    // não mexe nas casas). Desliga em Casas → giro rápido "Nunca".
+    if (!CFG.mig677) { CFG.mig677 = true; CFG.giroTotalAte = Date.UTC(2100, 0, 1); salvarCfg(); log('🌀 giro total da vitrine ligado sem data para acabar (pedido seu: "deixar rodando a loja como estava hoje") — desliga em Casas → giro rápido "Nunca"', 'ok'); }
     if (!CFG.mig674) { CFG.mig674 = true; if (CFG.bossTokenMoeda !== 'ambas') { CFG.bossTokenMoeda = 'ambas'; } if (CFG.tokenPrecoMax > 0 && CFG.tokenPrecoMax < 40_000_000) CFG.tokenPrecoMax = 0; salvarCfg(); log('🪙 Boss Token agora em Coins e em Gemas (o mais barato pelo câmbio); teto em Coins automático; a Gema vale o que compra de token na hora de escolher a moeda da venda (pedido seu: lucrar o máximo de Coins)', 'ok'); }
     if (!CFG.mig673) { CFG.mig673 = true; CFG.nivelMaxCasa = 2000; CFG.compraNivelMax = Math.max(CFG.compraNivelMax || 0, 1500); CFG.giroNivelMax = 2000; salvarCfg(); log('📈 casas sobem até o Nv 2.000, compra para casa até o Nv 1.500 e o giro não corta mais no Nv 500 (pedido seu); cada pokémon vende no nível que dá mais valor por hora de casa', 'ok'); }
     if (!CFG.mig672) { CFG.mig672 = true; if ((CFG.nivelMinVenda || 0) > 0) { CFG.nivelMinVenda = 0; log('📈 sem nível mínimo de venda (era Nv 500, pedido seu): um pokémon só sobe na casa antes de vender se subir valer 30%+ a mais pelo mercado', 'ok'); } salvarCfg(); }
