@@ -2690,7 +2690,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.78 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.79 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2719,7 +2719,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.78
+// @version      6.79
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2749,7 +2749,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.78';
+  const VERSAO_APP = '6.79';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -6934,14 +6934,17 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
      * COMPROU de token no mercado (Coins pelo câmbio) e o resultado estimado = drops recebidos (sem a comissão) − tokens comprados.
      * Estimativa: token que a pessoa ganhou/estocou fora da janela e drop guardado sem vender não aparecem. */
     const camb = cambioImplicito()?.taxa || 0, de7 = ag - 7 * 86400_000, P = {};
-    const pl = (n) => (P[n] ||= { nome: n, tokQ: 0, tokG: 0, tokCoinsQ: 0, dropQ: 0, dropG: 0, itens: {} });
+    const pl = (n) => (P[n] ||= { nome: n, tokQ: 0, tokG: 0, tokCoinsQ: 0, dropQ: 0, dropG: 0, itens: {}, h24: { tokQ: 0, tokG: 0, tokCoinsQ: 0, tokCoinsC: 0, tokPrecos: {}, dropQ: 0, dropG: 0, itens: {}, itensG: {} } });
+    const de24 = ag - 86400_000;   // 🕵️ 6.79 (o jogador: "me explique como o mikaias, comprando Boss Token a 11 gemas, está lucrando — análise das últimas 24 h das 4 contas dele")
     nV = 0;
     for (const v of V) {
       if ((++nV & 8191) === 0) await folga();
       if (v.em < de7) continue;
       const id = nomeDe[norm2(v.nome)], q = Math.max(1, Number(v.qtd) || 1), g = v.moeda === 'orb' ? Number(v.preco) || 0 : camb ? (Number(v.preco) || 0) / camb : 0;
-      if (id === ITEM.TOKEN) { if (v.comprador) { const p = pl(String(v.comprador)); p.tokQ += q; p.tokG += g; if (v.moeda !== 'orb') p.tokCoinsQ += q; } }
-      else if (v.vendedor) { const p = pl(String(v.vendedor)); p.dropQ += q; p.dropG += g; p.itens[id] = (p.itens[id] || 0) + q; }
+      if (id === ITEM.TOKEN) { if (v.comprador) { const p = pl(String(v.comprador)); p.tokQ += q; p.tokG += g; if (v.moeda !== 'orb') p.tokCoinsQ += q;
+        if (v.em >= de24) { const h = p.h24; h.tokQ += q; h.tokG += g; if (v.moeda !== 'orb') { h.tokCoinsQ += q; h.tokCoinsC += Number(v.preco) || 0; } else { const u = Math.round((Number(v.preco) || 0) / q); h.tokPrecos[u] = (h.tokPrecos[u] || 0) + q; } } } }
+      else if (v.vendedor) { const p = pl(String(v.vendedor)); p.dropQ += q; p.dropG += g; p.itens[id] = (p.itens[id] || 0) + q;
+        if (v.em >= de24) { const h = p.h24; h.dropQ += q; h.dropG += g; h.itens[id] = (h.itens[id] || 0) + q; h.itensG[id] = (h.itensG[id] || 0) + g; } }
     }
     const busca = (Array.isArray(CFG.concorrentes) ? CFG.concorrentes : String(CFG.concorrentes || '').split(',')).map((x) => String(x).trim().toLowerCase()).filter(Boolean);
     const comRes = (p) => ({ ...p, meu: meus.has(p.nome.toLowerCase()), tokMedio: p.tokQ ? p.tokG / p.tokQ : null, lucro: p.dropG * (1 - COMISSAO) - p.tokG });
@@ -6991,7 +6994,12 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
         const C = r.concorrentes || [], G = r.grupo || [];
         const soma = G.reduce((t, p) => ({ dropQ: t.dropQ + p.dropQ, dropG: t.dropG + p.dropG, tokQ: t.tokQ + p.tokQ, tokG: t.tokG + p.tokG }), { dropQ: 0, dropG: 0, tokQ: 0, tokG: 0 });
         const resumoG = r.busca?.length ? (G.length ? `<p><b>${esc(r.busca.join(', '))}</b>: ${G.length} conta(s) — ${G.map((p) => esc(p.nome)).join(', ')}. Venderam ${fmt(soma.dropQ)} drops (${fmt(Math.round(soma.dropG))} 🔮), compraram ${fmt(soma.tokQ)} tokens${soma.tokQ ? ` a ${(soma.tokG / soma.tokQ).toFixed(2)} 🔮 em média` : ''} → resultado ~<b class="${soma.dropG * (1 - COMISSAO) - soma.tokG >= 0 ? 'bom' : 'ruim'}">${fmt(Math.round(soma.dropG * (1 - COMISSAO) - soma.tokG))} 🔮</b> em 7 dias (~${fmt(Math.round((soma.dropG * (1 - COMISSAO) - soma.tokG) / 7))} 🔮/dia).</p>` : `<p class="mudo">Nenhuma conta com "${esc(r.busca.join(', '))}" no nome nas vendas de boss dos últimos 7 dias.</p>`) : '';
-        $('#bm-conc').innerHTML = resumoG + (C.length ? `<table><tr><th>Vendedor</th><th class="num">Drops vendidos</th><th class="num">Recebeu (bruto)</th><th class="num">Tokens comprados</th><th class="num">Resultado (drops − 15% − tokens)</th></tr>${C.map(linha).join('')}${G.filter((p) => !C.some((c) => c.nome === p.nome)).map(linha).join('')}</table><p class="mudo">Estimativa pelas vendas do jogo inteiro (7 dias): tokens que a pessoa já tinha, ganhou ou comprou antes não aparecem, nem drops guardados sem vender. Coins convertidos pelo câmbio de agora. Buscar contas: concorrentes em Ajustes (nomes separados por vírgula).</p>` : '<span class="mudo">sem dados</span>'); }
+        // 🕵️ 6.79: as mesmas contas nas últimas 24 h — tokens comprados (a que preço, em Coins ou Gemas) e drops vendidos (preço médio de cada um)
+        const g24 = G.filter((p) => p.h24 && (p.h24.tokQ || p.h24.dropQ));
+        const t24 = g24.reduce((t, p) => { const h = p.h24; t.tokQ += h.tokQ; t.tokG += h.tokG; t.tokCoinsQ += h.tokCoinsQ; t.dropQ += h.dropQ; t.dropG += h.dropG; for (const [id, q] of Object.entries(h.itens)) { t.itens[id] = (t.itens[id] || 0) + q; t.itensG[id] = (t.itensG[id] || 0) + (h.itensG[id] || 0); } for (const [u, q] of Object.entries(h.tokPrecos)) t.tokPrecos[u] = (t.tokPrecos[u] || 0) + q; return t; }, { tokQ: 0, tokG: 0, tokCoinsQ: 0, dropQ: 0, dropG: 0, itens: {}, itensG: {}, tokPrecos: {} });
+        const lin24 = (nome, h) => `<tr><td>${esc(nome)}</td><td class="num">${h.tokQ ? `${fmt(h.tokQ)} · ${(h.tokG / h.tokQ).toFixed(2)} 🔮 méd.${h.tokCoinsQ ? `<br><span class="mudo">${fmt(h.tokCoinsQ)} em Coins</span>` : ''}<br><span class="mudo">${Object.entries(h.tokPrecos).sort((a, z) => z[1] - a[1]).slice(0, 4).map(([u, q]) => `${fmt(q)}×${u}`).join(' · ')}</span>` : '—'}</td><td class="num">${fmt(h.dropQ)}<br><span class="mudo">${Object.entries(h.itens).sort((a, z) => z[1] - a[1]).map(([id, q]) => `${fmt(q)} ${NI(Number(id))} (~${fmt(Math.round((h.itensG[id] || 0) / q))})`).join(' · ')}</span></td><td class="num">${fmt(Math.round(h.dropG * (1 - COMISSAO)))} 🔮</td><td class="num"><b class="${h.dropG * (1 - COMISSAO) - h.tokG >= 0 ? 'bom' : 'ruim'}">${h.dropG * (1 - COMISSAO) - h.tokG >= 0 ? '+' : '−'}${fmt(Math.abs(Math.round(h.dropG * (1 - COMISSAO) - h.tokG)))} 🔮</b></td></tr>`;
+        const tab24 = g24.length ? `<h4 style="margin:10px 0 4px">Últimas 24 h — ${esc(r.busca.join(', '))}</h4><table><tr><th>Conta</th><th class="num">Tokens comprados (preços: qtd×🔮)</th><th class="num">Drops vendidos (preço médio 🔮)</th><th class="num">Recebeu (−15%)</th><th class="num">Caixa 24 h (recebido − tokens)</th></tr>${g24.map((p) => lin24(p.nome, p.h24)).join('')}${g24.length > 1 ? lin24('Total', t24) : ''}</table><p class="mudo">Caixa de 24 h: o que entrou com drops vendidos menos o que saiu em tokens comprados no mercado nesse tempo (token comprado agora pode ser lutado depois; drop vendido agora pode ser de token antigo).</p>` : '';
+        $('#bm-conc').innerHTML = resumoG + tab24 + (C.length ? `<table><tr><th>Vendedor</th><th class="num">Drops vendidos</th><th class="num">Recebeu (bruto)</th><th class="num">Tokens comprados</th><th class="num">Resultado (drops − 15% − tokens)</th></tr>${C.map(linha).join('')}${G.filter((p) => !C.some((c) => c.nome === p.nome)).map(linha).join('')}</table><p class="mudo">Estimativa pelas vendas do jogo inteiro (7 dias): tokens que a pessoa já tinha, ganhou ou comprou antes não aparecem, nem drops guardados sem vender. Coins convertidos pelo câmbio de agora. Buscar contas: concorrentes em Ajustes (nomes separados por vírgula).</p>` : '<span class="mudo">sem dados</span>'); }
       $('#bm-ray').innerHTML = ids2.length ? `<table><tr><th>Drop</th><th>Rayquaza dá</th><th class="num">dia do Rayquaza</th><th class="num">dia seguinte</th><th class="num">2 dias depois</th><th>Hoje é</th><th>Agora</th><th>Tendência (72 h)</th></tr>${ids2.map((id) => { const x = R[id], sg = seguraDropDiaRay(id), tn = x.tend, td = tendenciaDrop(id), off = x.off || [], base = Math.max(...off.map((o) => o.med || 0)), h = offsetRay(x.premio, Date.now()); return `<tr><td>${esc(E.nomesItens?.[id] || id)}</td><td>${esc(NOME_PREMIO[x.premio] || x.premio)}</td>${[0, 1, 2].map((i) => `<td class="num${i === h ? ' destaque' : ''}">${cel(off[i], base)}</td>`).join('')}<td>${['dia do Rayquaza', 'dia seguinte', '2 dias depois'][h]}</td><td>${sg ? `segurando ${sg.dias === 1 ? 'até 18:00' : `${sg.dias} dias`} (mín. ${fmt(sg.alvo)} 🔮)` : '<span class="mudo">vende normal</span>'}</td><td>${!tn ? '<span class="mudo">poucas vendas</span>' : tn.pctDia == null ? `~${fmt(tn.cur)} 🔮 <span class="mudo">(poucos blocos)</span>` : `~${fmt(tn.cur)} 🔮 <span class="${tn.pctDia >= 0.03 ? 'bom' : tn.pctDia <= -0.03 ? 'ruim' : 'mudo'}">${tn.pctDia >= 0 ? '+' : '−'}${Math.abs(Math.round(tn.pctDia * 100))}%/dia</span>${tn.virou ? ' <span class="ruim">virou</span>' : ''}${td ? `<br><b>anuncia a ${fmt(td.alvo)} 🔮</b>` : ''}`}</td></tr>`; }).join('')}</table><p class="mudo">Mediana por unidade em Gemas nos últimos 14 dias, por dia do ciclo de 3 dias do Rayquaza (de 18:00 a 18:00); a % é contra o melhor dia. Se hoje vende 5%+ abaixo do melhor dia (20+ vendas em cada dia), o app espera esse dia (no máximo 2) e não anuncia nem baixa abaixo de 97% da mediana dele. Desligar: dropSegurarDiaRay em Ajustes. Tendência: reta das medianas de 6 em 6 h nas últimas 48 h; subindo 3%+ ao dia, o drop é anunciado meio dia à frente da alta (no máximo +20%) e não desce disso enquanto subir (cada anúncio a mais do mesmo drop +5%). Desligar: dropTendencia.</p>` : '<span class="mudo">calculando…</span>'; }
     $('#bm-dia').innerHTML = r.dias.length ? `<table><tr><th>Dia (18h→18h)</th><th>Prêmio</th>${ids.map((id) => `<th class="num">${esc(String(E.nomesItens?.[id] || (id === ITEM.TOKEN ? 'Token' : id)).replace('Bronze Boss Token', 'Token').replace(' Stone Fragment', '').replace(' TM Disk Piece', ' TM'))}</th>`).join('')}</tr>${r.dias.map((d) => `<tr><td>${d.k.slice(8, 10)}/${d.k.slice(5, 7)}</td><td>${esc(NOME_PREMIO[d.premio] || d.premio)}</td>${ids.map((id) => { const x = d.itens[id]; if (!x || !x.orb.q) return '<td class="num mudo">—</td>'; return `<td class="num">${fmt(x.orb.q)} · ${fmt(mediana(x.orb.p))} 🔮${x.meusCompra ? `<br><span class="mudo">você comprou ${fmt(x.meusCompra)}</span>` : ''}${x.meusVenda ? `<br><span class="mudo">você vendeu ${fmt(x.meusVenda)}</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</table><p class="mudo">Cada célula: unidades vendidas em 🔮 · preço mediano por unidade. O dia de hoje ainda está aberto. Se o coletor ficou desligado em algum período, aquele dia aparece menor.</p>` : '<span class="mudo">sem dados</span>';
   }
