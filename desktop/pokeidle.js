@@ -41,7 +41,10 @@ function isTrustedUrl(url) {
   if (url === 'about:blank') return true;
   try {
     const { protocol, hostname } = new URL(url);
-    return protocol === 'https:' && TRUSTED.some((d) => hostname === d || hostname.endsWith(`.${d}`));
+    // 10/12/2026 (o jogador: "não consigo logar com o Google nas duas contas que estão fora, fica voltando para a tela de login"):
+    // quando o Google pede a senha de novo, no fim ele passa por accounts.youtube.com e pelo google.com.br para gravar o login —
+    // essas páginas eram bloqueadas aqui, o login do Google não gravava e voltava para o começo. Agora todo domínio do Google vale.
+    return protocol === 'https:' && (TRUSTED.some((d) => hostname === d || hostname.endsWith(`.${d}`)) || GOOGLE_LOGIN.test(hostname));
   } catch { return false; }
 }
 

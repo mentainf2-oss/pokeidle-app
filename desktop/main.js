@@ -376,7 +376,10 @@ function installUpdate() {
   // 17/11/2026: antes um ajudante escondido do sistema, com o comando codificado, reabria o app — o mesmo
   // jeito que vírus usam para se esconder, e antivírus (caso do Diogo) bloqueavam o Idleterino como
   // "trojan" na atualização. NUNCA voltar a usar ajudante escondido/codificado.
-  setImmediate(() => autoUpdater.quitAndInstall(true, true));
+  // 10/12/2026 (o jogador: duas contas saíram do jogo depois das atualizações): grava em disco os cookies e o armazenamento de
+  // todas as contas ANTES de fechar para instalar — o instalador fecha o app à força e o login recém-renovado se perdia.
+  const flush = [session.defaultSession, ...[...trusts.keys()].map((p) => session.fromPartition(p))].map((ses) => Promise.all([ses.cookies.flushStore().catch(() => {}), Promise.resolve().then(() => ses.flushStorageData()).catch(() => {})]));
+  Promise.race([Promise.all(flush), new Promise((r) => setTimeout(r, 4000))]).finally(() => setImmediate(() => autoUpdater.quitAndInstall(true, true)));
   return true;
 }
 function setupAutoUpdate() {
