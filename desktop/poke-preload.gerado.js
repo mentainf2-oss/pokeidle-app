@@ -2690,7 +2690,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.79 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.80 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2719,7 +2719,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.79
+// @version      6.80
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2749,7 +2749,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.79';
+  const VERSAO_APP = '6.80';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -6949,7 +6949,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const busca = (Array.isArray(CFG.concorrentes) ? CFG.concorrentes : String(CFG.concorrentes || '').split(',')).map((x) => String(x).trim().toLowerCase()).filter(Boolean);
     const comRes = (p) => ({ ...p, meu: meus.has(p.nome.toLowerCase()), tokMedio: p.tokQ ? p.tokG / p.tokQ : null, lucro: p.dropG * (1 - COMISSAO) - p.tokG });
     const concorrentes = Object.values(P).filter((p) => p.dropQ > 0).sort((a, z) => z.dropG - a.dropG).slice(0, 15).map(comRes);
-    const grupo = busca.length ? Object.values(P).filter((p) => busca.some((b) => p.nome.toLowerCase().includes(b))).map(comRes) : [];
+    // 6.80: busca pelo som do nome — o jogador escreve "mikaias", as contas são Micaias, Micaias2… (k = c, y = i)
+    const som = (x) => String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/k/g, 'c').replace(/y/g, 'i');
+    const grupo = busca.length ? Object.values(P).filter((p) => busca.some((b) => som(p.nome).includes(som(b)))).map(comRes) : [];
     return { em: ag, desde: primeiro, n: V.length, dias: lista, agora, concorrentes, grupo, busca };
   }
   function leituraMercadoBoss(r) {
