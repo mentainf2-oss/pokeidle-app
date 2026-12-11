@@ -166,6 +166,48 @@ module.exports = function createPokeIdle(ctx) {
   }
 
   const navTrail = new Map();   // conta -> últimas páginas (diagnóstico do login)
+  const anotarTrilha = (id, tipo, url, extra = '', ua = '') => {
+    let t = String(url || '');
+    try { const u = new URL(t); const q = [...u.searchParams.entries()].map(([k, x]) => (/^(code|state|token|scope|authuser|prompt|hd|session|sid|nonce|access_token|id_token|ida|d)$/i.test(k) ? k : `${k}=${String(x).slice(0, 60)}`)).join('&'); t = `${u.hostname}${u.pathname}${q ? `?${q}` : ''}`; } catch {}
+    const L = navTrail.get(id) || []; L.push({ t: Date.now(), tipo, url: t.slice(0, 160), extra: String(extra).slice(0, 80), ua }); while (L.length > 14) L.shift(); navTrail.set(id, L);
+  };
+  let loginAberto = null;
+  function abrirLoginGoogle(id, contaWc, url) {
+    if (loginAberto && !loginAberto.isDestroyed()) { loginAberto.focus(); return; }
+    const pop = new BrowserWindow({ width: 520, height: 720, autoHideMenuBar: true, title: 'Login com Google', webPreferences: { session: contaWc.session, sandbox: true, contextIsolation: true } });
+    loginAberto = pop;
+    const w = pop.webContents; w.__loginPopup = true;
+    w.setUserAgent(ctx.originalUA);
+    let fim = false;
+    const terminar = (motivo) => {
+      if (fim) return; fim = true;
+      anotarTrilha(id, 'login', '', motivo, 'P');
+      if (!pop.isDestroyed()) pop.close();
+      const a = account(id);
+      if (!contaWc.isDestroyed() && a) contaWc.loadURL(urlOf(a));
+    };
+    w.on('did-start-navigation', (_e, u, _i, main) => { if (main) anotarTrilha(id, 'janela vai', u, '', 'P'); });
+    w.on('did-redirect-navigation', (_e, u, _i, main) => { if (main) anotarTrilha(id, 'janela redir', u, '', 'P'); });
+    w.on('did-fail-load', (_e, code, desc, u, main) => { if (main) anotarTrilha(id, 'janela falhou', u, `${code} ${desc}`, 'P'); });
+    w.on('did-navigate', (_e, u, code) => {
+      anotarTrilha(id, 'janela abriu', u, code, 'P');
+      let p = ''; try { p = new URL(u).pathname; } catch {}
+      if (!isPokeIdle(u) || /^\/auth(\/|$)/i.test(p)) return;
+      // Voltou ao jogo: espera o jogo gravar a sessão (até 40 s) e só então fecha a janela e abre a conta.
+      const t0 = Date.now();
+      const olhar = async () => {
+        if (fim || w.isDestroyed()) return;
+        const ok = await w.executeJavaScript(`(() => { try { const x = JSON.parse(localStorage.getItem('sessao') || 'null'); return !!(x && x.token); } catch { return false; } })()`).catch(() => false);
+        if (ok) return terminar('sessão gravada');
+        if (Date.now() - t0 > 40_000) return terminar('sem sessão em 40 s');
+        setTimeout(olhar, 1000);
+      };
+      setTimeout(olhar, 1500);
+    });
+    pop.on('closed', () => { if (loginAberto === pop) loginAberto = null; if (!fim) { fim = true; anotarTrilha(id, 'login', '', 'janela fechada', 'P'); const a = account(id); if (!contaWc.isDestroyed() && a) contaWc.loadURL(urlOf(a)); } });
+    anotarTrilha(id, 'login', url, 'janela do Google aberta', 'P');
+    pop.loadURL(url);
+  }
   function followUA(wc) {
     if (!ctx.originalUA || wc.__idleUA) return;
     wc.__idleUA = true;
@@ -175,7 +217,12 @@ module.exports = function createPokeIdle(ctx) {
     const toGoogle = (url) => wantsOriginalUA(url) || /^\/auth\/google/i.test((() => { try { return new URL(url).pathname; } catch { return ''; } })());
     const set = (want) => { if (!wc.isDestroyed() && wc.getUserAgent() !== want) wc.setUserAgent(want); };
     wc.on('will-navigate', (e, url) => {
-      if (!toGoogle(url) || wc.getUserAgent() === ctx.originalUA) return;
+      if (wc.__loginPopup || !toGoogle(url) || wc.getUserAgent() === ctx.originalUA) return;
+      // 6.85: o login com Google vai numa JANELA SEPARADA da mesma conta (mesma sessão), com a identificação do Google do começo
+      // ao fim; a página da conta não é tocada. Na volta, quando o jogo grava a sessão, a janela fecha e a conta abre o jogo.
+      // (10/12: na página da própria conta, a volta do Google era cortada no meio — "falhou -3" em /app — e a sessão se perdia.)
+      const id = [...views].find(([, v]) => v.webContents === wc)?.[0];
+      if (id && isPokeIdle(url)) { e.preventDefault(); abrirLoginGoogle(id, wc, url); return; }
       // Segura a navegação, troca a identificação e abre o mesmo endereço já com ela.
       e.preventDefault();
       set(ctx.originalUA);
@@ -187,7 +234,7 @@ module.exports = function createPokeIdle(ctx) {
     // (Google ou senha) é recusado e a tela volta. Voltou ao jogo com a identificação errada: troca e recarrega uma vez.
     let recarregou = 0;
     wc.on('did-navigate', (_e, url) => {
-      if (toGoogle(url)) return;
+      if (wc.__loginPopup || toGoogle(url)) return;
       const errada = wc.getUserAgent() !== plain;
       set(plain);
       // 6.84: NUNCA logo depois da volta do Google — o jogo troca o login por uma sessão nos primeiros segundos de /app, e
@@ -245,11 +292,7 @@ module.exports = function createPokeIdle(ctx) {
     followUA(v.webContents);
     // 10/12/2026 (login com Google em loop): guarda as últimas páginas por onde a conta passou (sem os códigos do login) para
     // mostrar na faixa da conta enquanto ela está fora do jogo — é o que diz em que passo o login volta.
-    const trilha = (tipo, url, extra = '') => {
-      let t = String(url || '');
-      try { const u = new URL(t); const q = [...u.searchParams.entries()].map(([k, x]) => (/^(code|state|token|scope|authuser|prompt|hd|session|sid|nonce|access_token|id_token)$/i.test(k) ? k : `${k}=${String(x).slice(0, 60)}`)).join('&'); t = `${u.hostname}${u.pathname}${q ? `?${q}` : ''}`; } catch {}
-      const L = navTrail.get(a.id) || []; L.push({ t: Date.now(), tipo, url: t.slice(0, 160), extra: String(extra).slice(0, 80), ua: v.webContents.getUserAgent().includes('Electron') ? 'G' : 'J' }); while (L.length > 14) L.shift(); navTrail.set(a.id, L);
-    };
+    const trilha = (tipo, url, extra = '') => anotarTrilha(a.id, tipo, url, extra, v.webContents.getUserAgent().includes('Electron') ? 'G' : 'J');
     const marcaAuth = (url) => { try { const u = new URL(url); if (isPokeIdle(url) && /^\/auth(\/|$)/i.test(u.pathname)) v.webContents.__authAt = Date.now(); } catch {} };
     v.webContents.on('did-start-navigation', (_e, url, _inPage, main) => { if (main) { marcaAuth(url); trilha('vai', url); } });
     v.webContents.on('did-redirect-navigation', (_e, url, _inPage, main) => { if (main) { marcaAuth(url); trilha('redir', url); } });
