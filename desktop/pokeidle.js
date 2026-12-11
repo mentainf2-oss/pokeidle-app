@@ -147,6 +147,8 @@ module.exports = function createPokeIdle(ctx) {
   async function applyMode(id) {
     const a = account(id); const v = views.get(id);
     if (!a || !v || v.webContents.isDestroyed() || !isPokeIdle(urlOf(a))) return;
+    // 6.84: logo depois da volta do login (Google/Discord) o jogo está trocando o login por uma sessão — recarregar agora perde o login.
+    if (Date.now() - (v.webContents.__authAt || 0) < 30_000) { setTimeout(() => applyMode(id), 31_000); return; }
     const want = MODES[effectiveMode(a)] || MODES.cena;
     const r = await v.webContents.executeJavaScript(`(() => { const p = ${JSON.stringify(want)}; let c = false;
       const eraUltra = localStorage.getItem('cfg-ultra') === '1';
@@ -188,7 +190,17 @@ module.exports = function createPokeIdle(ctx) {
       if (toGoogle(url)) return;
       const errada = wc.getUserAgent() !== plain;
       set(plain);
-      if (errada && isPokeIdle(url) && Date.now() - recarregou > 10_000) { recarregou = Date.now(); setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 300); }
+      // 6.84: NUNCA logo depois da volta do Google — o jogo troca o login por uma sessão nos primeiros segundos de /app, e
+      // recarregar no meio (a trilha de 10/12 mostrou "falhou -3" em /app) perdia a sessão: a conta voltava ao login para sempre.
+      // Espera 30 s; se aí ainda não houver sessão, recarrega (a verificação do Cloudflare passa com a identificação do jogo).
+      if (errada && isPokeIdle(url) && Date.now() - recarregou > 10_000) {
+        recarregou = Date.now();
+        setTimeout(async () => {
+          if (wc.isDestroyed()) return;
+          const temSessao = await wc.executeJavaScript(`(() => { try { const x = JSON.parse(localStorage.getItem('sessao') || 'null'); return !!(x && x.token); } catch { return false; } })()`).catch(() => true);
+          if (!temSessao && !wc.isDestroyed()) wc.reload();
+        }, 30_000);
+      }
     });
     set(toGoogle(wc.getURL()) ? ctx.originalUA : plain);
   }
@@ -238,8 +250,9 @@ module.exports = function createPokeIdle(ctx) {
       try { const u = new URL(t); const q = [...u.searchParams.entries()].map(([k, x]) => (/^(code|state|token|scope|authuser|prompt|hd|session|sid|nonce|access_token|id_token)$/i.test(k) ? k : `${k}=${String(x).slice(0, 60)}`)).join('&'); t = `${u.hostname}${u.pathname}${q ? `?${q}` : ''}`; } catch {}
       const L = navTrail.get(a.id) || []; L.push({ t: Date.now(), tipo, url: t.slice(0, 160), extra: String(extra).slice(0, 80), ua: v.webContents.getUserAgent().includes('Electron') ? 'G' : 'J' }); while (L.length > 14) L.shift(); navTrail.set(a.id, L);
     };
-    v.webContents.on('did-start-navigation', (_e, url, _inPage, main) => { if (main) trilha('vai', url); });
-    v.webContents.on('did-redirect-navigation', (_e, url, _inPage, main) => { if (main) trilha('redir', url); });
+    const marcaAuth = (url) => { try { const u = new URL(url); if (isPokeIdle(url) && /^\/auth(\/|$)/i.test(u.pathname)) v.webContents.__authAt = Date.now(); } catch {} };
+    v.webContents.on('did-start-navigation', (_e, url, _inPage, main) => { if (main) { marcaAuth(url); trilha('vai', url); } });
+    v.webContents.on('did-redirect-navigation', (_e, url, _inPage, main) => { if (main) { marcaAuth(url); trilha('redir', url); } });
     v.webContents.on('did-navigate', (_e, url, code) => trilha('abriu', url, code));
     v.webContents.on('did-fail-load', (_e, code, desc, url, main) => { if (main) trilha('falhou', url, `${code} ${desc}`); });
     v.webContents.setAudioMuted(!!a.muted);
