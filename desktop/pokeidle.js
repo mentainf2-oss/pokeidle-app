@@ -179,7 +179,16 @@ module.exports = function createPokeIdle(ctx) {
       wc.loadURL(url);
     });
     // Voltou do Google para o jogo: as próximas cargas (e o Cloudflare) já vão como Chrome comum.
-    wc.on('did-navigate', (_e, url) => { if (!toGoogle(url)) set(plain); });
+    // 10/12/2026 (o jogador: "a segunda conta fica no loop infinito de login com o Google"): a página que volta do Google já
+    // carregou com a identificação do Google, e a verificação "Confirme que é humano" do jogo (Cloudflare) falha nela — o login
+    // (Google ou senha) é recusado e a tela volta. Voltou ao jogo com a identificação errada: troca e recarrega uma vez.
+    let recarregou = 0;
+    wc.on('did-navigate', (_e, url) => {
+      if (toGoogle(url)) return;
+      const errada = wc.getUserAgent() !== plain;
+      set(plain);
+      if (errada && isPokeIdle(url) && Date.now() - recarregou > 10_000) { recarregou = Date.now(); setTimeout(() => { if (!wc.isDestroyed()) wc.reload(); }, 300); }
+    });
     set(toGoogle(wc.getURL()) ? ctx.originalUA : plain);
   }
   app.on('web-contents-created', (_e, wc) => {
