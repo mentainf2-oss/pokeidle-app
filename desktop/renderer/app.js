@@ -765,7 +765,11 @@ const FX_COIN = '<i class="fx-coin"></i>';
 const fxHa = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`; };
 function faixaHtml(id) {
   const r = S.poke && S.poke.resumos && S.poke.resumos[id];
-  if (!r) return '<div class="fx-vazio">Entre no jogo nesta conta para ver o resumo aqui.</div>';
+  if (!r) {
+    const ac = S.poke && (S.poke.accounts || []).find((x) => x.id === id), nv = (ac && ac.navs) || [];
+    const hh = (t) => new Date(t).toLocaleTimeString('pt-BR');
+    return '<div class="fx-vazio">Entre no jogo nesta conta para ver o resumo aqui.' + (nv.length ? `<br><span style="font-size:11px;opacity:.8">Últimas páginas da conta (G = identificação do Google, J = do jogo): ${nv.slice(-10).map((n) => `${hh(n.t)} ${fxEsc(n.tipo)} [${n.ua}] ${fxEsc(n.url)}${n.extra ? ` (${fxEsc(n.extra)})` : ''}`).join(' → ')}</span>` : '') + '</div>';
+  }
   const aberta = faixaAberta.has(id);
   const it = (ico, val, sub, cls = '', tip = '') => `<span class="fx-it ${cls}"${tip ? ` title="${fxEsc(tip)}"` : ''}>${ico}<b>${val}</b>${sub ? `<em>${sub}</em>` : ''}</span>`;
   let h = '<div class="fx-l">';

@@ -163,6 +163,7 @@ module.exports = function createPokeIdle(ctx) {
     if (r === 'recarregar') v.webContents.reload();
   }
 
+  const navTrail = new Map();   // conta -> últimas páginas (diagnóstico do login)
   function followUA(wc) {
     if (!ctx.originalUA || wc.__idleUA) return;
     wc.__idleUA = true;
@@ -230,6 +231,17 @@ module.exports = function createPokeIdle(ctx) {
     const v = new WebContentsView({ webPreferences: { partition: partitionOf(a.id), preload: path.join(__dirname, fs.existsSync(path.join(__dirname, 'poke-preload.gerado.js')) ? 'poke-preload.gerado.js' : 'poke-preload.js'), backgroundThrottling: false, spellcheck: false } });
     v.setBackgroundColor('#090a0f');
     followUA(v.webContents);
+    // 10/12/2026 (login com Google em loop): guarda as últimas páginas por onde a conta passou (sem os códigos do login) para
+    // mostrar na faixa da conta enquanto ela está fora do jogo — é o que diz em que passo o login volta.
+    const trilha = (tipo, url, extra = '') => {
+      let t = String(url || '');
+      try { const u = new URL(t); const q = [...u.searchParams.entries()].map(([k, x]) => (/^(code|state|token|scope|authuser|prompt|hd|session|sid|nonce|access_token|id_token)$/i.test(k) ? k : `${k}=${String(x).slice(0, 60)}`)).join('&'); t = `${u.hostname}${u.pathname}${q ? `?${q}` : ''}`; } catch {}
+      const L = navTrail.get(a.id) || []; L.push({ t: Date.now(), tipo, url: t.slice(0, 160), extra: String(extra).slice(0, 80), ua: v.webContents.getUserAgent().includes('Electron') ? 'G' : 'J' }); while (L.length > 14) L.shift(); navTrail.set(a.id, L);
+    };
+    v.webContents.on('did-start-navigation', (_e, url, _inPage, main) => { if (main) trilha('vai', url); });
+    v.webContents.on('did-redirect-navigation', (_e, url, _inPage, main) => { if (main) trilha('redir', url); });
+    v.webContents.on('did-navigate', (_e, url, code) => trilha('abriu', url, code));
+    v.webContents.on('did-fail-load', (_e, code, desc, url, main) => { if (main) trilha('falhou', url, `${code} ${desc}`); });
     v.webContents.setAudioMuted(!!a.muted);
     v.webContents.on('did-finish-load', () => { applyZoom(a.id); applyMode(a.id); setTimeout(() => readOne(a.id), 4000); setTimeout(() => mandarPainelCfg(a.id), 2000); });
     // Ctrl + rodinha do mouse dentro do jogo também muda o zoom (e fica salvo na conta).
@@ -685,7 +697,7 @@ module.exports = function createPokeIdle(ctx) {
       pokeCount: config.accounts.filter((a) => isPokeIdle(urlOf(a))).length, maxWindows: MAX_WINDOWS, defaultUrl: GAME,
       optimizeEvery: config.optimizeEvery || 0, optimizeMb: Number(config.optimizeMb) || 0, painel: painelDe(), resumos: Object.fromEntries(resumos),
       voteMs: VOTE_MS, marketAt: lastMarket, hunts: huntLevels, pvpAt: pvpMeta ? pvpMeta.at : 0, pvpRunning,
-      accounts: config.accounts.map((a) => ({ ...a, horas: ctx.horasOf ? ctx.horasOf(a.id) : null, memMB: memOf(a.id), optLog: optLog.get(a.id) || [], optNext: config.optimizeEvery ? Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) + config.optimizeEvery * 60000 : null, vote: (config.votes || {})[a.id] || null, url: urlOf(a), isPoke: isPokeIdle(urlOf(a)), host: hostOf(urlOf(a)), effectiveMode: effectiveMode(a), zoom: a.zoom || 1, info: info.get(a.id) || null, frozen: frozen.has(a.id), frozenImg: frozen.get(a.id) || null })),
+      accounts: config.accounts.map((a) => ({ ...a, navs: navTrail.get(a.id) || [], horas: ctx.horasOf ? ctx.horasOf(a.id) : null, memMB: memOf(a.id), optLog: optLog.get(a.id) || [], optNext: config.optimizeEvery ? Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) + config.optimizeEvery * 60000 : null, vote: (config.votes || {})[a.id] || null, url: urlOf(a), isPoke: isPokeIdle(urlOf(a)), host: hostOf(urlOf(a)), effectiveMode: effectiveMode(a), zoom: a.zoom || 1, info: info.get(a.id) || null, frozen: frozen.has(a.id), frozenImg: frozen.get(a.id) || null })),
     };
   }
 
