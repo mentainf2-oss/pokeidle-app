@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.85
+// @version      6.86
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.85';
+  const VERSAO_APP = '6.86';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -399,12 +399,19 @@
   };
   PAGINA.WebSocket.prototype = WSOrig.prototype;
   Object.assign(PAGINA.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+  // 📗 6.86: a trava do livro em uma função só — o reajuste usa a mesma conta ANTES de decidir (16/12: "BAIXAR Torterra 17 → 16"
+  // a cada 30 min por dias: o reajuste pedia 16, a trava na hora de enviar devolvia 17, o anúncio nunca mudava e o pedido se repetia)
+  function travaDoLivro(a, preco, moeda) {
+    const lv = a && a.tipo === 'pokemon' && !compraDeIrma(a.pokemonId) ? livroAberto(a.pokemonId) : null; const cv = lv ? livroConv(lv.custo, lv.moeda, moeda) : null;
+    if (!(cv > 0)) return null;
+    return { minimo: minimoDoLivro(cv, moeda, moeda === 'orb' && lv.moeda === 'orb' && gemaParada(a.pokemonId), !!(a.ficha?.shiny || lv.shiny)), nome: lv.nome, custo: lv.custo, moedaCusto: lv.moeda };
+  }
   const enviar = (o) => {
     if (!M.ws || M.ws.readyState !== 1) return false;
     if (/^(market|csv)\./.test(o.t || '')) { M.reqs.push(Date.now()); M.reqTotal++; }
     // 📗 trava final (5.66): editar preço de um pokémon anotado no livro nunca abaixo do que ele custou (com a comissão)
-    if (o.t === 'market.editar' && o.preco > 0) { try { const a = (M.meus || []).find((x) => String(x.id) === String(o.id)); const lv = a && a.tipo === 'pokemon' && !compraDeIrma(a.pokemonId) ? livroAberto(a.pokemonId) : null; const cv = lv ? livroConv(lv.custo, lv.moeda, o.moeda) : null;
-      if (cv > 0) { const minimo = minimoDoLivro(cv, o.moeda, o.moeda === 'orb' && lv.moeda === 'orb' && gemaParada(a.pokemonId), !!(a.ficha?.shiny || lv.shiny)); if (o.preco < minimo) { log(`📗 trava do livro: ${lv.nome} foi comprado por ${curtoM(lv.custo, lv.moeda)} — preço ${curtoM(o.preco, o.moeda)} → ${curtoM(minimo, o.moeda)}`, 'venda'); o = { ...o, preco: minimo }; } } } catch {} }
+    if (o.t === 'market.editar' && o.preco > 0) { try { const a = (M.meus || []).find((x) => String(x.id) === String(o.id)); const t = travaDoLivro(a, o.preco, o.moeda);
+      if (t && o.preco < t.minimo) { log(`📗 trava do livro: ${t.nome} foi comprado por ${curtoM(t.custo, t.moedaCusto)} — preço ${curtoM(o.preco, o.moeda)} → ${curtoM(t.minimo, o.moeda)}`, 'venda'); o = { ...o, preco: t.minimo }; } } catch {} }
     if (o.t === 'market.editar') { try { (E.editados ||= {})[o.id] = Date.now(); persistir(); } catch {} }   // 6.61: toda edição do app fica anotada (anuncioDoApp)
     M.enviandoNosso = true; try { M.ws.send(JSON.stringify(o)); } finally { M.enviandoNosso = false; } return true;
   };
@@ -2092,6 +2099,10 @@
     M.baixoPend = (M.baixoPend || []).filter((x) => Date.now() - x.em < 10 * 60_000 && !(E.filaCasa || []).some((y) => String(y.pokemonId) === String(x.pid)));
     const esperaCasa = (E.filaCasa || []).length + M.baixoPend.length;
     if ((f.level || 0) < (CFG.nivelMinVenda || 0) && esperaCasa >= CFG.casas.length) return avisoRaro('snipeFilaCasa', `🎯 sniper: pokémon abaixo do Nv ${CFG.nivelMinVenda} só com vaga nas casas (${esperaCasa} já esperando)`, 60);
+    /* 🏠 6.86 (o jogador, 16/12: "por que tem tanto pokémon parado nas vendas?"): sem o Nv 500 (6.72) a trava da fila de casa sumiu e o sniper
+     * comprava para upar sem olhar a fila — 16 a 40 pokémon esperando casa por conta, com 3 a 5 casas. Quem vai para casa (subir rende mais)
+     * só é comprado se a fila de casa tiver menos que 2 por casa; quem vende como está continua sendo comprado normalmente. */
+    if (esperaCasa >= CFG.casas.length * (CFG.filaCasaPorCasa ?? 2) && !f.shiny) { let vaiCasa = false; try { vaiCasa = valeUpar(f.nome, f.level, f.nota, f.potencia, f.ivTotal, f.shiny); } catch {} if (vaiCasa) return avisoRaro('snipeFilaCasa2', `🏠 sniper: ${esperaCasa} pokémon já esperando casa (${CFG.casas.length} casas) — não compro mais para upar até a fila andar`, 60); }
     let ref, moedaVenda = a.moeda;
     if (a.moeda === 'gold') { if (f.shiny || M.base.length < 300) return; ref = precoMercado(f.nome, f.level, f.nota, f.potencia, f.ivTotal); }
     else {
@@ -3134,7 +3145,7 @@
     const limH = (E.filaVenda || []).length > 0 || casasProntasEm(0) > 0 ? Math.min(24, CFG.rotacaoVitrineH) : CFG.rotacaoVitrineH;   // 5.85: com fila esperando, gira em 24 h
     E.rotPk = E.rotPk || {}; for (const [k, t] of Object.entries(E.rotPk)) if (ag - t > 7 * 86400_000) delete E.rotPk[k];
     // 5.86: o mesmo anúncio não gira de novo antes de limH (antes o mais antigo — pela 1ª data — voltava a cada hora: Mamoswine da HrnFarm em loop)
-    const parados = (M.meus || []).filter((a) => a.tipo === 'pokemon' && anuncioDoApp(a) && !doJogador(idPkAnuncio(a)) && ag - desdeQuando(a) > limH * 3600_000 && !favsDe(a) && ag - (E.rotPk[String(a.pokemonId)] || 0) > limH * 3600_000).sort((a, z) => desdeQuando(a) - desdeQuando(z));
+    const parados = (M.meus || []).filter((a) => a.tipo === 'pokemon' && anuncioDoApp(a) && !doJogador(idPkAnuncio(a)) && ag - desdeQuando(a) > limH * 3600_000 && (!favsDe(a) || ag - desdeQuando(a) > 3 * limH * 3600_000) && ag - (E.rotPk[String(a.pokemonId)] || 0) > limH * 3600_000).sort((a, z) => desdeQuando(a) - desdeQuando(z));
     if (!parados.length) return;
     M.rotEm = ag;
     const a = parados[0], f = a.ficha || {}, c = custoDoAnuncio(a), idade = desdeQuando(a), pid = String(a.pokemonId);
@@ -3286,9 +3297,11 @@
       /* 🧊 6.51 (ronda das 14:20): Meganium Nv 806 parado 85 h a 227M na Fernan (pago 30M) — o preço pelo nível dizia ~227M, a espécie vende
        * por 45–111M e ninguém favoritou. Parado 72 h+, sem favorito e não shiny: o mercado não paga o prêmio do nível — o alvo vai para o p75
        * da espécie (14 dias, qualquer nível) e segue descendo em degraus como os outros, sempre acima do piso (o que pagou + margem). */
-      if (a.tipo === 'pokemon' && a.ficha && !a.ficha.shiny && ag - desdeQuando(a) > 72 * 3600_000 && !favsDe(a)) {
+      // 🛑 6.86: com favorito, o mesmo vale depois de 7 dias parado (Gallade da HRNF: 134 h a 437,5M com 1 favorito; a espécie vende a 42–150M)
+      let p72 = false;
+      if (a.tipo === 'pokemon' && a.ficha && !a.ficha.shiny && ag - desdeQuando(a) > 72 * 3600_000 && (!favsDe(a) || ag - desdeQuando(a) > 7 * 86400_000)) {
         const es72 = estudoDe(a.ficha.nome, false, a.moeda);
-        if (es72?.p75 && es72.p75 < alvo.preco) { alvo = { ...alvo, preco: Math.round(es72.p75), rapido: Math.round(es72.p75), ref: `parado ${Math.round((ag - desdeQuando(a)) / 3600_000)} h sem favorito: o p75 da espécie (${curtoM(es72.p75, a.moeda)}), não o preço pelo nível (${curtoM(alvo.preco, a.moeda)})` }; }
+        if (es72?.p75 && es72.p75 < alvo.preco) { p72 = true; alvo = { ...alvo, preco: Math.round(es72.p75), rapido: Math.round(es72.p75), ref: `parado ${Math.round((ag - desdeQuando(a)) / 3600_000)} h sem favorito: o p75 da espécie (${curtoM(es72.p75, a.moeda)}), não o preço pelo nível (${curtoM(alvo.preco, a.moeda)})` }; }
       }
       const favSegura = favoritosSeguram(a, ag);
       const gpA = a.tipo === 'pokemon' && a.moeda === 'orb' ? gemaParada(a.pokemonId) : null;   // 💎 5.92: comprado em Gemas e parado
@@ -3326,6 +3339,10 @@
       if (gTA && !semCusto) piso = Math.max(piso, pisoCompradoBarato(a, alvo, c.custo, tipoV));   // 🌀 6.78: comprado barato não entra na perda do giro total
       if (a.tipo === 'item' && a.moeda === 'orb') { const ex = !dropAuto(a.itemId); const pd = Math.max(pisoDropBoss(a.itemId), ex ? 0 : seguraDropDiaRay(a.itemId)?.alvo || 0, ex ? 0 : tendenciaDrop(a.itemId)?.alvo || 0); if (pd > piso) piso = pd; }   // 💰 6.57: drop vendido para pagar token: só o piso do token   // 📉 6.32: no dia do Rayquaza não desce abaixo do preço dos outros dias   // 👑 6.23: drop de boss só com lucro sobre o token a 9 🔮
       // acima do preço rápido: baixa até ele (nunca abaixo do piso); bem abaixo dele: sobe até ele (está deixando dinheiro na mesa)
+      // 🛑 6.86: sem custo conhecido (comprado antes da formatação, capturado, criado nas casas), o piso era 75%/50% do justo do precificador —
+      // bem acima do que a espécie vende de verdade (Magmortar Nv 1008 da HrnFarm a 149,6M; a espécie vende a 30–42M): nunca saía.
+      // Parado 72 h+, o piso desce até o p75 da espécie.
+      if (p72 && semCusto) piso = Math.min(piso, alvo.preco);
       const desce = Math.max(alvo.preco, piso), sobe = !semCusto ? Math.max(alvo.preco, piso) : Math.max(alvo.preco, a.tipo === 'pokemon' ? piso : 0);
       let novo = a.preco > desce ? desce : a.preco < sobe * 0.97 ? sobe : a.preco;
       // 💎 5.96: Gemas paradas só descem — a Mawile subiu de 212 para 262 e depois voltou descendo até 217
@@ -3339,6 +3356,7 @@
       if (gT && !favSegura && novo >= a.preco * 0.97 && ag - Math.max(desdeQuando(a), E.editados[a.id] || 0) > 60 * 60_000) { const passo = Math.max(piso, Math.round(a.preco * (1 - (CFG.giroTotalPasso ?? 0.08))), 1); if (passo < a.preco) novo = passo; }   // 🌀 giro total: um degrau por hora até o piso
       else if ((giro || gpA || travada) && !favSegura && !alvo.shiny && novo >= a.preco * 0.97 && ag - desdeQuando(a) > (gpA ? (prazoGemas() ? 2 : 12) : 24) * 3600_000 && (!gpA || ag - ((E.degrauGema ||= {})[a.id] || 0) > 2 * 3600_000) && (!travada || giro || ag - ((E.degrauVit ||= {})[a.id] || 0) > 6 * 3600_000)) {   // 💎 5.96: um degrau a cada 2 h (descia a cada 30 min); 🚪 6.28: vitrine travada, a cada 6 h
         if (gpA) E.degrauGema[a.id] = ag; if (travada) (E.degrauVit ||= {})[a.id] = ag; const passo = Math.max(piso, Math.round(a.preco * (1 - (travada && !giro ? Math.max(0.1, CFG.giroPasso) : CFG.giroPasso))), 1); if (passo < a.preco) novo = passo; }   // só desce
+      { const t = travaDoLivro(a, novo, a.moeda); if (t && novo < t.minimo) novo = t.minimo; }   // 📗 6.86: a trava do livro antes de decidir
       if (Math.abs(novo - a.preco) / a.preco < 0.03 || (a.moeda === 'orb' && Math.abs(novo - a.preco) < 1)) continue;
       const nome = a.tipo === 'pokemon' && a.ficha ? `${a.ficha.nome} Nv ${a.ficha.level}` : E.nomesItens[a.itemId] || a.ficha?.nome || 'item ' + a.itemId;
       log(`${sim()}${novo < a.preco ? 'BAIXAR' : 'SUBIR'} ${nome}: ${curtoM(a.preco, a.moeda)} → ${curtoM(novo, a.moeda)} (vender rápido: ${alvo.ref}; ${c ? `custo ~${curtoM(Math.round(c.custo), a.moeda)} pelo ${c.fonte}` : a.tipo === 'pokemon' ? `custo desconhecido: não desce de ${giro ? 75 : 90}% do justo` : 'custo desconhecido: não desce do preço rápido'})`, 'venda');
