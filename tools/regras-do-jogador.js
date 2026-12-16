@@ -21,7 +21,8 @@ window.__REGRAS_DO_JOGADOR = async function () {
     });
     await regra('pokémon caro entra acima do justo (08/12 "sempre coloque um pouco acima")', () => { const v = R.precoAncora(3000, 4000, 'orb'); return v > 3000 && v <= 4000 || `âncora ${v}`; });
     await regra('barato não ganha âncora', () => R.precoAncora(500, 900, 'orb') === 500);
-    await regra('giro total: o anúncio entra com lucro (custo + 5%), a perda só depois de 3 h', () => { CFG.giroTotalAte = Date.now() + 3600_000; const l = R.liquidoMinimo(123456, 1000, 'orb'); return l >= 1000 || `líquido mínimo ${l} < custo 1000`; });
+    await regra('giro total: prejuízo só com muitos dias parado (16/12 "se está a muitos dias sem vender, aceite vender com prejuízo") — até 3 dias só lucro, 3–7 dias até 15%, 7+ dias até 30%', () => { const a = R.perdaGiroTotal(24), b = R.perdaGiroTotal(100), c = R.perdaGiroTotal(200); CFG.giroTotalAte = Date.now() + 3600_000; const m = R.minimoDoLivro(1000, 'orb', false, false, 10); return (a === 0 && b > 0 && b <= 0.15 && c > b && c <= 0.3 && m * 0.85 >= 1000) || `perda 24h=${a} 100h=${b} 200h=${c}; mínimo com 10 h ${m}`; });
+    await regra('giro total: o anúncio entra com lucro (custo + 5%)', () => { CFG.giroTotalAte = Date.now() + 3600_000; const l = R.liquidoMinimo(123456, 1000, 'orb'); return l >= 1000 || `líquido mínimo ${l} < custo 1000`; });
     await regra('shiny nunca aceita perda no giro total (trava do livro)', () => { CFG.giroTotalAte = Date.now() + 3600_000; const m = R.minimoDoLivro(4800, 'orb', false, true); return m >= Math.ceil(4800 / (1 - R.COMISSAO)) || `mínimo ${m}`; });
     await regra('sem giro total, a trava do livro exige custo + comissão + lucro mínimo', () => { CFG.giroTotalAte = 0; const m = R.minimoDoLivro(1000, 'orb', false, false); return m >= Math.ceil(1000 / (1 - R.COMISSAO)) || `mínimo ${m}`; });
     // 📗 anúncios do app
