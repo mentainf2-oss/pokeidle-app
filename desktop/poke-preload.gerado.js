@@ -2690,7 +2690,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.86 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.87 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2719,7 +2719,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.86
+// @version      6.87
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2749,7 +2749,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.86';
+  const VERSAO_APP = '6.87';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -5515,6 +5515,13 @@ contextBridge.executeInMainWorld({
     // 🌀 6.77 (o jogador, 09/12 01:00: "pode deixar rodando a loja como estava hoje, obtive muito lucro e a coleção girou muito bem"):
     // o giro total da vitrine fica ligado sem data para acabar (mesmas regras: entra com lucro, perda até 15% só após 3 h, shiny fora,
     // não mexe nas casas). Desliga em Casas → giro rápido "Nunca".
+    /* 👑 6.87 (o jogador, 16/12: "coloque para ir vendendo o que dropei e vá comprando token nas outras contas a preço de lucratividade e
+     * coloque fazer boss assim que possível"): (1) o app vende todos os drops do boss (substitui o "só o Mega Stone Fragment" de 07/12);
+     * (2) nas contas de papel Boss, teto do token automático em Coins e em Gemas (o que o token rende − 2 🔮; antes 9 🔮 à mão, acima
+     * dos ~8,3 🔮 que ele rende hoje); (3) boss ligado em todas as contas e antes da caça nos dias que dão lucro. */
+    if (!CFG.mig687) { CFG.mig687 = true; CFG.dropsAutoVenda = null; CFG.bossVenderDrops = true; CFG.bossPrioridade = true; CFG.mod.boss = true; CFG.bossModo = 'auto';
+      if (CFG.papel === 'boss') { CFG.tokenPrecoMaxGemas = 0; CFG.tokenPrecoMax = 0; CFG.tokenAutoCompra = true; }
+      salvarCfg(); log(`👑 pedido seu: o app vende todos os drops do boss; boss ligado e antes da caça nos dias de lucro${CFG.papel === 'boss' ? '; teto do token automático (o que ele rende − 2 🔮)' : ''}`, 'ok'); }
     if (!CFG.mig677) { CFG.mig677 = true; CFG.giroTotalAte = Date.UTC(2100, 0, 1); salvarCfg(); log('🌀 giro total da vitrine ligado sem data para acabar (pedido seu: "deixar rodando a loja como estava hoje") — desliga em Casas → giro rápido "Nunca"', 'ok'); }
     if (!CFG.mig674) { CFG.mig674 = true; if (CFG.bossTokenMoeda !== 'ambas') { CFG.bossTokenMoeda = 'ambas'; } if (CFG.tokenPrecoMax > 0 && CFG.tokenPrecoMax < 40_000_000) CFG.tokenPrecoMax = 0; salvarCfg(); log('🪙 Boss Token agora em Coins e em Gemas (o mais barato pelo câmbio); teto em Coins automático; a Gema vale o que compra de token na hora de escolher a moeda da venda (pedido seu: lucrar o máximo de Coins)', 'ok'); }
     if (!CFG.mig673) { CFG.mig673 = true; CFG.nivelMaxCasa = 2000; CFG.compraNivelMax = Math.max(CFG.compraNivelMax || 0, 1500); CFG.giroNivelMax = 2000; salvarCfg(); log('📈 casas sobem até o Nv 2.000, compra para casa até o Nv 1.500 e o giro não corta mais no Nv 500 (pedido seu); cada pokémon vende no nível que dá mais valor por hora de casa', 'ok'); }
@@ -6868,12 +6875,12 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     // 2) série automática nos dias bons
     if (CFG.bossModo === 'desligado') return;
     const bH = bossRendeH(ev), cacaAgora = ganhoCacaH(Date.now()), evx = eventoXp();
-    const vale = bom && (bH == null || !ritmo().ok || bH > cacaAgora);
+    const vale = bom && (CFG.bossPrioridade || bH == null || !ritmo().ok || bH > cacaAgora);   // 👑 6.87: boss antes da caça quando o jogador pede (bossPrioridade)
     // 5.83: já na série, só desliga se o prêmio do dia mudou ou se ficou claramente ruim — antes entrava e saía a cada poucos minutos
     // (o preço dos drops e o ritmo medido oscilam: +43% → +185% → +43%), e cada volta comprava token e perdia caça
     if (M.bossAuto && M.bossPremioSerie == null) M.bossPremioSerie = premioHoje;
     if (M.bossAuto && !M.bossKeySerie) M.bossKeySerie = M.bossKeyAtual || keyHoje;
-    const segura = M.bossAuto && M.bossPremioSerie === premioHoje && (M.bossKeySerie || keyHoje) === keyHoje && ev.pct != null && ev.pct >= CFG.bossEvMinPct * 0.5 && (bH == null || !ritmo().ok || bH > cacaAgora * 0.8);
+    const segura = M.bossAuto && M.bossPremioSerie === premioHoje && (M.bossKeySerie || keyHoje) === keyHoje && ev.pct != null && ev.pct >= CFG.bossEvMinPct * 0.5 && (CFG.bossPrioridade || bH == null || !ritmo().ok || bH > cacaAgora * 0.8);
     if (bom && !vale && !M.emBoss && (!M._avisoEvento || Date.now() - M._avisoEvento > 3600_000)) {
       M._avisoEvento = Date.now();
       log(`👑 rotação boa, mas a caça rende mais agora (~${curto(cacaAgora)}/h vs boss ~${curto(bH)}/h)${evx ? ` — evento de XP ×${evx.mult} até ${new Date(evx.ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}`);
