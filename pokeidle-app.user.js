@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.89
+// @version      6.90
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.89';
+  const VERSAO_APP = '6.90';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -1074,10 +1074,36 @@
     return Math.abs(d) > 0.15 ? { base: r, tend: d } : { base: todos, tend: null };
   }
   const txtTend = (t) => (t == null ? '' : `; 48 h: mercado ${t > 0 ? 'subiu' : 'caiu'} ${Math.round(Math.abs(t) * 100)}%`);
-  function precoMercado(nome, nv, nota = 3.6, pot = 1, iv = null) {
-    const b = M.base, alvo = fatores(nota, pot, iv);
+  /* 🧊 6.90 (o jogador, 17/12: "por que a conta Fernan está toda hora travando, congelando e recarregando?"): precoMercado varria a base
+   * inteira de vendas (~67 mil) a cada chamada, e no caminho "faixa de nível" ainda ORDENAVA dezenas de milhares de preços. A casa vazia
+   * (6.71) avalia toda a coleção — na Fernan, 1.400+ capturas de Chikorita — com 2 chamadas por pokémon: a página ficava presa por mais
+   * de 15 s, o app achava que ela tinha travado e reabria a conta, e na volta o mesmo cálculo travava de novo. Agora: a base fica
+   * indexada por espécie, as medianas por faixa são calculadas uma vez por versão da base, e o resultado de cada pergunta igual fica guardado. */
+  function indiceBase() {
+    const b = M.base || [];
+    if (M._ixRef === b && M._ixLen === b.length) return M._ix;
+    const porNome = new Map(), limpoF = new Map(), baixo = [], baixoNome = new Map();
     const limpo = (v) => v.preco / fatores(v.nota, v.pot, v.iv).total;
-    const comps = b.filter((v) => v.nome === nome && v.nv >= nv * 0.8 && v.nv <= nv * 1.25);
+    for (const v of b) {
+      let a = porNome.get(v.nome); if (!a) porNome.set(v.nome, a = []); a.push(v);
+      const l = limpo(v), f = faixaDe(v.nv); let fa = limpoF.get(f); if (!fa) limpoF.set(f, fa = []); fa.push(l);
+      if (v.nv < 150) { baixo.push(l); let bn = baixoNome.get(v.nome); if (!bn) baixoNome.set(v.nome, bn = []); bn.push(l); }
+    }
+    const medFaixa = new Map([...limpoF].map(([f, a]) => [f, { n: a.length, med: mediana(a) }]));
+    M._ix = { porNome, medFaixa, medBaixo: baixo.length ? mediana(baixo) : 0, baixoNome, memo: new Map() }; M._ixRef = b; M._ixLen = b.length;
+    return M._ix;
+  }
+  function precoMercado(nome, nv, nota = 3.6, pot = 1, iv = null) {
+    const ix = indiceBase(), chave = `${nome}|${nv}|${nota}|${pot}|${iv}`;
+    if (ix.memo.has(chave)) return ix.memo.get(chave);
+    const r = precoMercado0(nome, nv, nota, pot, iv, ix);
+    if (ix.memo.size > 20000) ix.memo.clear();
+    ix.memo.set(chave, r); return r;
+  }
+  function precoMercado0(nome, nv, nota, pot, iv, ix) {
+    const alvo = fatores(nota, pot, iv);
+    const limpo = (v) => v.preco / fatores(v.nota, v.pot, v.iv).total;
+    const comps = (ix.porNome.get(nome) || []).filter((v) => v.nv >= nv * 0.8 && v.nv <= nv * 1.25);
     if (comps.length >= 3) {
       const { base, tend } = baseComTendencia(comps, limpo); let preco = base * alvo.total, como = 'espécie' + txtTend(tend);
       // 6.04 (pedido do jogador: "as vendas por Coins parecem estar com preço muito alto — vender mais rápido, mas num preço justo"):
@@ -1091,12 +1117,12 @@
       }
       return { preco, base, n: comps.length, como, tend, fatores: alvo };
     }
-    const faixa = b.filter((v) => faixaDe(v.nv) === faixaDe(nv));
-    if (faixa.length < 5) return null;
-    const be = b.filter((v) => v.nome === nome && v.nv < 150).map(limpo), ba = b.filter((v) => v.nv < 150).map(limpo);
-    const fE = be.length >= 3 && ba.length ? mediana(be) / mediana(ba) : 1;
-    const base = mediana(faixa.map(limpo)) * fE;
-    return { preco: base * alvo.total, base, n: faixa.length, como: 'faixa de nível', fatores: alvo };
+    const fx = ix.medFaixa.get(faixaDe(nv));
+    if (!fx || fx.n < 5) return null;
+    const be = ix.baixoNome.get(nome) || [];
+    const fE = be.length >= 3 && ix.medBaixo ? mediana(be) / ix.medBaixo : 1;
+    const base = fx.med * fE;
+    return { preco: base * alvo.total, base, n: fx.n, como: 'faixa de nível', fatores: alvo };
   }
   // referência em Gemas: só vendas reais da mesma espécie e mesmo brilho, com o mesmo ajuste de nota/potência/IV
   // a ficha completa vai para o precificador (30 dias de vendas em Gemas); sem ficha, vendas que o app coletou
@@ -2455,7 +2481,9 @@
     if (CFG.casaNuncaVazia === false || CFG.simulacao) return false;
     const ocupados = new Set([...Object.keys(E.pkDoJogador || {}), ...Object.entries(E.casaFalhas || {}).filter(([, n]) => n > 2).map(([k]) => k), ...Object.values(E.postos).filter(Boolean).map((p) => p.pokemonId), ...M.meus.map((a) => a.pokemonId), ...Object.keys(E.anunciosPk || {}), M.activeId].filter((x) => x != null).map(String));
     const ivDe = (p) => Object.values(p.ivs || {}).reduce((x, y) => x + y, 0), maxC = CFG.nivelMaxCasa || 1000;
+    // 🧊 6.90: só os 60 melhores da coleção (nota, potência, nível) passam pelo preço — 1.400 capturas iguais travavam a página
     const cands = (M.pokemons || []).filter((p) => p.slot == null && !p.shiny && !p.heldItemId && !ocupados.has(String(p.id)) && !doJogador(p.id) && (p.level || 0) < maxC - 50 && !(CFG.evitarOutland && ehOutland(p)))
+      .sort((a, z) => (z.nota || 0) - (a.nota || 0) || (z.potencia || 0) - (a.potencia || 0) || (z.level || 0) - (a.level || 0)).slice(0, 60)
       .map((p) => { const nv = p.level || 1, alvo = Math.min(maxC, nv + (CFG.passoReupar ?? 250)), a0 = precoMercado(p.nome, Math.max(50, nv), p.nota, p.potencia, ivDe(p)), a1 = precoMercado(p.nome, alvo, p.nota, p.potencia, ivDe(p)); return { p, alvo, ganho: (a1?.preco || 0) - (a0?.preco || 0), naFila: (E.filaVenda || []).some((x) => String(x.pokemonId) === String(p.id)) }; })
       .sort((a, z) => z.ganho - a.ganho || (a.p.level || 0) - (z.p.level || 0));
     if (!cands.length) { if (!M._avisoCasaVazia?.[key] || Date.now() - M._avisoCasaVazia[key] > 3600_000) { (M._avisoCasaVazia ||= {})[key] = Date.now(); log(`🏠 casa ${cid}: vazia e não achei nenhum pokémon na coleção para pôr (nem para comprar) — vou tentando`, 'info'); } return false; }
