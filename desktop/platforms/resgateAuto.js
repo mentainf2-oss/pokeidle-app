@@ -94,7 +94,7 @@ function scriptPasso(plataforma, passo, kind, hours, esperaMs = 15000) {
         const bs = [...(box || document).querySelectorAll('button')].filter((b) => vis(b) && !b.querySelector('.claimable-bonus__icon') && !/claim|resgatar b[oô]nus|coletar/i.test(b.getAttribute('aria-label') || ''));
         if (box && bs.length) return bs[0];
       }
-      const ar = [...document.querySelectorAll('button,[role="button"]')].filter((b) => vis(b) && /pontos do canal|channel points|saldo de pontos|points balance|bits and points/i.test(b.getAttribute('aria-label') || ''));
+      const ar = [...document.querySelectorAll('button,[role="button"]')].filter((b) => vis(b) && /pontos do canal|channel points|saldos? de pontos|points balance|bits and points|pontos e bits/i.test(b.getAttribute('aria-label') || ''));
       if (ar.length) return ar[0];
       const H0 = innerHeight;   // Kick: o saldo ("1,3 mil", "820") no rodapé do chat
       const num = [...document.querySelectorAll('button,[role="button"]')].filter((b) => vis(b) && /^[\\d.,]+\\s*(mil|k|mi|m)?$/i.test(norm(b.textContent)) && b.getBoundingClientRect().top > H0 * 0.6);
@@ -117,10 +117,14 @@ function scriptPasso(plataforma, passo, kind, hours, esperaMs = 15000) {
     const achadas = lista.map((e) => tx(e).slice(0, 60));
     const alvo = lista.find((e) => RE[KIND].test(tx(e)) && horasDe(tx(e)) === HOURS);
     if (!alvo) return { ok: false, achadas, naoExiste: true };
-    return { ok: true, achadas, titulo: tx(alvo), ...onde(clicavel(alvo)) };
+    // 20/12/2026 (o jogador: "o resgate da Twitch não está funcionando"): a Twitch mudou a loja para "Power-ups e recompensas" — o
+    // título fica FORA do botão (o botão é o quadrado colorido com o preço, "1.500"). Clicar no título não abria nada e o resgate parava
+    // em "botão Resgatar". Agora sobe do título até o primeiro bloco que tem um botão só, e clica nele.
+    const botaoDoCartao = (e) => { let x = e; for (let i = 0; x && i < 6; i++, x = x.parentElement) { const bs = [...x.querySelectorAll('button,[role="button"]')].filter(vis); if (bs.length === 1) return bs[0]; if (bs.length > 1) break; } return clicavel(e); };
+    return { ok: true, achadas, titulo: tx(alvo), ...onde(botaoDoCartao(alvo)) };
   }
   if (PASSO === 'resgatar') {
-    const rb = await ate(() => [...document.querySelectorAll('button')].find((b) => vis(b) && !b.disabled && /^(resgatar|redeem)\\b/i.test(norm(b.textContent))), ${Number(esperaMs) || 15000});
+    const rb = await ate(() => [...document.querySelectorAll('button')].find((b) => vis(b) && !b.disabled && (/^(resgatar|redeem)\\b/i.test(norm(b.textContent)) || /^(resgatar|redeem)\\b/i.test(norm(b.getAttribute('aria-label'))))), ${Number(esperaMs) || 15000});
     if (!rb) return { ok: false, botoes: botoesVis() };
     window.__raTexto = document.body.innerText.length;
     return { ok: true, ...onde(rb), rotulo: norm(rb.textContent).slice(0, 30) };
