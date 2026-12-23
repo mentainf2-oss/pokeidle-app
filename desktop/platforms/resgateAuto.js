@@ -124,7 +124,7 @@ function scriptPasso(plataforma, passo, kind, hours, esperaMs = 15000) {
     return { ok: true, achadas, titulo: tx(alvo), ...onde(botaoDoCartao(alvo)) };
   }
   if (PASSO === 'resgatar') {
-    const rb = await ate(() => [...document.querySelectorAll('button')].find((b) => vis(b) && !b.disabled && (/^(resgatar|redeem)\\b/i.test(norm(b.textContent)) || /^(resgatar|redeem)\\b/i.test(norm(b.getAttribute('aria-label'))))), ${Number(esperaMs) || 15000});
+    const rb = await ate(() => [...document.querySelectorAll('button')].find((b) => vis(b) && !b.disabled && (/^(resgatar|redeem)(?![a-zà-ú])(?!\\s*(b[oô]nus|bonus))/i.test(norm(b.textContent)) || /^(resgatar|redeem)(?![a-zà-ú])(?!\\s*(b[oô]nus|bonus))/i.test(norm(b.getAttribute('aria-label'))))), ${Number(esperaMs) || 15000});
     if (!rb) return { ok: false, botoes: botoesVis() };
     window.__raTexto = document.body.innerText.length;
     return { ok: true, ...onde(rb), rotulo: norm(rb.textContent).slice(0, 30) };
