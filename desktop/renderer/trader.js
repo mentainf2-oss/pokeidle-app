@@ -190,7 +190,7 @@ function pkHoje(root, s, c) {
   vit.append(
     lin('Pokémon anunciados', `${r.vitrine.usadas} de 10`),
     lin('Esperando vaga', r.vitrine.fila ? `${r.vitrine.fila} na fila` : 'ninguém', r.vitrine.fila >= 8 ? 'bad' : ''),
-    lin('Esperando casa (abaixo do Nv 500)', r.vitrine.filaCasa ? `${r.vitrine.filaCasa}` : 'ninguém'),
+    lin('Esperando casa', r.vitrine.filaCasa ? `${r.vitrine.filaCasa}` : 'ninguém'),
     lin('Parados há mais de 48 h', String(h.parados || 0), h.parados ? 'bad' : ''),
     lin('Vendas · compras hoje', `${h.vendas || 0} · ${h.compras || 0}`),
     lin('Giro do evento', r.giro ? 'ligado (vende mais rápido)' : 'desligado'),
