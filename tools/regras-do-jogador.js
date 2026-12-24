@@ -4,6 +4,7 @@
 window.__REGRAS_DO_JOGADOR = async function () {
   const A = window.__PKAPP, R = A._regras(), CFG = A.CFG, E = A.E, M = A.M, falhas = [], ok = [];
   for (let i = 0; i < 60 && !A.PRC.pronto(); i++) await new Promise((r) => setTimeout(r, 1000));
+  if (R.migracoesApp && !CFG.mig695) R.migracoesApp();
   const salva = JSON.stringify(CFG), salvaE = { giroTotalAte: CFG.giroTotalAte };
   const regra = async (nome, fn) => { try { const r = await fn(); if (r === true) ok.push(nome); else falhas.push(`${nome}: ${r === false ? 'falhou' : r}`); } catch (e) { falhas.push(`${nome}: erro ${String(e && e.message || e).slice(0, 160)}`); } };
   try {
@@ -50,6 +51,24 @@ window.__REGRAS_DO_JOGADOR = async function () {
       const est = med(0), cai = med(-0.1), sobe = med(0.2);
       M.resumo = r0; M._estRay = e0; M.recentesOrb = rec0; Object.assign(E.boss, b0); E.bossLivro = L0; CFG.tokenPrecoMaxGemas = tk;
       return (est.teto === 7 && est.luta >= 0.4 && cai.teto < 6.5 && cai.luta < 0 && sobe.teto === 7 && Math.abs(sobe.luta - est.luta) < 0.01) || JSON.stringify({ est, cai, sobe });
+    });
+    await regra('drop do boss sai assim que cai, pelo menor anúncio, e acompanha a queda (24/12 "sem segurar mais os itens")', async () => {
+      const ag = Date.now(), id = 70015, env = [], g = { meus: M.meus, em: M.meusEm, li: M.listaItem, med: M.medias, itens: M.itens, ws: M.ws, est: M._estRay, sim: CFG.simulacao, real: E.real, cu: E.custosItens, ve: E.vendaItemEm, dt: E.dropTent, rt: M.reajTodosEm, fv: E.favs, fila: E.filaVenda };
+      try {
+        CFG.simulacao = false; M.ws = { readyState: 1, send: (x) => { try { env.push(JSON.parse(x)); } catch { env.push(x); } } };
+        E.filaVenda = []; E.vendaItemEm = {}; E.dropTent = {}; E.custosItens = {};
+        E.real = { ...(E.real || {}), vendas: [], compras: [{ tipo: 'item', itemId: 70000, qtd: 500, bruto: 6000, moeda: 'orb', em: ag }] };   // token caro (12 🔮): o piso antigo pediria bem mais
+        M.medias = { ...M.medias, [id]: { orb: { media: 600 } } }; M.itens = { [id]: 3 }; M.meus = []; M.meusEm = ag + 60_000;
+        M.listaItem = { [id + ':orb']: { em: ag, linhas: [{ id: 'z1', preco: 400, qtd: 1, vendedorId: -5 }, { id: 'z2', preco: 450, qtd: 1, vendedorId: -6 }] } };
+        const off = [{ med: 400, n: 50 }, { med: 520, n: 50 }, { med: 560, n: 50 }];
+        M._estRay = { em: ag, itens: { [id]: { premio: 'mega', off, tend: { cur: 500, pctDia: 0.2, p75: 560, virou: false } } } };
+        await R.venderDropsBoss(); const novo = env.find((x) => x.t === 'market.criar');
+        M.itens = {}; env.length = 0; M.reajTodosEm = 0;
+        E.custosItens = { [id + ':orb']: { qtd: 0, custoTotal: 0, custoMedio: 0 } };
+        M.meus = [{ id: 'm1', tipo: 'item', itemId: id, moeda: 'orb', preco: 405, qtd: 1, criadoEm: ag - 40 * 60_000, favoritos: 3 }]; M.meusEm = Date.now() + 60_000; M.listaItem[id + ':orb'].em = Date.now();
+        await R.reajustarAnuncios(); const ed = env.find((x) => x.t === 'market.editar');
+        return (novo?.preco === 400 && ed?.preco === 400) || `anunciou a ${novo?.preco}, reajustou para ${ed?.preco} (menor: 400)`;
+      } finally { M.meus = g.meus; M.meusEm = g.em; M.listaItem = g.li; M.medias = g.med; M.itens = g.itens; M.ws = g.ws; M._estRay = g.est; CFG.simulacao = g.sim; E.real = g.real; E.custosItens = g.cu; E.vendaItemEm = g.ve; E.dropTent = g.dt; M.reajTodosEm = g.rt; E.favs = g.fv; E.filaVenda = g.fila; }
     });
     await regra('Boss Token em Coins também (08/12 "comprar os boss tokens por coins tá valendo muito mais a pena")', () => CFG.bossTokenMoeda === 'ambas' || CFG.bossTokenMoeda === 'gold' || `bossTokenMoeda = ${CFG.bossTokenMoeda}`);
     await regra('sem nível mínimo de venda: Nv 500 não é mais base (08/12)', () => (CFG.nivelMinVenda || 0) === 0 || `nivelMinVenda = ${CFG.nivelMinVenda}`);
