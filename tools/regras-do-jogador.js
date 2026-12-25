@@ -135,6 +135,14 @@ window.__REGRAS_DO_JOGADOR = async function () {
         env.length = 0; CFG.mig700 = false; M.nick = 'HRNF'; M.bossAuto = true; M.emBoss = true; E.huntSlug = null; R.migrar700(); const d = await tk('zt4', 5, 1); return (!d && !CFG.mod.boss && !CFG.tokenAutoCompra && CFG.metaNivel === 9800 && env.some((x) => x.t === 'boss.auto' && x.ativo === false)) || JSON.stringify({ d, env });
       } finally { K.forEach((k, i) => { M[k] = g[i]; }); E.tokIlim = eE.t; E.tokenPausaAte = eE.p; E.gemasHoje = eE.gh; E.gastosRecentes = eE.gr; E.disjuntorAte = eE.dj; E.pendentes = eE.pe; E.huntSlug = eE.hs; for (const x of ['zt1', 'zt2', 'zt3', 'zt4']) M.agendados.delete(x); }
     });
+    await regra('boss: passa pelo Centro antes de entrar, mesmo saindo do combate (25/12, as 3 alts paradas com token)', async () => {
+      const K = ['ws', 'noCentro', 'emBoss', 'bossAuto', 'bossEntrouEm', 'ultLutaEm', 'ligado', 'torre', 'torreFase', 'bossTentarEm', 'bossPremioSerie', 'bossKeySerie'], g = K.map((k) => M[k]), ult = E.boss.ult, env = []; let n = 0; try {
+        Object.assign(M, { torre: null, torreFase: null, ligado: true, noCentro: false, emBoss: false, bossAuto: false, bossEntrouEm: 0, ultLutaEm: 0 });
+        M.ws = { readyState: 1, send: (x) => { const m = JSON.parse(x); env.push(m.t); if (m.t === 'centro.ir' && ++n >= 3) M.noCentro = true; if (m.t === 'boss.entrar' && M.noCentro) { M.noCentro = false; M.emBoss = true; M.bossEntrouEm = Date.now(); } } };
+        const ok = await R.entrarNoBoss('rayquaza'); E.boss.ult = Array(50).fill(0).map((_, i) => (i < 25 ? 1 : 0)); const tx = R.taxaVitoria();
+        return (ok && n === 3 && env.indexOf('boss.entrar') > env.lastIndexOf('centro.ir') && tx <= 0.5) || JSON.stringify({ ok, n, env, tx });
+      } finally { K.forEach((k, i) => { M[k] = g[i]; }); E.boss.ult = ult; }
+    });
     await regra('Fada: compara no mesmo nível e só avisa quando aparece melhor (25/12 "analise todo dia o mercado para ver se aparece alguma melhor")', () => {
       const ref = { at: 40394, nv: 7823 }, a = R.compararFada({ level: 3127 }, { spAtk: 20496 }, ref), b = R.compararFada({ level: 4011 }, { spAtk: 20413 }, ref); if (!a || Math.round(a.ganho * 100) !== 27 || b) return JSON.stringify({ a, b });
       const g = M.gemas; try { M.gemas = 14000; const x = (id, xp, preco) => ({ id, principal: true, xpFalta: xp, preco, moeda: 'orb' }); return (R.novidadeFada([x(1, 100, 9000)], {}).length === 1 && !R.novidadeFada([x(2, 95, 9000)], { p: x(1, 100) }).length && !R.novidadeFada([x(3, 50, 34000)], { p: x(1, 100) }).length && R.novidadeFada([x(4, 50, 9000)], { p: x(1, 100) }).length === 1) || 'novidade errada'; } finally { M.gemas = g; }
