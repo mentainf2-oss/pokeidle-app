@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.10
+// @version      7.11
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.10';
+  const VERSAO_APP = '7.11';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3092,8 +3092,8 @@
   /* 💐 7.09 (o jogador, 25/12: "pode vender a lilli"): a Lilligant shiny da HRNF que saiu do time vai para a venda já, sem as 24 h de espera. */
   function liberarLilli() {
     if (!/^hrnf$/i.test(String(M.nick || ''))) return;
-    for (const p of M.pokemons || []) if (p.shiny && p.nome === 'Lilligant' && p.slot == null && String(p.id) !== String(M.activeId) && !E.liberadoVenda?.[String(p.id)]) {
-      (E.liberadoVenda ||= {})[String(p.id)] = Date.now(); if (E.pkDoJogador) delete E.pkDoJogador[String(p.id)]; persistir(); log(`💐 pedido seu: ✨ Lilligant Nv ${fmt(p.level || 0)} liberada para a venda`, 'ok');
+    for (const p of M.pokemons || []) if (p.nome === 'Lilligant' && (p.shiny || (p.level || 0) >= 1000) && p.slot == null && String(p.id) !== String(M.activeId) && !E.liberadoVenda?.[String(p.id)]) {
+      (E.liberadoVenda ||= {})[String(p.id)] = Date.now(); if (E.pkDoJogador) delete E.pkDoJogador[String(p.id)]; persistir(); log(`💐 pedido seu: ${p.shiny ? '✨ ' : ''}Lilligant Nv ${fmt(p.level || 0)} liberada para a venda`, 'ok');
     }
   }
   const liberado = (pid) => !!E.liberadoVenda?.[String(pid)];
@@ -3127,6 +3127,7 @@
       let custo = 0, moeda = 'gold', em = 0, origem = '', captura = false;
       if (lv) { custo = lv.custo; moeda = lv.moeda; em = lv.em; origem = lv.origem || ''; }
       else if (c && c.bruto > 0) { custo = c.bruto; moeda = c.moeda === 'orb' ? 'orb' : 'gold'; em = c.em; origem = 'histórico'; }
+      else if (liberado(k)) { /* 💐 o jogador mandou vender: direto */ }
       else if (p.shiny && CFG.venderShinyCapturado !== false) { /* ✨ capturado: vai, depois de 24 h solto */ }
       else if (CFG.venderCapturas !== false) {
         // 5.87 (pedido do jogador: "contas com espaço na vitrine e pokémon na coleção sem anunciar"): capturado comum também vende —
@@ -6234,6 +6235,8 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
   }
   function montarCasas() {
     $('#sec-casas').innerHTML = `
+      <div id="h-casas"></div><div id="h-col"></div>
+      <div class="cart"><h4>🪟 Vitrine de pokémon (máx. 10)</h4><div id="h-vit"></div></div>
       <div class="cart"><h4>🏠 Quais casas o app usa</h4><div class="form">
         <label>Casas<select id="h-auto"><option value="1">Todas as casas em uso na conta (automático)</option><option value="0">Só os códigos abaixo</option></select></label>
         <label>Códigos das casas (separados por vírgula)<input id="h-ids" placeholder="ex.: 2975, 3465, 818"></label>
@@ -6255,8 +6258,6 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
         <label>Preço em Gemas (% do rápido)<input id="h-gg"></label><label>Casas sobem até Nv<input id="h-gn"></label>
         <label>Gemas → Coins após (h)<input id="h-gt"></label><label>Degrau a cada 30 min parado<input id="h-gp"></label>
       </div><p class="mudo">Upar é barato no evento: o app vende mais barato para a vaga girar, baixa um degrau a cada 30 min sem venda (nunca abaixo do custo + ${Math.round(CFG.giroMargem * 100)}%) e aceita metade do lucro mínimo nas compras para casa.</p><div id="h-giro-st" class="mudo"></div></div>
-      <div class="cart"><h4>🪟 Vitrine de pokémon (máx. 10)</h4><div id="h-vit"></div></div>
-      <div id="h-casas"></div><div id="h-col"></div>
       <div class="cart"><h4>Nível-alvo por lucro/hora (casa 40%)</h4><div id="h-curva"></div></div>
       <div class="cart"><h4>Melhores espécies para upar até o alvo</h4><div id="h-rank"></div></div>`;
     $('#h-auto').value = CFG.casasAuto !== false ? '1' : '0';
@@ -6800,7 +6801,7 @@ $('#b-evmin').value = CFG.tokenLucroMinGemas ?? 0.5; $('#b-evmin').onchange = (e
     }
     if (abaAtual === 'casas') {
       { const el = $('#h-giro-st'); if (el) { const ev = eventoXp(); el.innerHTML = emGiro() ? `<span class="bom">Ligado agora</span>${ev ? ` — evento de XP ×${ev.mult}${ev.ate ? ' até ' + new Date(ev.ate).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : ''}` : ''}` : `Desligado agora${CFG.giro === 'auto' ? ' (sem evento de XP)' : ''}`; } }
-      const vg = vagasPk(), ag = Date.now(), regs = Object.entries(E.anunciosPk || {});
+      const vg = vagasPk(), ag = Date.now(), vivosV = new Set((M.meus || []).map((a) => String(idPkAnuncio(a)))), regs = Object.entries(E.anunciosPk || {}).filter(([pid]) => vivosV.has(pid));   // 7.11: só os que estão mesmo na vitrine
       $('#h-vit').innerHTML = `<div class="kv"><span>Anunciados</span><b>${vg.usadas} / ${CFG.vagasPk}</b><span>Reservadas p/ casas terminando (3 h)</span><b>${vg.reserva}</b><span>Na fila / comprando</span><b>${vg.aCaminho}</b><span>Livres p/ snipe de revenda</span><b class="${vg.paraSnipe ? 'bom' : 'ruim'}">${vg.paraSnipe}</b></div>`
         + (regs.length ? `<table><tr><th>Anúncio do app</th><th class="num">Preço</th><th class="num">Parado</th></tr>${regs.map(([, r]) => { const a = M.meus.find((x) => x.tipo === 'pokemon' && String(idPkAnuncio(x)) === String(r.pid)); return `<tr><td>${esc(r.nome)}</td><td class="num">${curtoM(a?.preco ?? r.preco, a?.moeda ?? r.moeda)}<br><span class="mudo">piso ${curtoM(r.piso, r.moeda)}</span></td><td class="num">${((ag - r.em) / 3600_000).toFixed(1)} h</td></tr>`; }).join('')}</table>` : '')
         + ((E.filaVenda || []).length ? `<p class="mudo">Fila: ${E.filaVenda.map((x) => esc(x.nome)).join(', ')}</p>` : '');
@@ -6809,8 +6810,9 @@ $('#b-evmin').value = CFG.tokenLucroMinGemas ?? 0.5; $('#b-evmin').onchange = (e
         const p = E.postos[`${id}:0`], pl = CFG.alvoPorCasa ? planoAlvos()[id] : null, al = p?.pokemonId && p.bot ? alvoDoPokemon(p, id) : alvoDaCasa(id);
         const nv = p?.xp != null ? nivelDeXp(p.xp) : null, pct = nv ? Math.min(100, Math.round((xpDoNivel(nv) - xpDoNivel(100)) / Math.max(1, xpDoNivel(al) - xpDoNivel(100)) * 100)) : 0;
         const falta = p?.xpHora && nv ? (xpDoNivel(al) - p.xp) / p.xpHora : null;
-        return `<div class="cart"><b>🏠 ${id}</b> ${p?.pct ? `<span class="mudo">${p.pct}%</span>` : ''} <span class="mudo">alvo Nv ${al}${pl ? ` · ~${curto(pl.rateH)}/h` : ''}</span> — ${p?.pokemonId ? (p.bot ? `${esc(p.nome)} Nv ${nv ?? '?'}${p.adotado ? ' (adotado)' : ''} → ${al}${falta > 0 ? ` <span class="mudo">(~${falta.toFixed(1)} h)</span>` : ''}` : `${esc(p.nome)} Nv ${nv ?? '?'} <span class="mudo">— seu, ${CFG.casasOcupadas === 'manter' ? 'mantido' : CFG.casasOcupadas === 'adotar' ? 'será adotado' : 'será trocado'}</span>`) : '<span class="mudo">vazia</span>'}
-          ${p?.bot ? `<div class="barra"><i style="width:${pct}%"></i></div>` : ''}</div>`;
+        const dono = p?.pokemonId ? (p.bot ? (p.adotado ? 'para vender (adotado)' : 'para vender') : `seu, ${CFG.casasOcupadas === 'manter' ? 'mantido' : CFG.casasOcupadas === 'adotar' ? 'será adotado' : 'será trocado'}`) : `alvo Nv ${fmt(al)}`;
+        return `<div class="cart"><div class="h-casa"><b>${p?.pokemonId ? `${p.shiny ? '✨ ' : ''}${esc(p.nome)}` : 'Vazia'}</b><span>${p?.pokemonId ? `Nv ${nv != null ? fmt(nv) : '?'}${p.bot ? ` → ${fmt(al)}` : ''}` : ''}</span></div>
+          ${p?.bot ? `<div class="barra"><i style="width:${pct}%"></i></div>` : ''}<div class="mudo" style="margin-top:6px">${dono}${falta > 0 ? ` · faltam ~${falta.toFixed(1)} h` : ''} · casa ${id}${p?.pct ? ` (${p.pct}%)` : ''}</div></div>`;
       }).join('');
       const cv = curvaNivel();
       $('#h-curva').innerHTML = M.base.length ? `<table><tr><th>Nível</th><th class="num">Vendas</th><th class="num">Mediana</th><th class="num">Horas</th><th class="num">Lucro/h</th></tr>${cv.map((c) => `<tr${Math.abs(CFG.nivelAlvo - (+c.faixa.split('-')[0] + +c.faixa.split('-')[1]) / 2) < 80 ? ' class="bom"' : ''}><td>${c.faixa}</td><td class="num">${c.vendas}</td><td class="num">${curto(c.mediana)}</td><td class="num">${c.horas?.toFixed(1) ?? '—'}</td><td class="num">${curto(c.porHora)}</td></tr>`).join('')}</table>` : '<span class="mudo">Aguardando a planilha.</span>';
@@ -7332,6 +7334,9 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
         parecer: (() => { const r = (E.relatorios || []).find((x) => !x.parcial); return r ? { dia: r.dia, em: r.em, lucroG: r.lucroG, linhas: r.linhas, ajustes: r.ajustes || [], atrasado: !!r.atrasado } : null; })(),
         decisoes: DEC.slice(0, 60), painelOculto: !!ler('pkapp.painelOculto', false),
         ligadoSalvo: ler('pkapp.ligado', null),
+        nivel: M.nivel || null, meta: CFG.metaNivel || null, metaDias: (() => { const f = faltaMeta(), x = M.xpHoraBatalha; return f > 0 && x > 0 ? Math.max(1, Math.round(f / x / 24)) : null; })(),
+        hunt: (() => { try { return minhaHunt()?.nome || null; } catch { return null; } })(), bossNome: (() => { const k = M.bossAutoKey || M.bossKeySerie || M.bossKeyAtual; return k ? k.replace(/^./, (x) => x.toUpperCase()) : null; })(),
+        xpShare: (M.pokemons || []).filter((p) => Number(p.heldItemId) === 70050).map((p) => ({ nome: p.nome, nv: p.level || 1, alvo: (E.xpsAlvo || {})[String(p.id)]?.nv || null })),
         casasDet: (() => { try { return CFG.casas.map((cid) => { const p = E.postos[`${cid}:0`]; const nv = p?.xp != null ? nivelDeXp(p.xp) : null; let alvo = null; try { alvo = p?.bot ? alvoDoPokemon(p, cid) : null; } catch {} return { id: cid, nome: p?.pokemonId ? p.nome : null, nv, alvo, bot: !!p?.bot, shiny: !!p?.shiny, pct: p?.pct ?? null }; }); } catch { return []; } })(),
         investir: (() => { try { return estudoCasas().linhas.filter((l) => l.custo > 0 && l.ganhoH > 0).map((l) => ({ acao: l.acao, custo: Math.round(l.custo), ganhoH: Math.round(l.ganhoH), payback: l.payback != null ? Math.round(l.payback * 10) / 10 : null, nota: l.nota || null, moeda: l.moeda || null })).sort((x, y) => (x.payback ?? 1e9) - (y.payback ?? 1e9)).slice(0, 8); } catch { return []; } })(),
         aprendizado: { hist: (E.aprendizado?.hist || []).slice(0, 10), itensEvitar: Object.entries(E.aprendizado?.itensEvitar || {}).filter(([, t]) => t > Date.now()).map(([id, t]) => ({ id, nome: E.nomesItens?.[id] || id, ate: t })) },

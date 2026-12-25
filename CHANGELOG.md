@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.11 | 25/12/2026 | 🧭 **Painel novo** ("melhore a interface, pense num todo para deixar bonito"): as 4 contas em cartões no topo com o lucro e o que cada uma faz; 14 abas viraram 8 grupos; o Resumo mostra o que precisa de atenção, a meta de nível, casas com progresso e vitrine; nas outras telas o resultado vem primeiro e os ajustes ficam recolhidos no fim. A Lilligant da HRNF (que não é shiny) entra na venda. |
 | 7.10 | 25/12/2026 | 🌱 **Estágios iniciais da Coleção vão primeiro** ("tenho muitos pokemons em estagio inicial que upando eles venderiam bem"): cada um vale pelo que a última forma vende de verdade; entram nas casas e no XP Share pelo lucro por hora, os 30 melhores não são vendidos crus, e a aba Casas mostra a lista. |
 | 7.09 | 25/12/2026 | 💐 Lilligant shiny da HRNF liberada para a venda ("pode vender a lilli"). Os outros shiny altos da HRNF seguem protegidos. |
 | 7.08 | 25/12/2026 | 🎒 **XP Share só para revender** ("use os xp share para revender pokemon"): sobe pokémon da Coleção até o nível que rende mais, evolui, solta e vende; nunca vai para a equipe. Na HRNF, sem ninguém para subir, compra um com lucro garantido. 🧹 Registros de anúncios que já saíram são limpos: pokémon presos na Coleção voltam à venda. |

@@ -1627,3 +1627,78 @@ select:hover, input[type=text]:hover, input[type=number]:hover { border-color: r
 .rc-oculto { display: none !important; }
 .rc-sec-fechada { opacity: .85; }
 .card.rc-fechado.tier-linha { min-height: 0; }
+
+/* ============================================================================================================
+   PAINEL (7.11): contas em cartões, a conta escolhida, 8 grupos de telas. Só tokens do design system.
+   ============================================================================================================ */
+#page-trader.pk-pagina { font-size: 14.5px; line-height: 1.45; }
+#page-trader.pk-pagina .card { padding: 18px 20px; border-radius: 16px; }
+.pk-topo { align-items: baseline; margin-bottom: 14px; }
+.pk-topo-t { margin: 0; color: var(--muted); } .pk-topo-t b { color: var(--text); font-size: 17px; font-variant-numeric: tabular-nums; margin-left: 4px; }
+.pk-pagina .ok { color: #7fe3b0; } .pk-pagina .bad { color: #ff9b9b; }
+.pk-topo-t b.ok { color: #7fe3b0; } .pk-topo-t b.bad { color: #ff9b9b; }
+
+.pk-contas-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.pk-ct { display: grid; gap: 2px; padding: 14px 16px; text-align: left; border-radius: 16px; background: var(--s1); border: 1px solid var(--line); color: var(--text); cursor: pointer; transition: background .15s, border-color .15s; min-width: 0; }
+.pk-ct:hover { background: var(--s2); }
+.pk-ct.on { background: var(--s3); border-color: color-mix(in srgb, var(--brand-2) 70%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand-2) 45%, transparent) inset; }
+.pk-ct-n { display: flex; align-items: center; gap: 8px; min-width: 0; } .pk-ct-n b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pk-ct-n small { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.pk-ct strong { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.pk-ct-f { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pk-heroi { display: grid; gap: 16px; }
+.pk-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 24px; }
+.pk-gema { font-style: normal; font-size: .62em; margin-left: 5px; vertical-align: .14em; opacity: .9; }
+.pk-pagina small.muted, .pk-pagina .muted { color: var(--muted); }
+.pk-num { display: grid; gap: 1px; min-width: 0; } .pk-num > span { color: var(--muted); font-size: 13px; } .pk-num > b { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; } .pk-num > small { color: var(--muted); font-size: 12.5px; }
+.pk-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pk-esp-flex { flex: 1; }
+.pk-acoes .pk-sw { background: transparent; border-color: transparent; padding: 7px 10px 7px 0; margin-right: 8px; } .pk-sw.real { color: #ffcf66; } .pk-sw.real i { background: #8a6420; }
+.pk-bt { display: inline-flex; align-items: center; gap: 7px; } .pk-bt.on { background: var(--s3); color: var(--text); }
+.pk-heroi .pk-chat-l { margin-top: 0; }
+
+.pk-nav-g { display: flex; gap: 2px; margin: 16px 0 0; border-bottom: 1px solid var(--line-2); overflow-x: auto; scrollbar-width: none; }
+.pk-nav-g button { display: inline-flex; align-items: center; gap: 8px; padding: 11px 15px; background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 10px 10px 0 0; margin-bottom: -1px; color: var(--muted); font-size: 14.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.pk-nav-g button:hover { color: var(--text); background: var(--s1); }
+.pk-nav-g button.on { color: var(--text); border-bottom-color: var(--brand-2); } .pk-nav-g button.on .pk-ico { stroke: var(--brand-2); }
+.pk-subs { display: flex; flex-wrap: wrap; gap: 4px; margin: 12px 0 0; }
+.pk-subs button { padding: 6px 13px; border-radius: 999px; background: transparent; border: 1px solid transparent; color: var(--muted); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.pk-subs button:hover { color: var(--text); background: var(--s2); } .pk-subs button.on { background: var(--s3); color: var(--text); border-color: var(--line-2); }
+.pk-pagina button:focus-visible, .pk-pagina summary:focus-visible, .pk-sw:focus-within { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+.pk-tela { margin-top: 14px; } .pk-tela > .card + .card, .pk-tela > .pk-kpis + .card { margin-top: 12px; }
+
+.pk-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 12px; } .pk-col { display: grid; gap: 12px; align-content: start; min-width: 0; } #page-trader .pk-col > .card + .card { margin-top: 0; } #page-trader .pk-nav-g button.on { border-bottom-color: var(--brand-2); }
+.pk-tit { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; min-height: 30px; } .pk-tit h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); }
+#page-trader.pk-pagina h2.section, #page-trader.pk-pagina h3.section { font-size: 15.5px; letter-spacing: 0; text-transform: none; color: var(--text); font-weight: 700; }
+.pk-atencao { border-color: rgba(255, 207, 74, .3) !important; } .pk-atencao p { margin: 6px 0 0; color: #f0dcae; font-size: 14px; }
+.pk-prog { height: 6px; border-radius: 99px; background: var(--s4); overflow: hidden; margin: 6px 0; } .pk-prog i { display: block; height: 100%; border-radius: 99px; background: var(--brand-2); }
+.pk-casas { display: grid; gap: 14px; } .pk-casa-t { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; } .pk-casa-t small { color: var(--text); font-variant-numeric: tabular-nums; font-size: 13px; } .pk-casa small.muted { font-size: 12.5px; } .pk-casa.vazia b { color: #ffcf66; }
+.pk-vagas { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin: 2px 0 8px; } .pk-vagas i { height: 8px; border-radius: 3px; background: var(--s4); } .pk-vagas i.on { background: #45c98c; }
+.pk-lin { font-size: 14px; } .pk-feed-l { grid-template-columns: 42px 20px minmax(0, 1fr); font-size: 13.8px; padding: 9px 0; }
+.pk-kpis { margin: 0 0 12px; gap: 10px; } .pk-kpi { padding: 14px 16px; border-radius: 16px; } .pk-kpi > span { font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 500; } .pk-kpi > b { font-size: 23px; font-weight: 700; }
+#page-trader.pk-pagina .pk-tab th { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; } #page-trader.pk-pagina .pk-tab td { padding: 9px 8px; font-variant-numeric: tabular-nums; } .pk-tab tr:hover td { background: rgba(255, 255, 255, .02); }
+.pk-pagina .card { overflow-x: auto; }
+
+/* telas que vêm da conta (Casas, Boss, Lucro, Sniper…), com a cara do app */
+.pk-pagina .pk-esp { font-size: 13.8px; line-height: 1.45; }
+.pk-pagina .pk-esp .cart { background: var(--s1); border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; margin: 0 0 12px; overflow-x: auto; }
+.pk-pagina .pk-esp .cart .cart { background: var(--s2); border-radius: 12px; padding: 12px 14px; margin: 8px 0; }
+.pk-pagina .pk-esp h4 { font-size: 15.5px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); margin: 0 0 10px; }
+.pk-pagina .pk-esp #h-casas { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; margin-bottom: 12px; } .pk-pagina .pk-esp #h-casas .cart { margin: 0; }
+.pk-pagina .pk-esp th { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; } .pk-pagina .pk-esp td, .pk-pagina .pk-esp th { padding: 8px 7px; border-color: var(--line); }
+.pk-pagina .pk-esp .kv { gap: 8px 16px; margin: 0 0 12px; } .pk-pagina .pk-esp .kv + .cart, .pk-pagina .pk-esp .form + .cart { margin-top: 12px; }
+.pk-pagina .pk-esp .kv.pk-dados { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; } .pk-pagina .pk-esp .pk-dado { display: grid; gap: 2px; align-content: start; padding: 10px 13px; border-radius: 12px; background: var(--s2); min-width: 0; } .pk-pagina .pk-esp .pk-dado > span { color: var(--muted); font-size: 12.8px; } .pk-pagina .pk-esp .pk-dado > b { text-align: left; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pk-pagina .pk-esp .h-casa { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font-size: 15px; } .pk-pagina .pk-esp .h-casa + .mudo { font-size: 12.8px; }
+.pk-pagina .pk-esp .form { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px 14px; } .pk-pagina .pk-esp .form label { font-size: 12.8px; gap: 5px; justify-content: flex-end; }
+.pk-pagina .pk-esp input:not([type=checkbox]):not([type=radio]), .pk-pagina .pk-esp select, .pk-pagina .pk-esp textarea { background: var(--s3); border: 1px solid var(--line); border-radius: 10px; padding: 8px 11px; color: var(--text); min-height: 36px; }
+.pk-pagina .pk-esp .bt { border-radius: 10px; padding: 8px 14px; } .pk-pagina .pk-esp .bt.cinza { background: var(--s3); border-color: var(--line); color: var(--text); }
+.pk-pagina .pk-esp .b-kpis { gap: 10px; margin: 0 0 12px; } .pk-pagina .pk-esp .b-kpi { background: var(--s1); border-color: var(--line); border-radius: 16px; padding: 14px 16px; } .pk-pagina .pk-esp .b-kpi b { font-size: 22px; font-variant-numeric: tabular-nums; }
+.pk-pagina .pk-esp .barra { height: 6px; background: var(--s4); margin-top: 8px; } .pk-pagina .pk-esp .barra i { height: 6px; background: var(--brand-2); }
+.pk-pagina .pk-esp .aviso { background: var(--s2); border: 1px solid var(--line); color: var(--muted); border-radius: 12px; padding: 11px 14px; margin: 0 0 12px; }
+.pk-aj { border: 1px solid var(--line); border-radius: 16px; margin: 0 0 12px; } .pk-aj > summary { cursor: pointer; padding: 14px 18px; font-weight: 600; color: var(--muted); } .pk-aj > summary:hover, .pk-aj[open] > summary { color: var(--text); } .pk-aj[open] { padding: 0 12px 4px; } .pk-aj[open] > summary { padding: 14px 6px; } .pk-aj > .form { padding: 0 6px 14px; }
+@media (max-width: 1000px) { .pk-nums { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pk-grade { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .pk-ct { transition: none; } }
+.pk-contas-g { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.pk-pagina .pk-esp .kv { border: 0; padding: 0; }
+.pk-pagina .pk-mods { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.pk-tela > .card > .actions { justify-content: flex-start; }

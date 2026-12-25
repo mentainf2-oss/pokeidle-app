@@ -1,8 +1,8 @@
 // PokeIdle App — a página do nosso app dentro do layout do Idleterino.
-// Uma conta por vez (troca no topo): estado e controles grandes, os 4 números do dia e as abas Resumo, Decisões, Parecer, Farm e Ajustes.
+// As contas no topo (troca com um clique), a conta escolhida com os números do dia, e 8 grupos de telas.
 // Os números vêm do app que roda dentro de cada conta (lido a cada 30 s pelo pkapp-main.js).
 let pkEstado = null;
-let pkTab = (() => { try { const t = localStorage.getItem('pkTab'); return ['hoje', 'parecer', 'decisoes', 'mercado', 'farm', 'controle', 'compras', 'casasA', 'lucro', 'bossA', 'bossTodas', 'patrimonio', 'analise', 'claude'].includes(t) ? t : 'hoje'; } catch { return 'hoje'; } })();
+let pkTab = (() => { try { return localStorage.getItem('pkTab') || 'hoje'; } catch { return 'hoje'; } })();
 let pkFarm = null, pkFarmConta = null, pkFarmCarregando = false;
 // ícones de traço (mesmo estilo da barra lateral)
 const PK_ICO = {
@@ -66,169 +66,174 @@ function pkSwitch(on, rot, onchange, dica) {
 
 const pkPedidos = {};
 let pkConta = (() => { try { return localStorage.getItem('pkConta') || null; } catch { return null; } })();
-const PK_ABAS = [['hoje', 'Resumo'], ['mercado', 'Mercado'], ['compras', 'Compras'], ['casasA', 'Casas'], ['lucro', 'Lucro'], ['bossA', 'Boss'], ['bossTodas', 'Boss (4 contas)'], ['patrimonio', 'Patrimônio'], ['analise', 'Análise'], ['claude', 'Claude'], ['decisoes', 'Decisões'], ['parecer', 'Parecer'], ['farm', 'Farm'], ['controle', 'Ajustes']];
-function pkIr(k) { pkTab = k; try { localStorage.setItem('pkTab', k); } catch {} if (k === 'parecer') pkRel = null; if (k === 'decisoes') pkDec = null; if (k === 'mercado') pkLivro = null; if (k === 'farm') pkFarm = null; renderTrader(); }
+/* 🧭 7.11 (o jogador, 25/12: "vá analisando todo o painel vendo o que está sendo utilizado, e melhore a interface, pense num todo para deixar bonito"):
+ * eram 14 abas soltas (Boss e Boss 4 contas, Mercado, Compras e Lucro separados, Claude desligado com aba própria). Agora 8 grupos com o que cada um
+ * junta; embaixo de cada grupo, as telas dele. [grupo, nome, ícone, [[tela, nome]]] — "e:" = tela da conta (espelho). */
+const PK_GRUPOS = [
+  ['hoje', 'Resumo', 'hoje', [['hoje', 'Resumo']]],
+  ['loja', 'Loja', 'mercado', [['mercado', 'Estoque e vendas'], ['e:opPk', 'Lucro com pokémon'], ['e:opIt', 'Lucro com itens'], ['e:compras', 'Lista de compras'], ['e:sniperPk', 'Sniper de pokémon'], ['e:sniperIt', 'Sniper de itens']]],
+  ['casasA', 'Casas', 'casasA', [['e:casas', 'Casas']]],
+  ['boss', 'Boss', 'bossA', [['e:boss', 'Esta conta'], ['bossTodas', 'As 4 contas'], ['e:bossVendas', 'Vendas dos drops'], ['e:bossMerc', 'Preços do mercado']]],
+  ['farm', 'Farm', 'farm', [['farm', 'Pokémon e hunts'], ['e:prey', 'Prey']]],
+  ['analise', 'Análise', 'analise', [['e:analise', 'Mercado'], ['especies', 'Espécies'], ['e:estudo', 'Estudo'], ['e:avaliar', 'Avaliar um pokémon'], ['e:investir', 'Investir'], ['patrimonio', 'Patrimônio']]],
+  ['historico', 'Histórico', 'decisoes', [['decisoes', 'Decisões'], ['parecer', 'Parecer do dia'], ['e:inicio', 'Registro completo']]],
+  ['controle', 'Ajustes', 'controle', [['controle', 'Conta e app'], ['e:config', 'Ajustes finos'], ['e:claude', 'Claude']]],
+];
+const pkGrupoDe = (t) => PK_GRUPOS.find(([g, , , S]) => g === t || S.some(([k]) => k === t || k === `e:${t}`));
+const pkSubs = (() => { try { return JSON.parse(localStorage.getItem('pkSubs') || '{}'); } catch { return {}; } })();
+function pkGuardar() { try { localStorage.setItem('pkTab', pkTab); localStorage.setItem('pkSubs', JSON.stringify(pkSubs)); } catch {} }
+// aceita o nome do grupo ou de uma tela dele (os atalhos antigos continuam valendo)
+function pkIr(k) {
+  const g = pkGrupoDe(k) || PK_GRUPOS[0]; pkTab = g[0]; const t = g[3].find(([x]) => x === k || x === `e:${k}`); if (t) pkSubs[g[0]] = t[0]; pkGuardar();
+  const tela = pkTelaAtual(); if (tela === 'parecer') pkRel = null; if (tela === 'decisoes') pkDec = null; if (tela === 'mercado') pkLivro = null; if (tela === 'farm') pkFarm = null; renderTrader(true);
+}
+const pkTelaAtual = () => { const g = pkGrupoDe(pkTab) || PK_GRUPOS[0]; return g[3].some(([k]) => k === pkSubs[g[0]]) ? pkSubs[g[0]] : g[3][0][0]; };
+let pkPedirAberto = false;
+// o que a conta está fazendo agora, numa frase curta
+function pkFazendo(r) {
+  if (!r) return 'carregando…'; if (!r.ligado) return 'app parado';
+  if (r.torre) return r.torre.andar ? `Torre · andar ${r.torre.andar}${r.torre.alvo ? ` de ${r.torre.alvo}` : ''}` : 'indo para a Torre';
+  if (r.emBoss || r.bossAuto) return r.bossNome ? `no boss · ${r.bossNome}` : 'no boss'; return r.hunt ? `caçando · ${r.hunt}` : 'caçando';
+}
 
-// Uma página só, de uma conta por vez: troca de conta no topo; embaixo, o estado, os números do dia e as abas.
-async function renderTrader() {
-  const root = $('#page-trader');
+// Uma página só, de uma conta por vez: as contas no topo; embaixo, a conta escolhida e as telas.
+let pkVez = 0;
+async function renderTrader(irTopo) {
+  const root = $('#page-trader'), vez = ++pkVez;
   if (!pkEstado) pkEstado = await window.idle.invoke('poke:pkapp:estado').catch(() => null);
-  const rolagem = root.scrollTop;
+  if (vez !== pkVez) return;   // outra troca de tela passou na frente
+  const rolador = root.closest('main') && getComputedStyle(root).overflowY === 'visible' ? root.closest('main') : root, rolagem = rolador.scrollTop;
   root.replaceChildren();
   root.classList.add('pk-pagina');
   const s = pkEstado;
-  if (!s || !s.contas.length) { root.append(el('h1', null, 'PokeIdle App'), emptyBox('PokeIdle App', 'Adicione uma conta do PokeIdle na aba PokeIdle. O app entra sozinho em cada conta.')); return; }
+  if (!s || !s.contas.length) { root.append(el('h1', null, 'Painel'), emptyBox('PokeIdle App', 'Adicione uma conta do PokeIdle na aba PokeIdle. O app entra sozinho em cada conta.')); return; }
   if (!pkConta || !s.contas.some((c) => c.id === pkConta)) pkConta = s.contas[0].id;
   const c = s.contas.find((x) => x.id === pkConta), r = c.r;
   pkFarmConta = c.id;
 
-  // ---- topo: título + troca de conta ----
-  const topo = el('div', 'pk-topo');
-  topo.append(el('h1', null, 'PokeIdle App'));
-  const trocar = el('div', 'pk-contas-sel');
-  for (const x of s.contas) {
-    const b = el('button', 'pk-conta-bt' + (x.id === c.id ? ' on' : ''));
-    const ponto = el('i', 'pk-ponto ' + (!x.r ? 'off' : x.r.ligado ? (x.r.simulacao ? 'sim' : 'ok') : 'off'));
-    b.append(ponto, el('span', null, pkNome(x)));
-    if (x.r && x.r.hoje) b.append(el('small', pkCls(x.r.hoje.lucroG), pkSG(x.r.hoje.lucroG)));
-    b.title = !x.r ? 'carregando' : `${x.r.ligado ? 'ligado' : 'parado'} · ${x.r.simulacao ? 'simulação' : 'modo real'}`;
-    b.onclick = () => { pkConta = x.id; try { localStorage.setItem('pkConta', x.id); } catch {} pkFarm = null; pkRel = null; renderTrader(); };
-    trocar.append(b);
-  }
-  topo.append(trocar);
+  // ---- as contas: um cartão para cada, clicável ----
+  const comR = s.contas.filter((x) => x.r && x.r.hoje), totalHoje = comR.reduce((t, x) => t + (x.r.hoje.lucroG || 0), 0);
+  const topo = el('div', 'pk-topo'); topo.append(el('h1', null, 'Painel'));
+  if (comR.length > 1) { const t = el('p', 'pk-topo-t'); t.append(`Hoje nas ${comR.length} contas `, el('b', pkCls(totalHoje), pkSG(totalHoje))); topo.append(t); }
   root.append(topo);
+  const contas = el('div', 'pk-contas-g');
+  for (const x of s.contas) {
+    const xr = x.r, b = el('button', 'pk-ct' + (x.id === c.id ? ' on' : '')); b.type = 'button'; b.setAttribute('aria-pressed', String(x.id === c.id));
+    const l1 = el('span', 'pk-ct-n'); l1.append(el('i', 'pk-ponto ' + (!xr || !xr.ligado ? 'off' : xr.simulacao ? 'sim' : 'ok')), el('b', null, pkNome(x))); if (xr && xr.nivel) l1.append(el('small', null, `Nv ${Number(xr.nivel).toLocaleString('pt-BR')}`));
+    b.append(l1, pkValor('strong', xr && xr.hoje ? pkCls(xr.hoje.lucroG) : '', xr && xr.hoje ? pkSG(xr.hoje.lucroG) : '—'), el('span', 'pk-ct-f', pkFazendo(xr)));
+    b.onclick = () => { pkConta = x.id; try { localStorage.setItem('pkConta', x.id); } catch {} pkFarm = null; pkRel = null; renderTrader(); };
+    contas.append(b);
+  }
+  root.append(contas);
 
   if (!r) { root.append(emptyBox(pkNome(c), 'O app está entrando nesta conta. Se demorar, abra a conta na aba PokeIdle para ela logar.')); return; }
   const ctl = async (acao, valor, msg) => { pkEstado = await window.idle.invoke('poke:pkapp:controle', c.id, acao, valor); if (msg) toast(msg); renderTrader(); };
 
-  // ---- cartão da conta: estado e os dois controles que importam ----
-  const cab = el('div', 'card pk-cab');
-  const id = el('div', 'pk-id');
-  id.append(el('b', null, pkNome(c)), el('span', 'muted', `app ${r.versao || '?'} · papel ${pkNomePapel[c.papel] || 'Tudo'}${r.emBoss || r.bossAuto ? ' · no boss agora' : ''}`));
-  const bts = el('div', 'pk-cab-bts');
-  const bLig = el('button', 'pk-grande-bt ' + (r.ligado ? 'on' : 'off'));
-  bLig.append(el('i', 'pk-ponto ' + (r.ligado ? 'ok' : 'off')), el('span', null, r.ligado ? 'Ligado' : 'Parado'), el('small', null, r.ligado ? 'clique para parar' : 'clique para ligar'));
-  bLig.onclick = () => ctl('ligar', !r.ligado, `${pkNome(c)}: ${!r.ligado ? 'ligado' : 'parado'}`);
-  const bModo = el('button', 'pk-grande-bt ' + (r.simulacao ? 'sim' : 'real'));
-  bModo.append(el('span', null, r.simulacao ? 'Simulação' : 'Modo real'), el('small', null, r.simulacao ? 'não gasta nada' : 'compra e vende de verdade'));
-  bModo.onclick = () => {
-    if (r.simulacao && !confirm(`Modo real em ${pkNome(c)}: o app passa a comprar e vender de verdade, com os limites de Coins e Gemas da conta. Continuar?`)) return;
-    ctl('simulacao', !r.simulacao, `${pkNome(c)}: ${r.simulacao ? 'modo real' : 'simulação'}`);
-  };
-  const bJogo = el('button', 'ghost'); bJogo.textContent = 'Abrir no jogo'; bJogo.onclick = async () => { await window.idle.invoke('poke:select', c.id).catch(() => {}); go('poke'); };
-  bts.append(bLig, bModo, bJogo);
-  cab.append(id, bts);
-  root.append(cab);
-
-  // ---- os números do dia: quatro, grandes ----
-  const h = r.hoje || {};
-  const kp = el('div', 'pk-kpis');
-  const kpi = (rot, val, sub, cls) => { const b = el('div', 'pk-kpi'); b.append(el('span', null, rot), el('b', cls || null, val)); if (sub) b.append(el('small', null, sub)); return b; };
-  kp.append(
-    kpi('Lucro de hoje', pkSG(h.lucroG), `${h.revendas || 0} revendas${h.prejuizos ? ` · ${h.prejuizos} com prejuízo` : ''} · boss ${pkSG(h.partes && h.partes.boss)}`, pkCls(h.lucroG)),
-    kpi('Gemas', pkG(r.gemas), `gastas hoje ${pkG(r.gemasHoje)} de ${pkG(r.limiteGemasDia)}`),
-    kpi('Coins', pkFmt(r.coins), `gastos hoje ${pkFmt(r.gastoHoje)}`),
-    kpi('Boss hoje', r.boss ? pkSG(r.boss.lucro) : '—', r.boss ? `${r.boss.lutas} lutas · ${Math.round(r.boss.porHora || 0)}/h · ${r.tokens ?? '—'} tokens` : `${r.tokens ?? '—'} tokens`, r.boss ? pkCls(r.boss.lucro) : ''),
+  // ---- a conta escolhida: números do dia e controles num cartão só ----
+  const h = r.hoje || {}, cab = el('div', 'card pk-heroi');
+  const nums = el('div', 'pk-nums'), num = (rot, val, sub, cls) => { const b = el('div', 'pk-num'); b.append(el('span', null, rot), pkValor('b', cls, val), el('small', null, sub || '')); return b; };
+  nums.append(
+    num('Gemas', pkG(r.gemas), `gastou ${pkG(r.gemasHoje)} hoje`), num('Coins', pkFmt(r.coins), `gastou ${pkFmt(r.gastoHoje)} hoje`),
+    num('Boss hoje', r.boss ? pkSG(r.boss.lucro) : '—', r.boss ? `${r.boss.lutas} lutas · ${r.tokens ?? '—'} tokens` : `${r.tokens ?? '—'} tokens`, r.boss ? pkCls(r.boss.lucro) : ''),
+    num('Revendas hoje', String(h.revendas || 0), h.prejuizos ? `${h.prejuizos} com prejuízo` : 'nenhuma com prejuízo', ''),
   );
-  root.append(kp);
+  const bts = el('div', 'pk-acoes');
+  bts.append(pkSwitch(r.ligado, r.ligado ? 'App ligado' : 'App parado', () => ctl('ligar', !r.ligado, `${pkNome(c)}: ${!r.ligado ? 'ligado' : 'parado'}`)));
+  const modo = pkSwitch(!r.simulacao, r.simulacao ? 'Simulação (não gasta)' : 'Modo real', () => {
+    if (r.simulacao && !confirm(`Modo real em ${pkNome(c)}: o app passa a comprar e vender de verdade, com os limites de Coins e Gemas da conta. Continuar?`)) { renderTrader(); return; }
+    ctl('simulacao', !r.simulacao, `${pkNome(c)}: ${r.simulacao ? 'modo real' : 'simulação'}`);
+  }, 'Modo real compra e vende de verdade; em simulação nada é gasto.'); if (!r.simulacao) modo.classList.add('real');
+  bts.append(modo, el('span', 'pk-esp-flex'), pkBotao('negociação', 'Pedir algo', 'ghost pk-bt' + (pkPedirAberto ? ' on' : ''), () => { pkPedirAberto = !pkPedirAberto; renderTrader(); }), pkBotao('hunt', 'Abrir no jogo', 'ghost pk-bt', async () => { await window.idle.invoke('poke:select', c.id).catch(() => {}); go('poke'); }));
+  cab.append(nums, bts);
 
   // ---- 💬 pedido rápido: uma decisão sua, em português, vira regra com prazo ----
-  const chat = el('div', 'card pk-chat');
-  const form = el('form', 'pk-chat-f');
-  const inp = el('input'); inp.type = 'text'; inp.maxLength = 300; inp.placeholder = 'Peça algo para esta conta — ex.: "enquanto este boost de XP estiver ativo deixe na hunt, depois volte para o boss"';
-  const env = el('button', 'primary'); env.type = 'submit'; env.textContent = 'Enviar';
-  const resp = el('div', 'pk-chat-r');
-  form.append(pkIco('negociação'), inp, env);
-  form.onsubmit = async (e) => {
-    e.preventDefault(); const t = inp.value.trim(); if (!t) return;
-    env.disabled = true; resp.textContent = 'Entendendo o pedido…';
-    const r = await window.idle.invoke('poke:pkapp:pedido', c.id, t).catch((er) => ({ ok: false, erro: String(er) }));
-    env.disabled = false;
-    if (r && r.ok) { inp.value = ''; pkPedidos[c.id] = null; resp.className = 'pk-chat-r ok'; resp.textContent = r.resposta; setTimeout(() => renderTrader(), 1200); }
-    else { resp.className = 'pk-chat-r bad'; resp.textContent = (r && r.erro) || 'não deu certo'; }
-  };
-  chat.append(form, resp);
   if (!pkPedidos[c.id]) pkPedidos[c.id] = await window.idle.invoke('poke:pkapp:pedidos', c.id).catch(() => []);
-  const ativos = (Array.isArray(pkPedidos[c.id]) ? pkPedidos[c.id] : []).filter((p) => p.estado === 'ativa');
-  for (const p of ativos) {
-    const l = el('div', 'pk-chat-l');
-    const quando = p.cond && p.cond.tipo === 'ate' ? `até ${new Date(p.cond.ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'sem prazo';
-    l.append(el('span', 'pk-pill ok', 'ativo'), el('span', null, p.resposta || p.texto), el('small', 'muted', quando));
-    l.append(button('Cancelar', 'ghost', async () => { pkPedidos[c.id] = await window.idle.invoke('poke:pkapp:cancelarPedido', c.id, p.id, false); renderTrader(); }));
-    if (p.depois) l.append(button('Encerrar e já fazer o depois', 'ghost', async () => { pkPedidos[c.id] = await window.idle.invoke('poke:pkapp:cancelarPedido', c.id, p.id, true); renderTrader(); }));
-    chat.append(l);
+  if (vez !== pkVez) return;
+  if (pkPedirAberto) {
+    const form = el('form', 'pk-chat-f'), inp = el('input'); inp.type = 'text'; inp.maxLength = 300; inp.placeholder = 'Ex.: "enquanto este boost de XP estiver ativo deixe na hunt, depois volte para o boss"'; inp.setAttribute('aria-label', 'Pedido para esta conta');
+    const env = el('button', 'primary', 'Enviar'); env.type = 'submit'; const resp = el('div', 'pk-chat-r'); form.append(inp, env);
+    form.onsubmit = async (e) => {
+      e.preventDefault(); const t = inp.value.trim(); if (!t) return;
+      env.disabled = true; resp.className = 'pk-chat-r'; resp.textContent = 'Entendendo o pedido…';
+      const x = await window.idle.invoke('poke:pkapp:pedido', c.id, t).catch((er) => ({ ok: false, erro: String(er) }));
+      env.disabled = false;
+      if (x && x.ok) { inp.value = ''; pkPedidos[c.id] = null; resp.className = 'pk-chat-r ok'; resp.textContent = x.resposta; setTimeout(() => renderTrader(), 1200); }
+      else { resp.className = 'pk-chat-r bad'; resp.textContent = (x && x.erro) || 'Não entendi. Tente dizer o que fazer e até quando.'; }
+    };
+    cab.append(form, resp); setTimeout(() => inp.focus(), 0);
   }
-  root.append(chat);
+  for (const p of (Array.isArray(pkPedidos[c.id]) ? pkPedidos[c.id] : []).filter((x) => x.estado === 'ativa')) {
+    const l = el('div', 'pk-chat-l'), quando = p.cond && p.cond.tipo === 'ate' ? `até ${pkHora(p.cond.ate)}` : 'sem prazo';
+    l.append(el('span', 'pk-pill ok', 'pedido ativo'), el('span', null, p.resposta || p.texto), el('small', 'muted', quando));
+    if (p.depois) l.append(button('Encerrar e fazer o depois', 'ghost', async () => { pkPedidos[c.id] = await window.idle.invoke('poke:pkapp:cancelarPedido', c.id, p.id, true); renderTrader(); }));
+    l.append(button('Cancelar', 'ghost', async () => { pkPedidos[c.id] = await window.idle.invoke('poke:pkapp:cancelarPedido', c.id, p.id, false); renderTrader(); }));
+    cab.append(l);
+  }
+  root.append(cab);
 
-  // ---- abas ----
-  const tabs = el('div', 'pvp-tabs pk-tabs');
-  for (const [k, l] of PK_ABAS) tabs.append(pkBotao(k === 'controle' ? 'ajuste' : k, l, pkTab === k ? 'on' : '', () => pkIr(k)));
-  root.append(tabs);
-  if (pkTab === 'hoje') pkHoje(root, s, c);
-  if (pkTab === 'parecer') await pkParecer(root, s, c);
-  if (pkTab === 'decisoes') await pkDecisoes(root, s, c);
-  if (pkTab === 'mercado') await pkMercado(root, s, c);
-  if (pkTab === 'bossTodas') await pkBossTodas(root);
-  if (pkTab === 'patrimonio') await pkPatrimonio(root);
-  if (pkTab === 'analise') await pkEstudoEsp(root, c);
-  if (PK_ESP[pkTab]) await pkEspelho(root, c, pkTab);
-  if (pkTab === 'bossA' && (pkEspSub.bossA || 'boss') === 'boss') {   // 6.96: a leitura do histórico inteiro foi para o fim, recolhida
-    const d = el('details', 'card pk-det'); d.open = !!pkRelAberto; d.append(el('summary', null, '📜 Desde o começo da conta (lê todo o histórico do jogo)')); root.append(d);
+  // ---- grupos e telas ----
+  const grupo = pkGrupoDe(pkTab) || PK_GRUPOS[0], tela = pkTelaAtual();
+  const nav = el('nav', 'pk-nav-g'); nav.setAttribute('aria-label', 'Telas do painel');
+  for (const [k, rot, ico] of PK_GRUPOS) { const b = pkBotao(ico, rot, k === grupo[0] ? 'on' : '', () => { pkTab = k; pkGuardar(); renderTrader(true); }); if (k === grupo[0]) b.setAttribute('aria-current', 'page'); nav.append(b); }
+  root.append(nav);
+  if (grupo[3].length > 1) { const sub = el('div', 'pk-subs'); for (const [k, rot] of grupo[3]) { const b = el('button', k === tela ? 'on' : null, rot); b.type = 'button'; b.onclick = () => pkIr(k.replace(/^e:/, '')); sub.append(b); } root.append(sub); }
+  const corpo = el('div', 'pk-tela'); root.append(corpo);
+  if (irTopo) rolador.scrollTop = Math.min(rolagem, nav.offsetTop - 8); else rolador.scrollTop = rolagem;
+  if (tela === 'hoje') pkHoje(corpo, s, c);
+  else if (tela === 'parecer') await pkParecer(corpo, s, c);
+  else if (tela === 'decisoes') await pkDecisoes(corpo, s, c);
+  else if (tela === 'mercado') await pkMercado(corpo, s, c);
+  else if (tela === 'bossTodas') await pkBossTodas(corpo);
+  else if (tela === 'patrimonio') await pkPatrimonio(corpo);
+  else if (tela === 'especies') await pkEstudoEsp(corpo, c);
+  else if (tela === 'farm') await pkFarmTela(corpo, s);
+  else if (tela === 'controle') await pkControle(corpo, s, c);
+  else await pkEspelho(corpo, c, tela.slice(2));
+  if (vez !== pkVez) return;
+  if (tela === 'e:boss') {   // 6.96: a leitura do histórico inteiro foi para o fim, recolhida
+    const d = el('details', 'card pk-det'); d.open = !!pkRelAberto; d.append(el('summary', null, 'Desde o começo da conta (lê todo o histórico do jogo)')); corpo.append(d);
     const abrir = () => { if (d.open && !d.dataset.lido) { d.dataset.lido = '1'; pkRelBoss(d, c); } }; d.addEventListener('toggle', () => { pkRelAberto = d.open; abrir(); }); abrir();
   }
-  if (pkTab === 'farm') await pkFarmTela(root, s);
-  if (pkTab === 'controle') { await pkControle(root, s, c); const h = el('h2', 'section', 'Ajustes finos e log (o painel que ficava no jogo)'); root.append(h); await pkEspelho(root, c, 'avancado'); }
-  root.scrollTop = rolagem;
+  if (!irTopo) rolador.scrollTop = rolagem;
 }
 
-// ---------- Resumo: vitrine, casas, alertas e o que o app acabou de fazer ----------
+// ---------- Resumo: o que precisa de você, casas, vitrine e o que o app acabou de fazer ----------
 function pkHoje(root, s, c) {
-  const r = c.r, h = r.hoje || {};
-  const grade = el('div', 'pk-grade');
-  // vitrine e casas
-  const v = el('div', 'card');
-  v.append(el('h2', 'section first', 'Vitrine e casas'));
-  const vit = el('div', 'pk-linhas');
-  const lin = (rot, val, cls) => { const d = el('div', 'pk-lin'); d.append(el('span', null, rot), el('b', cls || null, val)); return d; };
-  vit.append(
-    lin('Pokémon anunciados', `${r.vitrine.usadas} de 10`),
-    lin('Esperando vaga', r.vitrine.fila ? `${r.vitrine.fila} na fila` : 'ninguém', r.vitrine.fila >= 8 ? 'bad' : ''),
-    lin('Esperando casa', r.vitrine.filaCasa ? `${r.vitrine.filaCasa}` : 'ninguém'),
-    lin('Parados há mais de 48 h', String(h.parados || 0), h.parados ? 'bad' : ''),
-    lin('Vendas · compras hoje', `${h.vendas || 0} · ${h.compras || 0}`),
-    lin('Giro do evento', r.giro ? 'ligado (vende mais rápido)' : 'desligado'),
-  );
-  v.append(vit);
-  const cs = r.casasDet || [];
-  if (cs.length) {
-    v.append(el('h3', 'pk-sub', 'Casas'));
-    const L = el('div', 'pk-linhas');
-    for (const x of cs) L.append(lin(`Casa ${x.id}${x.pct ? ` · ${x.pct}%` : ''}`, x.nome ? `${x.shiny ? '✨ ' : ''}${x.nome} Nv ${x.nv ?? '?'}${x.alvo && x.bot ? ` → ${x.alvo}` : ''}${x.bot ? '' : ' (seu)'}` : 'vazia', x.nome ? '' : 'bad'));
-    v.append(L);
+  const r = c.r, h = r.hoje || {}, cs = r.casasDet || [];
+  const grade = el('div', 'pk-grade'), esq = el('div', 'pk-col'), dir = el('div', 'pk-col'); grade.append(esq, dir); root.append(grade);
+  const titulo = (t, extra) => { const d = el('div', 'pk-tit'); d.append(el('h2', null, t)); if (extra) d.append(extra); return d; };
+  const alertas = [...(r.auditoria || [])]; for (const x of cs) if (!x.nome) alertas.push(`Casa ${x.id} vazia: o app procura um pokémon para ela.`);
+  if (alertas.length) { const a = el('div', 'card pk-atencao'); a.append(titulo('Precisa de atenção')); for (const x of alertas.slice(0, 6)) a.append(el('p', null, x)); esq.append(a); }
+  // meta de nível
+  if (r.meta && r.nivel && r.nivel < r.meta) { const m = el('div', 'card'); m.append(titulo('Meta de nível', el('span', 'muted', `Nv ${Number(r.nivel).toLocaleString('pt-BR')} de ${Number(r.meta).toLocaleString('pt-BR')}`)), pkBarra(Math.pow(r.nivel / r.meta, 3))); m.append(el('small', 'muted', `${(Math.pow(r.nivel / r.meta, 3) * 100).toFixed(1).replace('.', ',')}% do XP total${r.metaDias ? ` · cerca de ${r.metaDias} dias no ritmo de agora` : ''}`)); esq.append(m); }
+  // casas
+  const k = el('div', 'card'); k.append(titulo('Casas', button('Ver', 'ghost', () => pkIr('casasA'))));
+  const lista = el('div', 'pk-casas');
+  for (const x of cs) {
+    const l = el('div', 'pk-casa' + (x.nome ? '' : ' vazia')), t = el('div', 'pk-casa-t'); t.append(el('b', null, x.nome ? `${x.shiny ? '✨ ' : ''}${x.nome}` : 'Vazia'), el('small', null, x.nome ? (x.bot && x.alvo ? `Nv ${pkN(x.nv)} → ${pkN(x.alvo)}` : `Nv ${pkN(x.nv)}`) : `casa ${x.id}`));
+    l.append(t); if (x.nome) { if (x.bot && x.alvo) l.append(pkBarra(Math.min(1, Math.pow((x.nv || 1) / x.alvo, 3)))); l.append(el('small', 'muted', `${x.bot ? 'para vender' : 'seu, fica'}${x.pct ? ` · ${x.pct}% do XP` : ''}`)); } lista.append(l);
   }
-  grade.append(v);
-  // alertas + agora
-  const a = el('div', 'card');
-  a.append(el('h2', 'section first', 'Agora'));
-  if (r.auditoria && r.auditoria.length) { const al = el('div', 'pk-alertas'); for (const x of r.auditoria) al.append(el('p', 'tip bad', x)); a.append(al); }
-  const imp = (r.decisoes || []).filter((d) => ['venda', 'compra', 'preço', 'boss', 'casa', 'erro', 'hunt', 'aprendizado', 'evolução'].includes(d.cat)).slice(0, 12);
-  if (!imp.length) a.append(el('p', 'muted', 'Nada ainda.'));
-  const lista = el('div', 'pk-feed');
-  for (const d of imp) { const row = el('div', 'pk-feed-l'); const t = el('span', 'pk-cat'); t.dataset.cat = d.cat; t.append(pkIco(d.cat)); row.append(el('small', 'muted', pkHora(d.em)), t, el('span', d.cat === 'erro' ? 'bad' : null, d.msg)); lista.append(row); }
-  a.append(lista);
-  const ver = el('div', 'actions'); ver.append(button('Ver todas as decisões', 'ghost', () => pkIr('decisoes'))); a.append(ver);
-  grade.append(a);
-  root.append(grade);
-  // último parecer
-  if (r.parecer) {
-    const p = r.parecer, card = el('div', 'card');
-    const hh = el('div', 'pcard-head'); hh.append(el('b', null, `Parecer de ${pkDia(p.dia)}`), el('span', 'state ' + pkCls(p.lucroG), pkSG(p.lucroG))); card.append(hh);
-    for (const l of (p.linhas || []).slice(0, 4)) card.append(el('p', 'pk-par-l', l));
-    const act = el('div', 'actions'); act.append(button('Parecer completo', 'ghost', () => pkIr('parecer'))); card.append(act);
-    root.append(card);
-  }
-  if (s.total.base && s.total.base.lider) root.append(el('p', 'tip pk-base', `Banco de dados único: ${Number(s.total.base.vendas).toLocaleString('pt-BR')} vendas guardadas, coletadas por ${s.total.base.lider} e repassadas às outras contas.`));
+  if (r.xpShare && r.xpShare.length) for (const x of r.xpShare) { const l = el('div', 'pk-casa'), t = el('div', 'pk-casa-t'); t.append(el('b', null, x.nome), el('small', null, x.alvo ? `Nv ${pkN(x.nv)} → ${pkN(x.alvo)}` : `Nv ${pkN(x.nv)}`)); l.append(t); if (x.alvo) l.append(pkBarra(Math.min(1, Math.pow(x.nv / x.alvo, 3)))); l.append(el('small', 'muted', 'XP Share · 5% do XP')); lista.append(l); }
+  if (!cs.length) lista.append(el('p', 'muted', 'Esta conta não tem casa em uso.')); k.append(lista); esq.append(k);
+  // vitrine
+  const v = el('div', 'card'); v.append(titulo('Vitrine', el('span', 'muted', `${r.vitrine.usadas} de 10`)));
+  const pts = el('div', 'pk-vagas'); for (let i = 0; i < 10; i++) pts.append(el('i', i < r.vitrine.usadas ? 'on' : null)); v.append(pts);
+  const L = el('div', 'pk-linhas'), lin = (rot, val, cls) => { const d = el('div', 'pk-lin'); d.append(el('span', null, rot), el('b', cls || null, val)); return d; };
+  L.append(lin('Esperando vaga', r.vitrine.fila ? String(r.vitrine.fila) : 'ninguém', r.vitrine.fila >= 8 ? 'bad' : ''), lin('Esperando casa', r.vitrine.filaCasa ? String(r.vitrine.filaCasa) : 'ninguém'), lin('Parados há mais de 48 h', String(h.parados || 0), h.parados ? 'bad' : ''), lin('Vendas e compras hoje', `${h.vendas || 0} e ${h.compras || 0}`)); v.append(L); esq.append(v);
+  // o que aconteceu
+  const a = el('div', 'card'); a.append(titulo('O que o app fez', button('Ver tudo', 'ghost', () => pkIr('decisoes'))));
+  const imp = (r.decisoes || []).filter((d) => ['venda', 'compra', 'preço', 'boss', 'casa', 'erro', 'hunt', 'aprendizado', 'evolução'].includes(d.cat)), vistos = new Map();
+  for (const d of imp) { const kk = d.cat + String(d.msg).replace(/\d[\d.,]*/g, '#').slice(0, 60); if (vistos.has(kk)) vistos.get(kk).n++; else vistos.set(kk, { d, n: 1 }); }   // repetidas viram uma linha só
+  const feed = el('div', 'pk-feed'); for (const { d, n } of [...vistos.values()].slice(0, 14)) { const row = el('div', 'pk-feed-l'), t = el('span', 'pk-cat'); t.dataset.cat = d.cat; t.append(pkIco(d.cat)); const m = el('span', d.cat === 'erro' ? 'bad' : null, pkSemEmoji(d.msg)); if (n > 1) m.append(' ', el('small', 'pk-pill', `${n}×`)); row.append(el('small', 'muted', pkHora(d.em)), t, m); feed.append(row); }
+  if (!vistos.size) a.append(el('p', 'muted', 'Nada ainda. As compras, vendas e trocas aparecem aqui.')); a.append(feed); dir.append(a);
+  if (r.parecer) { const p = r.parecer, card = el('div', 'card'); card.append(titulo(`Parecer de ${pkDia(p.dia)}`, el('b', pkCls(p.lucroG), pkSG(p.lucroG)))); for (const l of (p.linhas || []).slice(0, 3)) card.append(el('p', 'pk-par-l', l)); card.append(button('Ler completo', 'ghost', () => pkIr('parecer'))); dir.append(card); }
+  if (s.total.base && s.total.base.lider) root.append(el('p', 'tip pk-base', `${Number(s.total.base.vendas).toLocaleString('pt-BR')} vendas guardadas no banco de preços, coletadas por ${s.total.base.lider} e repassadas às outras contas.`));
 }
+// número com a gema menor ao lado
+function pkValor(tag, cls, v) { const e = el(tag, cls || null), t = String(v), g = t.endsWith(' 🔮'); e.append(g ? t.slice(0, -3) : t); if (g) e.append(el('i', 'pk-gema', '🔮')); return e; }
+const pkN = (n) => (n == null ? '?' : Number(n).toLocaleString('pt-BR'));
+const pkSemEmoji = (t) => String(t).replace(/^(?:[\p{Extended_Pictographic}\u200d\ufe0f\u{1F3FB}-\u{1F3FF}]+\s*)+/u, '');
+function pkBarra(p) { const b = el('div', 'pk-prog'), i = el('i'); i.style.width = `${Math.round(Math.max(0.02, Math.min(1, p || 0)) * 100)}%`; b.append(i); return b; }
 
 // ---------- Parecer: o fechamento de cada dia desta conta e o que o app aprendeu ----------
 async function pkParecer(root, s, c) {
@@ -325,11 +330,11 @@ async function pkMercado(root, s, c) {
   root.append(c2);
 }
 
-// ---------- 🎓 Estudo de espécies: melhores spots de revenda e onde upar vale a pena ----------
+// ---------- Estudo de espécies: melhores spots de revenda e onde upar vale a pena ----------
 async function pkEstudoEsp(root, c) {
   const r = await window.idle.invoke('poke:pkapp:estudoEsp', c.id).catch(() => null);
   const card = el('div', 'card');
-  card.append(el('h2', 'section first', `🎓 Estudo de espécies${r ? ` · ${r.total} estudadas` : ''}`));
+  card.append(el('h2', 'section first', `Estudo de espécies${r ? ` · ${r.total} estudadas` : ''}`));
   if (!r || !r.itens.length) { card.append(el('p', 'tip', 'O app estuda 30 espécies a cada 10 min pelo banco de vendas (14 dias). Volte daqui a pouco.')); root.append(card); return; }
   const M_ = (v, m) => (m === 'orb' ? pkG(v) : pkFmt(v)), nome = (x) => `${x.shiny ? '✨ ' : ''}${x.nome}`, moe = (x) => (x.moeda === 'orb' ? 'Gemas' : 'Coins');
   const spots = r.itens.filter((x) => x.n >= 5 && x.margem > 0).sort((a, z) => z.spot - a.spot).slice(0, 15);
@@ -339,7 +344,7 @@ async function pkEstudoEsp(root, c) {
   card.append(el('h3', 'section', 'Upar vale a pena? (preço mediano Nv ≥ 500 ÷ Nv < 200)'));
   card.append(upar.length ? pkTabela(['Pokémon', 'Moeda', 'Vendas/dia', 'Efeito do nível', 'Leitura'], [...upar.slice(0, 10), ...upar.slice(-5).reverse()].filter((x, i, A) => A.indexOf(x) === i).map((x) => pkLinha(el('b', null, nome(x)), moe(x), x.porDia, el('b', x.efeitoNivel >= 1.5 ? 'ok' : x.efeitoNivel < 1.2 ? 'bad' : null, `×${x.efeitoNivel}`), x.efeitoNivel >= 1.5 ? 'upar compensa' : x.efeitoNivel < 1.2 ? 'o mercado não paga pelo nível' : 'pouco')))
     : el('p', 'tip', 'Ainda sem espécies com vendas em nível baixo e alto suficientes.'));
-  card.append(el('p', 'tip', 'Aprendizado em uso: o sniper não compra espécie que ficou parada sem nenhuma venda em 14 dias, nem nível alto de espécie em que o nível não vale (acima da mediana). Cada anúncio parado há 24 h+ ganha um diagnóstico em Decisões (🎓): caro para a nota, espécie sem saída, ou gira pouco.'));
+  card.append(el('p', 'tip', 'Aprendizado em uso: o sniper não compra espécie que ficou parada sem nenhuma venda em 14 dias, nem nível alto de espécie em que o nível não vale (acima da mediana). Cada anúncio parado há 24 h+ ganha um diagnóstico em Decisões : caro para a nota, espécie sem saída, ou gira pouco.'));
   root.append(card);
 }
 
@@ -474,13 +479,6 @@ async function pkRelBoss(root, c) {
 // ---------- 🪞 Abas do painel antigo (Compras, Casas, Lucro, Boss, Análise, Claude, e Config/Início em Ajustes) ----------
 // O painel antigo saiu do jogo: cada aba aqui mostra a mesma tela dele, lida da conta, e cada clique ou campo mudado volta para a
 // conta e vale de verdade. Confirmações (ex.: sair da simulação, ativar Gemas) aparecem aqui antes de valer.
-const PK_ESP = {
-  compras: [['compras', 'Lista de compras'], ['sniperPk', 'Sniper pokémon'], ['sniperIt', 'Sniper itens']],
-  casasA: [['casas', 'Casas']], lucro: [['opPk', 'Pokémon'], ['opIt', 'Itens']], bossA: [['boss', 'Resumo'], ['bossVendas', 'Vendas dos drops'], ['bossMerc', 'Preços do mercado'], ['prey', 'Prey']],
-  analise: [['analise', 'Mercado'], ['estudo', 'Estudo'], ['avaliar', 'Avaliar'], ['investir', 'Investir']], claude: [['claude', 'Claude']],
-  avancado: [['config', 'Config'], ['inicio', 'Início e log']],
-};
-const pkEspSub = (() => { try { return JSON.parse(localStorage.getItem('pkEspSub') || '{}'); } catch { return {}; } })();
 let pkEspCss = null, pkEspTimer = null;
 function pkEspLimpo(html) {   // o HTML vem da nossa conta, mas nada de script nem atributos on*
   const d = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html');
@@ -496,23 +494,29 @@ function pkConfirmar(msg) {
     cx.append(bts); fundo.append(cx); document.body.append(fundo);
   });
 }
-async function pkEspelho(root, c, grupo) {
-  const subs = PK_ESP[grupo], sub = subs.some(([k]) => k === pkEspSub[grupo]) ? pkEspSub[grupo] : subs[0][0];
-  if (!pkEspCss) { const css = await window.idle.invoke('poke:pkapp:espelhoCss', c.id).catch(() => null); if (css) { pkEspCss = el('style'); pkEspCss.textContent = String(css).replace(/#pka\{[^}]*\}/, '').replace(/#pka/g, '.pk-esp') + '\n.pk-esp{--bg:#11141a;--sf:#171b23;--sf2:#1e232d;--sf3:#262c38;--bd:#2c3340;--tx:#e8ecf3;--mu:#9aa4b5;--ac:#f39ac7;--vd:#7fd6a0;--vm:#ff9494;--am:#ffd27a;--az:#8ec9ff;color:var(--tx);font-size:13px}'; document.head.append(pkEspCss); } }
-  const card = el('div', 'card');
-  if (subs.length > 1) { const ch = el('div', 'pk-chips'); for (const [k, rot] of subs) { const b = el('button', 'pk-chip' + (k === sub ? ' on' : ''), rot); b.onclick = () => { pkEspSub[grupo] = k; try { localStorage.setItem('pkEspSub', JSON.stringify(pkEspSub)); } catch {} renderTrader(); }; ch.append(b); } card.append(ch); }
-  const corpo = el('div', 'pk-esp'); card.append(corpo); root.append(card);
+// arruma a tela que veio da conta: títulos sem emoji e, onde há resultado para ver, os campos de ajuste vão para o fim, recolhidos
+function pkArrumar(div, sub) {
+  div.querySelectorAll('h4').forEach((h) => { const n = h.firstChild; if (n && n.nodeType === 3) n.textContent = pkSemEmoji(n.textContent); });
+  div.querySelectorAll('.kv').forEach((kv) => { const F = [...kv.children]; if (F.length % 2 || F.some((x, i) => (x.tagName === 'SPAN') !== (i % 2 === 0))) return; for (let i = 0; i < F.length; i += 2) { const q = document.createElement('div'); q.className = 'pk-dado'; kv.insertBefore(q, F[i]); q.append(F[i], F[i + 1]); } kv.classList.add('pk-dados'); });   // rótulo e valor juntos, em blocos
+  if (!['casas', 'sniperPk', 'sniperIt', 'prey', 'boss'].includes(sub)) return div;
+  const forms = [...div.querySelectorAll('.form')].map((f) => f.closest('.cart') || f).filter((x, i, L) => L.indexOf(x) === i && !x.closest('details') && !x.querySelector('details'));
+  if (!forms.length) return div;
+  const d = document.createElement('details'); d.id = `pk-aj-${sub}`; d.className = 'pk-aj'; const m = document.createElement('summary'); m.textContent = 'Ajustes desta tela'; d.append(m); (div.querySelector('.pk-sec') || div).append(d); for (const f of forms) d.append(f); return div;
+}
+async function pkEspelho(root, c, sub) {
+  if (!pkEspCss) { const css = await window.idle.invoke('poke:pkapp:espelhoCss', c.id).catch(() => null); if (css) { pkEspCss = el('style'); pkEspCss.textContent = String(css).replace(/#pka\{[^}]*\}/, '').replace(/#pka/g, '.pk-esp') + '\n.pk-esp{--bg:#0d0f17;--sf:#10121b;--sf2:#161926;--sf3:#1e2232;--bd:rgba(255,255,255,.08);--tx:#eef0f7;--mu:#8a90a6;--ac:#a970ff;--vd:#7fe3b0;--vm:#ff9494;--am:#ffcf66;--az:#9cc9ff;color:var(--tx)}'; document.head.append(pkEspCss); } }
+  const corpo = el('div', 'pk-esp'); corpo.append(el('p', 'tip', 'Lendo a conta…')); root.append(corpo);
   const pintarEsp = (r) => {
     if (!r || r.html == null) { corpo.replaceChildren(el('p', 'tip', 'A conta ainda não carregou o app. Abra o jogo dela um instante.')); return; }
     const abertos = new Set([...corpo.querySelectorAll('details[id][open]')].map((x) => x.id));   // a tela se refaz a cada 5 s: mantém aberto o que você abriu
-    corpo.replaceChildren(pkEspLimpo(r.html));
+    corpo.replaceChildren(pkArrumar(pkEspLimpo(r.html), sub));
     corpo.querySelectorAll('details[id]').forEach((x) => { x.open = abertos.has(x.id); });
     for (const m of r.avisos || []) toast(m);
   };
   const evento = async (pkx, tipo, valor, confirmado) => {
     let r = await window.idle.invoke('poke:pkapp:espelhoEvento', c.id, sub, pkx, tipo, valor, confirmado).catch(() => null);
     if (r && r.confirmar && !confirmado) { if (await pkConfirmar(r.confirmar)) r = await window.idle.invoke('poke:pkapp:espelhoEvento', c.id, sub, pkx, tipo, valor, true).catch(() => null); }
-    if (r && r.aba && r.aba !== sub) { const g = Object.keys(PK_ESP).find((k) => PK_ESP[k].some(([x]) => x === r.aba)); if (g) { pkEspSub[g] = r.aba; if (g !== 'avancado' && g !== pkTab) { pkIr(g); return; } } }
+    if (r && r.aba && r.aba !== sub && pkGrupoDe(r.aba)) { pkIr(r.aba); return; }
     pintarEsp(r);
   };
   corpo.addEventListener('click', (ev) => {
