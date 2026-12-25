@@ -187,6 +187,12 @@ window.__REGRAS_DO_JOGADOR = async function () {
     await regra('HRNF: shiny alto do jogador não vai à venda sozinho; nas alts e nos normais, segue vendendo (25/12)', () => {
       const n = M.nick; try { M.nick = 'HRNF'; const a = R.shinyDoPvp({ id: 'zz1', shiny: true, level: 5000 }), b = R.shinyDoPvp({ id: 'zz1', shiny: false, level: 5000 }), c = R.shinyDoPvp({ id: 'zz1', shiny: true, level: 90 }); M.nick = 'Fernan'; const d = R.shinyDoPvp({ id: 'zz1', shiny: true, level: 5000 }); return (a && !b && !c && !d) || JSON.stringify([a, b, c, d]); } finally { M.nick = n; }
     });
+    await regra('HRNF: só a Lilligant shiny fora do time é liberada para venda (25/12 "pode vender a lilli")', () => {
+      const g = [M.nick, M.pokemons, E.liberadoVenda, M.activeId]; try {
+        M.nick = 'HRNF'; M.activeId = 1; E.liberadoVenda = {}; M.pokemons = [{ id: 71, nome: 'Lilligant', shiny: true, level: 6000, slot: null }, { id: 72, nome: 'Vaporeon', shiny: true, level: 5600, slot: null }, { id: 73, nome: 'Lilligant', shiny: true, level: 6000, slot: 2 }];
+        R.liberarLilli(); const r = Object.keys(E.liberadoVenda).join() + M.pokemons.map((p) => (R.shinyDoPvp(p) ? 1 : 0)).join(''); return r === '71011' || r;
+      } finally { [M.nick, M.pokemons, E.liberadoVenda, M.activeId] = g; }
+    });
     await regra('boss: Rayquaza em Tickets faz Groudon, nunca Kyogre; nos outros dias, Rayquaza (25/12)', () => {
       const g = [CFG.bossRegiao, CFG.bossKey]; try {
         CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; const t0 = Date.parse('2026-12-25T21:30:00Z'), L = [0, 1, 2, 3].map((d) => { const b = R.bossDoDia(t0 + d * 86400_000); return `${b.key}/${b.premio}`; }).join(' ');
