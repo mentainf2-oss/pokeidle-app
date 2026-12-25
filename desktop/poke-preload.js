@@ -1959,7 +1959,17 @@ contextBridge.executeInMainWorld({
       }
       return partes.length ? { chave: partes.sort().join('+'), ganho } : null;
     }
-    const chaveMedida = (slug, pkId, comPrey = true) => { const p = comPrey ? preyDaHunt(slug) : null; return p ? `${pkId}|${p.chave}` : pkId; };
+    /* 🌋 DIA SAZONAL NAS MEDIDAS (25/12/2026, o jogador: "hoje é dia de terremoto e tem conta farmando no Garchomp"): o XP/h medido em dias comuns
+     * valia mais que a conta do dia, e o Garchomp (Terra, apanha ¼ no dia de Terra) seguia em 1º. Hunt afetada pelo dia — selvagem do tipo do dia
+     * (W) ou o seu pokémon do tipo do dia (E) — tem placar próprio; sem ele, vale a estimativa, que já conta o dia. */
+    let espSync = null;
+    function marcaSazonal(slug, pkId, dia = tipoDoDia(), esp = espSync) {
+      if (!dia || !esp) return ''; const h = (jogo.hunts || []).find((x) => x && x.slug === slug); if (!h || !Array.isArray(h.especies)) return '';
+      const peso = (e) => Number(e.pontos) || 1, tem = (id) => tiposDe(esp.get(Number(id)) || {}).includes(dia), total = h.especies.reduce((a, e) => a + peso(e), 0) || 1;
+      const w = h.especies.reduce((a, e) => a + (tem(e.pokeId ?? e.id) ? peso(e) : 0), 0) / total >= 0.3, pk = jogo.pks.get(pkId), eu = !!pk && tem(pk.speciesId); return w || eu ? `~${w ? 'W' : ''}${eu ? 'E' : ''}` : '';
+    }
+    const chaveBase = (slug, pkId) => { const m = marcaSazonal(slug, pkId); return m ? `${pkId}${m}` : pkId; };
+    const chaveMedida = (slug, pkId, comPrey = true) => { const p = comPrey ? preyDaHunt(slug) : null; return p ? `${chaveBase(slug, pkId)}|${p.chave}` : chaveBase(slug, pkId); };
     const temMedidaDaPrey = (slug, pkId) => !!preyDaHunt(slug) && !!medidaPor(slug, chaveMedida(slug, pkId));
     // Soma a Prey ao ranking, depois das medidas. Guarda o número sem ela (semPrey) para a aba Prey comparar os 9.
     function aplicarPrey(lista, pkId, bxAgora) {
@@ -1976,7 +1986,7 @@ contextBridge.executeInMainWorld({
       const nick = String(jogo.eu.nick || '').toLowerCase();
       let s = null;
       try { s = nick && JSON.parse(localStorage.getItem('sessao-hunt:' + nick) || 'null'); } catch {}
-      if (!s || !(s.ms > 0) || !slug || pkId == null) { ultimaSessao = null; return; }
+      if (!s || !(s.ms > 0) || !slug || pkId == null || (tipoDoDia() && !espSync)) { ultimaSessao = null; return; }
       const agora = { slug, pk: pkId, ms: +s.ms, ab: +s.abates || 0, xp: +s.xpTreinador || 0, gold: +s.gold || 0, em: Date.now(), km: chaveMedida(slug, pkId) };
       const p = ultimaSessao;
       if (p && p.slug === slug && p.pk === pkId && p.km === agora.km && agora.ms > p.ms && agora.ab >= p.ab && agora.em - p.em < 10 * 60 * 1000) {
@@ -1996,7 +2006,7 @@ contextBridge.executeInMainWorld({
     }
 
     // Placar real desta hunt com este pokémon, se já tem 10+ min: XP/h sem bônus, ouro/h e minutos medidos.
-    const medidaReal = (slug, pkId) => medidaPor(slug, pkId);
+    const medidaReal = (slug, pkId) => medidaPor(slug, chaveBase(slug, pkId));
     function medidaPor(slug, chave) {
       const P = slug && medido[slug] && medido[slug].pk && medido[slug].pk[chave];
       if (!P || !(P.msN >= MEDIDO_MIN_MS) || !(P.xpN > 0)) return null;
@@ -2103,7 +2113,7 @@ contextBridge.executeInMainWorld({
           tiposBoost: welcome.tiposBoost, catalogoBolas: welcome.catalogoBolas, captura: welcome.captura, chanceShiny: welcome.chanceShiny, shinyLooks: welcome.shinyLooks },
         eu, ritmo: PIH.ritmo || null,
         mapaVisto: (slug) => (PIH.geo && PIH.geo.mapaDa ? PIH.geo.mapaDa(slug) : null),
-        ritmoMedido: (slug) => (chave && PIH.geo && PIH.geo.ritmoMedido ? PIH.geo.ritmoMedido(slug, chave) : null),
+        ritmoMedido: (slug) => (chave && !marcaSazonal(slug, pk.id) && PIH.geo && PIH.geo.ritmoMedido ? PIH.geo.ritmoMedido(slug, chave) : null),
       };
       const tipoDia = eu.diaSazonal && eu.diaSazonal.tipo && (!eu.diaSazonal.fim || Number(eu.diaSazonal.fim) > Date.now()) ? eu.diaSazonal.tipo : null;
       const r = PIH.engine.analisar(pk, ctx, { ordem: 'xp', soLiberadas: true, comPocao: true, tipoDoDia: tipoDia });
@@ -2159,7 +2169,7 @@ contextBridge.executeInMainWorld({
          * conta MEDIU nesta hunt com este pokémon (sessão do jogo, 20 min+), no bônus de XP de agora, vale mais que a estimativa. */
         let xpHMedido = null;
         try {
-          const Pm = l.slug && medido[l.slug] && medido[l.slug].pk && medido[l.slug].pk[pk.id];
+          const Pm = l.slug && medido[l.slug] && medido[l.slug].pk && medido[l.slug].pk[chaveBase(l.slug, pk.id)];
           const trNow = (bonusXp && bonusXp.tr) || 1;
           if (Pm && Pm.msN >= 20 * 60 * 1000 && Pm.xpN > 0) xpHMedido = Math.round(Pm.xpN / (Pm.msN / 3.6e6) * trNow);
           else if (Pm && Pm.ms >= 20 * 60 * 1000 && Pm.xp > 0) xpHMedido = Math.round(Pm.xp / (Pm.ms / 3.6e6));
@@ -2173,7 +2183,7 @@ contextBridge.executeInMainWorld({
           xpHEstimado: Math.round((l.xpTreinadorH || 0) * f), xpHMedido });
       }
       try { medirSessao(atualSlug, pk.id); } catch {}
-      const medidas = {}; for (const [slug, M0] of Object.entries(medido)) if (M0 && M0.pk && M0.pk[pk.id]) medidas[slug] = M0.pk[pk.id];
+      const medidas = {}; for (const [slug, M0] of Object.entries(medido)) { const kb = chaveBase(slug, pk.id); if (M0 && M0.pk && M0.pk[kb]) medidas[slug] = M0.pk[kb]; }
       const cal = calibrarRitmo(out, medidas, vel);
       aplicarMedidas(out, pk.id, bonusXp ? bonusXp.tr : 1); // hunt já medida (10+ min com ele): vale o placar real
       aplicarPrey(out, pk.id, bonusXp ? bonusXp.tr : 1);
@@ -2190,6 +2200,7 @@ contextBridge.executeInMainWorld({
     }
 
     async function huntRankCalc(opts) {
+      try { espSync = await especies(); } catch {}
       // Primeiro o /hunt (a referência); sem ele nesta conta, o cálculo próprio.
       try { const r = await huntRankPeloHunt(opts); if (r) return r; } catch {}
       return huntRankProprio(opts);
@@ -2294,7 +2305,7 @@ contextBridge.executeInMainWorld({
         const bandoSpawn = act.aoe ? (bandoMedido || BANDO_PADRAO) : 1;
         let xp = 0, gold = 0;
         try { const r = ha.mediaPorKill(h, esp, 0); xp = r.xp; gold = r.gold; } catch {}
-        const med = M && M.pk && M.pk[act.id];
+        const med = M && M.pk && M.pk[chaveBase(h.slug, act.id)];
         const golpe = Object.entries(golpeUso).sort((a, b) => b[1] - a[1])[0];
         out.push({ slug: h.slug || null, nome: String(h.nome || h.name || h.slug || '?'), nivel, regiao: REGIOES[regiaoDe(h)][0], tAbate, bandoSpawn, bandoMedido, porOnda, xp, gold, selvagemDoDia,
           medido: med && med.ms >= MEDIDO_MIN_MS && med.ab >= 20 ? med : null,

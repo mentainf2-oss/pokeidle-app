@@ -1959,7 +1959,17 @@ contextBridge.executeInMainWorld({
       }
       return partes.length ? { chave: partes.sort().join('+'), ganho } : null;
     }
-    const chaveMedida = (slug, pkId, comPrey = true) => { const p = comPrey ? preyDaHunt(slug) : null; return p ? `${pkId}|${p.chave}` : pkId; };
+    /* 🌋 DIA SAZONAL NAS MEDIDAS (25/12/2026, o jogador: "hoje é dia de terremoto e tem conta farmando no Garchomp"): o XP/h medido em dias comuns
+     * valia mais que a conta do dia, e o Garchomp (Terra, apanha ¼ no dia de Terra) seguia em 1º. Hunt afetada pelo dia — selvagem do tipo do dia
+     * (W) ou o seu pokémon do tipo do dia (E) — tem placar próprio; sem ele, vale a estimativa, que já conta o dia. */
+    let espSync = null;
+    function marcaSazonal(slug, pkId, dia = tipoDoDia(), esp = espSync) {
+      if (!dia || !esp) return ''; const h = (jogo.hunts || []).find((x) => x && x.slug === slug); if (!h || !Array.isArray(h.especies)) return '';
+      const peso = (e) => Number(e.pontos) || 1, tem = (id) => tiposDe(esp.get(Number(id)) || {}).includes(dia), total = h.especies.reduce((a, e) => a + peso(e), 0) || 1;
+      const w = h.especies.reduce((a, e) => a + (tem(e.pokeId ?? e.id) ? peso(e) : 0), 0) / total >= 0.3, pk = jogo.pks.get(pkId), eu = !!pk && tem(pk.speciesId); return w || eu ? `~${w ? 'W' : ''}${eu ? 'E' : ''}` : '';
+    }
+    const chaveBase = (slug, pkId) => { const m = marcaSazonal(slug, pkId); return m ? `${pkId}${m}` : pkId; };
+    const chaveMedida = (slug, pkId, comPrey = true) => { const p = comPrey ? preyDaHunt(slug) : null; return p ? `${chaveBase(slug, pkId)}|${p.chave}` : chaveBase(slug, pkId); };
     const temMedidaDaPrey = (slug, pkId) => !!preyDaHunt(slug) && !!medidaPor(slug, chaveMedida(slug, pkId));
     // Soma a Prey ao ranking, depois das medidas. Guarda o número sem ela (semPrey) para a aba Prey comparar os 9.
     function aplicarPrey(lista, pkId, bxAgora) {
@@ -1976,7 +1986,7 @@ contextBridge.executeInMainWorld({
       const nick = String(jogo.eu.nick || '').toLowerCase();
       let s = null;
       try { s = nick && JSON.parse(localStorage.getItem('sessao-hunt:' + nick) || 'null'); } catch {}
-      if (!s || !(s.ms > 0) || !slug || pkId == null) { ultimaSessao = null; return; }
+      if (!s || !(s.ms > 0) || !slug || pkId == null || (tipoDoDia() && !espSync)) { ultimaSessao = null; return; }
       const agora = { slug, pk: pkId, ms: +s.ms, ab: +s.abates || 0, xp: +s.xpTreinador || 0, gold: +s.gold || 0, em: Date.now(), km: chaveMedida(slug, pkId) };
       const p = ultimaSessao;
       if (p && p.slug === slug && p.pk === pkId && p.km === agora.km && agora.ms > p.ms && agora.ab >= p.ab && agora.em - p.em < 10 * 60 * 1000) {
@@ -1996,7 +2006,7 @@ contextBridge.executeInMainWorld({
     }
 
     // Placar real desta hunt com este pokémon, se já tem 10+ min: XP/h sem bônus, ouro/h e minutos medidos.
-    const medidaReal = (slug, pkId) => medidaPor(slug, pkId);
+    const medidaReal = (slug, pkId) => medidaPor(slug, chaveBase(slug, pkId));
     function medidaPor(slug, chave) {
       const P = slug && medido[slug] && medido[slug].pk && medido[slug].pk[chave];
       if (!P || !(P.msN >= MEDIDO_MIN_MS) || !(P.xpN > 0)) return null;
@@ -2103,7 +2113,7 @@ contextBridge.executeInMainWorld({
           tiposBoost: welcome.tiposBoost, catalogoBolas: welcome.catalogoBolas, captura: welcome.captura, chanceShiny: welcome.chanceShiny, shinyLooks: welcome.shinyLooks },
         eu, ritmo: PIH.ritmo || null,
         mapaVisto: (slug) => (PIH.geo && PIH.geo.mapaDa ? PIH.geo.mapaDa(slug) : null),
-        ritmoMedido: (slug) => (chave && PIH.geo && PIH.geo.ritmoMedido ? PIH.geo.ritmoMedido(slug, chave) : null),
+        ritmoMedido: (slug) => (chave && !marcaSazonal(slug, pk.id) && PIH.geo && PIH.geo.ritmoMedido ? PIH.geo.ritmoMedido(slug, chave) : null),
       };
       const tipoDia = eu.diaSazonal && eu.diaSazonal.tipo && (!eu.diaSazonal.fim || Number(eu.diaSazonal.fim) > Date.now()) ? eu.diaSazonal.tipo : null;
       const r = PIH.engine.analisar(pk, ctx, { ordem: 'xp', soLiberadas: true, comPocao: true, tipoDoDia: tipoDia });
@@ -2159,7 +2169,7 @@ contextBridge.executeInMainWorld({
          * conta MEDIU nesta hunt com este pokémon (sessão do jogo, 20 min+), no bônus de XP de agora, vale mais que a estimativa. */
         let xpHMedido = null;
         try {
-          const Pm = l.slug && medido[l.slug] && medido[l.slug].pk && medido[l.slug].pk[pk.id];
+          const Pm = l.slug && medido[l.slug] && medido[l.slug].pk && medido[l.slug].pk[chaveBase(l.slug, pk.id)];
           const trNow = (bonusXp && bonusXp.tr) || 1;
           if (Pm && Pm.msN >= 20 * 60 * 1000 && Pm.xpN > 0) xpHMedido = Math.round(Pm.xpN / (Pm.msN / 3.6e6) * trNow);
           else if (Pm && Pm.ms >= 20 * 60 * 1000 && Pm.xp > 0) xpHMedido = Math.round(Pm.xp / (Pm.ms / 3.6e6));
@@ -2173,7 +2183,7 @@ contextBridge.executeInMainWorld({
           xpHEstimado: Math.round((l.xpTreinadorH || 0) * f), xpHMedido });
       }
       try { medirSessao(atualSlug, pk.id); } catch {}
-      const medidas = {}; for (const [slug, M0] of Object.entries(medido)) if (M0 && M0.pk && M0.pk[pk.id]) medidas[slug] = M0.pk[pk.id];
+      const medidas = {}; for (const [slug, M0] of Object.entries(medido)) { const kb = chaveBase(slug, pk.id); if (M0 && M0.pk && M0.pk[kb]) medidas[slug] = M0.pk[kb]; }
       const cal = calibrarRitmo(out, medidas, vel);
       aplicarMedidas(out, pk.id, bonusXp ? bonusXp.tr : 1); // hunt já medida (10+ min com ele): vale o placar real
       aplicarPrey(out, pk.id, bonusXp ? bonusXp.tr : 1);
@@ -2190,6 +2200,7 @@ contextBridge.executeInMainWorld({
     }
 
     async function huntRankCalc(opts) {
+      try { espSync = await especies(); } catch {}
       // Primeiro o /hunt (a referência); sem ele nesta conta, o cálculo próprio.
       try { const r = await huntRankPeloHunt(opts); if (r) return r; } catch {}
       return huntRankProprio(opts);
@@ -2294,7 +2305,7 @@ contextBridge.executeInMainWorld({
         const bandoSpawn = act.aoe ? (bandoMedido || BANDO_PADRAO) : 1;
         let xp = 0, gold = 0;
         try { const r = ha.mediaPorKill(h, esp, 0); xp = r.xp; gold = r.gold; } catch {}
-        const med = M && M.pk && M.pk[act.id];
+        const med = M && M.pk && M.pk[chaveBase(h.slug, act.id)];
         const golpe = Object.entries(golpeUso).sort((a, b) => b[1] - a[1])[0];
         out.push({ slug: h.slug || null, nome: String(h.nome || h.name || h.slug || '?'), nivel, regiao: REGIOES[regiaoDe(h)][0], tAbate, bandoSpawn, bandoMedido, porOnda, xp, gold, selvagemDoDia,
           medido: med && med.ms >= MEDIDO_MIN_MS && med.ab >= 20 ? med : null,
@@ -3011,7 +3022,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 7.12 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 7.13 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -3040,7 +3051,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.12
+// @version      7.13
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -3070,7 +3081,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.12';
+  const VERSAO_APP = '7.13';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3508,6 +3519,7 @@ contextBridge.executeInMainWorld({
     if ('torre' in s) { const antes = !!M.torre; M.torre = s.torre && typeof s.torre === 'object' ? s.torre : null; if (M.torre && !antes) M.torreFase = null; }
     if (s.balls && typeof s.balls === 'object') M.bolas = Object.assign(M.bolas || {}, s.balls);   // 6.99: estoque de bolas (abastecimento)
     if (typeof s.noCentro === 'boolean') M.noCentro = s.noCentro;
+    if (s.diaSazonal !== undefined) M.diaTipo = s.diaSazonal?.tipo ? String(s.diaSazonal.tipo).toUpperCase() : null;
     if (s.loja && typeof s.loja === 'object' && 'vip' in s.loja) M.vip = !!s.loja.vip;
     if (typeof s.xp === 'number') M.xpTreinador = s.xp;
     // vida da equipe (só para a Torre): o jogo manda em pedaços (pkMud = inteiro, pkParcial = só o que mudou)
@@ -8352,21 +8364,25 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
    * para achar, entre os 9, o que rende mais que a melhor hunt sem Prey. Ordem: roletada grátis → bônus que não dá XP (Captura/Defensivo) troca →
    * lista sem ninguém bom rola de novo → 1★ rola as estrelas (não tem como piorar) → escolhe. Tudo dentro do orçamento do dia (15M) e da reserva de
    * Coins. O que o jogador escolheu na mão fica. Uma ação por ciclo: espera o jogo responder. */
-  function decidirPrey(c, ops, saldo) {
-    const n = c.n || [0, 0, 0], cus = n.map(custoRoletada), dx = c.bonus === 'spawn' || c.bonus === 'dano', cabe = (k) => cus[k] <= saldo;
-    const m = [...ops].sort((a, z) => (z.vsMelhor ?? -999) - (a.vsMelhor ?? -999))[0], bom = dx && m && m.vsMelhor >= 3;
-    if (!dx && cabe(1) && cus[1] <= 4e6) return { cat: 'bonus', n: n[1] || 0, custo: cus[1], por: `${NOME_BONUS[c.bonus] || 'bônus'} não dá XP` };
-    if (dx && !bom && cabe(0) && cus[0] <= 8e6) return { cat: 'pokemon', n: n[0] || 0, custo: cus[0], por: 'nenhum dos 9 rende mais que a melhor hunt' };
-    if (bom && c.est === 1 && cabe(2) && cus[2] <= 4e6) return { cat: 'estrelas', n: n[2] || 0, custo: cus[2], por: 'só 1★' };
-    return m && m.hunt ? { pk: Number(m.pokeId), nome: m.nome, vs: m.vsMelhor, hunt: m.hunt.nome, bom } : null;
+  /* 7.13 (o jogador, 25/12: "pegou pokémon que não são melhores que a hunt, além de não ter roletado nenhuma vez as estrelas"): só escolhe quem rende
+   * 5%+ acima da melhor hunt de hoje — sem ninguém assim, deixa sem escolher (nunca mais o "menos pior"). Com 1★ rola as estrelas junto com a lista,
+   * sempre a rolagem mais barata primeiro; uma rolagem sozinha não passa de ~¼ do orçamento do dia. `meu` = quem está escolhido foi o app que escolheu. */
+  function decidirPrey(c, ops, saldo, maxRol = 4e6) {
+    const n = c.n || [0, 0, 0], cus = n.map(custoRoletada), dx = c.bonus === 'spawn' || c.bonus === 'dano', cabe = (k) => cus[k] <= saldo && cus[k] <= maxRol;
+    const m = [...ops].sort((a, z) => (z.vsMelhor ?? -999) - (a.vsMelhor ?? -999))[0], bom = !!(dx && m && m.hunt && m.vsMelhor >= 5), rol = (k, cat, por) => ({ cat, n: n[k] || 0, custo: cus[k], por });
+    if (!dx) return cabe(1) ? rol(1, 'bonus', `${NOME_BONUS[c.bonus] || 'bônus'} não dá XP`) : null;
+    const q = []; if (!bom && cabe(0)) q.push(rol(0, 'pokemon', `o melhor dos 9 rende ${m?.vsMelhor ?? '?'}% contra a melhor hunt`)); if (c.est === 1 && cabe(2)) q.push(rol(2, 'estrelas', 'só 1★'));
+    if (q.length) return q.sort((a, z) => a.custo - z.custo)[0];
+    return bom ? { pk: Number(m.pokeId), nome: m.nome, vs: m.vsMelhor, hunt: m.hunt.nome, bom } : null;
   }
   async function cicloPrey() {
     if (CFG.simulacao || !M.automation || !M.hunts) return;
     const ag = Date.now(), P = preyHoje(), dia = P.dia;
-    if (E.prey.dia !== dia) { if (E.prey.dia) E.prey.hist.unshift({ dia: E.prey.dia, gasto: E.prey.gasto, cartelas: E.prey.ultimas || [] }); E.prey.hist = E.prey.hist.slice(0, 14); E.prey.dia = dia; E.prey.gasto = 0; E.prey.ultimas = null; persistir(); }
+    if (E.prey.dia !== dia) { if (E.prey.dia) E.prey.hist.unshift({ dia: E.prey.dia, gasto: E.prey.gasto, cartelas: E.prey.ultimas || [] }); E.prey.hist = E.prey.hist.slice(0, 14); E.prey.dia = dia; E.prey.gasto = 0; E.prey.ultimas = null; E.prey.meus = {}; persistir(); }
+    if (!CFG.mig713) { CFG.mig713 = true; salvarCfg(); if (dia === '2026-12-26') { E.prey.meus = {}; (P.cartelas || []).forEach((c, i) => { if (c?.pk != null) E.prey.meus[i] = Number(c.pk); }); persistir(); } }   // as escolhas de 25/12 foram do app: pode refazer
     E.prey.ultimas = (P.cartelas || []).map((c) => c && { pk: c.pk, nome: c.pk ? nomeEspecie(c.pk) : null, bonus: c.bonus, est: c.est });
     if (ag < (M._preyEsperaAte || 0)) return;
-    const pend = []; for (let i = 0; i < cartelasLiberadas(); i++) if (P.cartelas?.[i]?.pk == null) pend.push(i);
+    const pend = []; for (let i = 0; i < cartelasLiberadas(); i++) { const c = P.cartelas?.[i]; if (c?.pk == null || (E.prey.meus?.[i] === Number(c.pk) && ag - (E.prey.vistoEm?.[i] || 0) > 30 * 60_000)) pend.push(i); }
     if (!pend.length) return;
     const I = PAGINA.__idleterinoMercado; if (!I || typeof I.pve !== 'function') return;
     const r = await I.pve('prey').catch(() => null);
@@ -8380,10 +8396,13 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       if (!c?.lista) { log(`🎯 Prey cartela ${i + 1}: roletada grátis`); manda({ t: 'prey.roletar', cartela: i, categoria: 'tudo', dia, n: 0 }); return; }
       const ops = r.cartelas?.[i]?.opcoes || [];
       if (!ops.length || !ops.every((o) => c.lista.map(Number).includes(Number(o.pokeId)))) { M._preyEsperaAte = ag + 30_000; return; }   // a tela ainda é da lista de antes
-      const d = decidirPrey(c, ops, Math.min(CFG.preyGastoMaxDia - E.prey.gasto, (M.gold ?? 0) - CFG.reservaCoins)); if (!d) continue;
+      const atual = c.pk != null ? ops.find((o) => Number(o.pokeId) === Number(c.pk)) : null, dxA = c.bonus === 'spawn' || c.bonus === 'dano';
+      if (atual && dxA && atual.vsMelhor >= 0 && c.est > 1) { (E.prey.vistoEm ||= {})[i] = ag; continue; }                              // a escolha segue boa
+      const d = decidirPrey(c, atual && dxA && atual.vsMelhor >= 0 ? [{ ...atual, vsMelhor: Math.max(5, atual.vsMelhor) }] : ops, Math.min(CFG.preyGastoMaxDia - E.prey.gasto, (M.gold ?? 0) - CFG.reservaCoins), CFG.preyGastoMaxDia * 0.27);
+      if (!d || (d.pk && c.pk != null)) { (E.prey.vistoEm ||= {})[i] = ag; if (c.pk == null) avisoRaro(`preySem${dia}${i}`, `🎯 Prey cartela ${i + 1}: nenhum dos 9 rende mais que a sua melhor hunt e o orçamento do dia (${curto(CFG.preyGastoMaxDia)}) não dá outra rolagem — deixo sem escolher`, 720); continue; }
       if (d.cat) { E.prey.gasto += d.custo; persistir(); log(`🎯 Prey cartela ${i + 1}: rolando ${({ bonus: 'o bônus', pokemon: 'a lista', estrelas: 'as estrelas' })[d.cat]} por ${curto(d.custo)} (${d.por})`); manda({ t: 'prey.roletar', cartela: i, categoria: d.cat, dia, n: d.n }); return; }
       log(`🎯 Prey cartela ${i + 1}: ${d.nome} — ${NOME_BONUS[c.bonus]} ${c.est}★ em ${d.hunt} (${d.vs >= 0 ? '+' : ''}${d.vs}% contra a melhor hunt)`, 'ok');
-      manda({ t: 'prey.escolher', cartela: i, dia, pk: d.pk }); if (d.bom) { M.huntEm = 0; M.huntTrocaEm = 0; } return;                 // a hunt automática reavalia já com a Prey
+      (E.prey.meus ||= {})[i] = d.pk; persistir(); manda({ t: 'prey.escolher', cartela: i, dia, pk: d.pk }); if (d.bom) { M.huntEm = 0; M.huntTrocaEm = 0; } return;                 // a hunt automática reavalia já com a Prey
     }
   }
   function migrar707() {
@@ -8898,16 +8917,19 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     if (enviar({ t: 'passe.resgatar' })) log('🎟️ passe: pedi o resgate das recompensas liberadas (de graça)');
   }
   async function cicloHunt() {
+    // 7.13: virou o dia sazonal, ou voltou do boss: escolhe a hunt de novo na hora (antes ficava até 1 h na de antes)
+    const dT = M.diaTipo || ''; if (M._huntDia !== dT) { M._huntDia = dT; M.huntEm = 0; M.huntTrocaEm = 0; M.huntLivre = true; }
+    if (M.torre || M.torreFase || M.emBoss || M.bossAuto || M.bossIndo) { M.huntFora = true; return; }
+    if (M.huntFora) { M.huntFora = false; M.huntEm = 0; M.huntTrocaEm = 0; M.huntLivre = true; }
     if (Date.now() - (M.huntEm || 0) < CFG.huntCadaMin * 60_000) return;
     M.huntEm = Date.now();
     const I = PAGINA.__idleterinoMercado; if (!I || typeof I.huntRank !== 'function') return;   // só no app de PC
-    if (M.torre || M.torreFase || M.emBoss || M.bossAuto) return;
     if (Date.now() - (M.huntTrocaEm || 0) < 60 * 60_000) return;                               // dá tempo de medir a hunt nova
     const r = await I.huntRank().catch(() => null);
     if (!r || !r.pronto || r.semPokemon || !Array.isArray(r.top) || !r.top.length) return;
     const at = r.atualEst, limRisco = Math.max(CFG.huntRiscoMax, (at?.riscoPct || 0) + 5);
-    const pick = r.top.find((h) => h.slug && h.slug !== r.atual && h.riscoPct <= limRisco && !h.lenta && (!at || h.xpH >= at.xpH * (1 + CFG.huntGanhoMin)));
-    if (!pick) return;
+    const pick = r.top.find((h) => h.slug && h.slug !== r.atual && h.riscoPct <= limRisco && !h.lenta && (!at || h.xpH >= at.xpH * (1 + (M.huntLivre ? 0.04 : CFG.huntGanhoMin))));   // acabou de voltar ou virou o dia: trocar não custa nada, basta 4%
+    M.huntLivre = false; if (!pick) return;
     const ganho = at ? pick.xpH / at.xpH - 1 : null;
     const md = (h) => (h?.xpHMedido > 0 ? ' medido' : ' estimado') + (h?.prey ? ` com a Prey${h.prey.medido ? '' : ` +${h.prey.pct}%`}` : '');   // 6.72: medido nesta conta (sessão do jogo) ou só a estimativa do /hunt
     log(`${sim()}🗺️ hunt: ${at ? `${at.nome} (${fmt(at.xpH)} XP/h${md(at)})` : (r.atual || 'atual')} → ${pick.nome} Nv ${fmt(pick.nivel)} (${fmt(pick.xpH)} XP/h${md(pick)}${ganho != null ? `, +${Math.round(ganho * 100)}%` : ''}; ${fmt(pick.kph)} abates/h, risco ${pick.riscoPct}%)`, 'ok');

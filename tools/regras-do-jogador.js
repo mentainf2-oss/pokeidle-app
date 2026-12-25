@@ -167,10 +167,10 @@ window.__REGRAS_DO_JOGADOR = async function () {
         if (!a || b || d) return JSON.stringify({ a, b, d }); return (R.lucroGarantido(3000, 1500) && !R.lucroGarantido(1800, 1500)) || 'garantia errada';
       } finally { [M.gemas, E.gemasHoje, E.shinyGasto, CFG.gemasAtivas, CFG.shinyCasaSempre, CFG.casaShiny, M.ws, E.gastosRecentes, E.disjuntorAte, E.pendentes, CFG.simulacao, CFG.claudeConfere] = g; for (const x of ['zs1', 'zs2', 'zs3']) M.agendados.delete(x); }
     });
-    await regra('Prey das alts: troca bônus sem XP, rola lista ruim e 1★, escolhe a melhor e respeita o orçamento (25/12)', () => {
-      const D = R.decidirPrey, o = [{ pokeId: 1, nome: 'A', vsMelhor: -20, hunt: { nome: 'a' } }, { pokeId: 2, nome: 'B', vsMelhor: 21, hunt: { nome: 'b' } }], ruim = [o[0]];
-      const r = [D({ bonus: 'captura', est: 3, n: [0, 0, 0] }, o, 15e6).cat, D({ bonus: 'spawn', est: 3, n: [1, 0, 0] }, ruim, 15e6).cat, D({ bonus: 'spawn', est: 1, n: [0, 0, 0] }, o, 15e6).cat, D({ bonus: 'spawn', est: 4, n: [0, 0, 0] }, o, 15e6).pk, D({ bonus: 'captura', est: 1, n: [0, 0, 0] }, o, 0).pk].join();
-      return r === 'bonus,pokemon,estrelas,2,2' || r;
+    await regra('Prey: só escolhe quem rende 5%+ que a melhor hunt, rola as estrelas com 1★ e respeita o orçamento (25/12 "pegou pokémon que não são melhores")', () => {
+      const D = R.decidirPrey, o = [{ pokeId: 1, nome: 'A', vsMelhor: -20, hunt: { nome: 'a' } }, { pokeId: 2, nome: 'B', vsMelhor: 21, hunt: { nome: 'b' } }], ruim = [o[0]], k = (x) => (x ? x.cat || x.pk : 'nada');
+      const r = [k(D({ bonus: 'captura', est: 3, n: [0, 0, 0] }, o, 15e6)), k(D({ bonus: 'spawn', est: 3, n: [1, 0, 0] }, ruim, 15e6)), k(D({ bonus: 'spawn', est: 1, n: [0, 0, 0] }, o, 15e6)), k(D({ bonus: 'spawn', est: 4, n: [0, 0, 0] }, o, 15e6)), k(D({ bonus: 'captura', est: 1, n: [0, 0, 0] }, o, 0)), k(D({ bonus: 'dano', est: 2, n: [4, 0, 0] }, ruim, 15e6)), k(D({ bonus: 'dano', est: 1, n: [2, 0, 0] }, ruim, 15e6)), k(D({ bonus: 'dano', est: 2, n: [0, 0, 0] }, [{ ...o[1], vsMelhor: 3 }], 0))].join();
+      return r === 'bonus,pokemon,estrelas,2,nada,nada,estrelas,nada' || r;
     });
     await regra('XP Share: só para revenda — solta de quem terminou ou é da equipe, põe em quem sobe, deixa quem está subindo (25/12)', () => {
       const F = R.planoXpShare, pk = (id, h, slot = null) => ({ id, nome: 'p' + id, level: 100, slot, heldItemId: h ? 70050 : null }), t = (x) => (!x ? '-' : x.livre ? 'livre' : x.nada ? 'nada' : x.t.split('.')[1] + x.p.id);
