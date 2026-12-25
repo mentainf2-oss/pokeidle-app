@@ -17,12 +17,18 @@ const fs = require('fs');
 
 // Pasta de dados alternativa (testes sem mexer na instalação de verdade).
 
-const PARTITION = 'persist:kick';
+// Várias contas (até 4): a conta 1 é a de sempre (mesma sessão, arquivo e canais "kick:..."); as outras
+// têm a sessão, a configuração e os canais delas ("kick2:...", persist:kick2, kick-2.json).
+const CONTA = Number(ctx.conta) || 1;
+const NS = CONTA > 1 ? `kick${CONTA}` : 'kick';
+const SUF = CONTA > 1 ? `-${CONTA}` : '';
+const ROTULO = CONTA > 1 ? ` (conta ${CONTA})` : '';
+const PARTITION = CONTA > 1 ? `persist:kick${CONTA}` : 'persist:kick';
 const KICK = 'https://kick.com';
 const POLL_MS = 60 * 1000;
 const PLAYER_CHECK_MS = 30 * 1000;
 
-const configPath = () => path.join(app.getPath('userData'), 'kick.json');
+const configPath = () => path.join(app.getPath('userData'), `kick${SUF}.json`);
 const DEFAULT_CONFIG = {
   channels: [
     'yetz', 'biscoitao', 'surskity', 'tftoddy', 'techzz', 'clovaobengalalol', 'axt', 'yulla', 'faturetosl',
@@ -49,6 +55,9 @@ let firstRun = false;
 function loadConfig() {
   firstRun = !fs.existsSync(configPath());
   try { config = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; } catch {}
+  // PokeIdle App (25/12/2026): o "Resgatar bônus sozinho" antigo virou o Bônus automático do Idleterino (que confere o aceite da
+  // plataforma). Mantém a escolha do jogador: ligado, XP → Capture → Lure, sempre guardando pontos para o XP.
+  if (!config.pkappBonusV1) { const ra = config.autoResgate || {}; config.autoBonus = { on: ra.on !== false, ordem: ['xp', 'capture', 'lure'], ligados: { xp: true, capture: true, lure: true }, horas: { xp: 1, capture: 1, lure: 1 } }; config.reservaXpH = Number(ra.reservaXpH) >= 0 ? Number(ra.reservaXpH) : 24; config.pkappBonusV1 = true; }
   // Canais oficiais novos de uma versão nova entram uma vez; os que a pessoa removeu não voltam.
   const seen = new Set(config.seenDefaults || config.channels);
   for (const slug of DEFAULT_CONFIG.channels) {
@@ -83,7 +92,7 @@ const watchers = new Map(); // slug -> BrowserWindow
 const status = new Map();   // slug -> { live, viewers, chatroomId, title, points, watchedMs, watchingSince, error }
 
 function send(channel, payload) {
-  ctx.send('kick:' + channel, payload);
+  ctx.send(`${NS}:${channel}`, payload);
 }
 
 // Anúncios e rastreadores de terceiros: não fazem parte da live e só gastam memória/CPU.
@@ -98,6 +107,14 @@ const BLOCKED_HOSTS = [
 const watcherIds = new Set();
 const HIDDEN_SKIP = new Set(['image', 'font']);
 
+// 💳 STRIPE (14/12/2026, medido): a página do canal da Kick abre dois quadros do Stripe (pagamento) em processos próprios,
+// ~280 MB por live, sem servir para nada numa live oculta (1.148 → 865 MB no total com ele bloqueado). Bloqueado só nas
+// janelas que ninguém vê (lives ocultas, a página leitora, o resgate) — numa janela aberta (assinar um canal) ele funciona.
+const STRIPE = ['js.stripe.com', 'm.stripe.network', 'stripe.network', 'r.stripe.com'];
+function janelaOculta(webContents) {
+  if (isHiddenWatcher(webContents)) return true;
+  try { const w = webContents && BrowserWindow.fromWebContents(webContents); return !!w && (!w.isVisible() || w.getOpacity() === 0); } catch { return false; }
+}
 function isHiddenWatcher(webContents) {
   if (!webContents || !watcherIds.has(webContents.id)) return false;
   const win = BrowserWindow.fromWebContents(webContents);
@@ -109,13 +126,19 @@ const ALLOWED_PERMISSIONS = new Set(['fullscreen', 'clipboard-sanitized-write'])
 function setupSession() {
   const ses = session.fromPartition(PARTITION);
   ses.setSpellCheckerEnabled(false);
+  // Sem a janela de chave de acesso (passkey) do Windows no login: ver sem-chave-de-acesso.js.
+  try { ses.registerPreloadScript({ type: 'frame', id: 'sem-chave-de-acesso', filePath: path.join(__dirname, 'sem-chave-de-acesso.js') }); } catch {}
   // Câmera, microfone, localização e afins: nenhuma página precisa disso aqui.
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(ALLOWED_PERMISSIONS.has(permission)));
   ses.webRequest.onBeforeRequest({ urls: ['*://*/*'] }, (details, cb) => {
     const url = details.url;
     cb({
       cancel: BLOCKED_HOSTS.some((h) => url.includes(h)) || url.startsWith('https://static.kick.com/ads/')
-        || (HIDDEN_SKIP.has(details.resourceType) && isHiddenWatcher(details.webContents)),
+        || (HIDDEN_SKIP.has(details.resourceType) && isHiddenWatcher(details.webContents))
+        || (STRIPE.some((h) => url.includes(h)) && janelaOculta(details.webContents))
+        // 🎄 15/12/2026, medido no PC do dono: o popup de recompensas da Kick (Natal, diária, semanal) abre sozinho nas lives
+        // ocultas e roda 3 vídeos de 1200×952 a 1348×1080 em loop, 30 quadros/s, em CADA live (~300 MB e a CPU da Kick).
+        || (url.startsWith('https://static.kick.com/rewards/') && janelaOculta(details.webContents)),
     });
   });
 }
@@ -137,14 +160,16 @@ function lowestQualityOnly(playlist) {
 
 // Só a Kick e as páginas de login que ela usa abrem no app: nada de site de fora na mesma
 // sessão que guarda o login. Pop-ups de login abrem numa janela normal com a mesma sessão.
-const TRUSTED_DOMAINS = ['kick.com', 'google.com', 'accounts.youtube.com', 'apple.com', 'discord.com'];
-const GOOGLE_REGIONAL = /^accounts\.google\.(com?\.)?[a-z]{2}$/; // o Google passa pelo domínio do país no login
+const TRUSTED_DOMAINS = ['kick.com', 'google.com', 'accounts.youtube.com', 'apple.com', 'discord.com', 'x.com', 'twitter.com'];
+// Depois da senha, o Google passa pelo domínio do país (accounts.google.com.br) e carrega arquivos de outros endereços dele.
+// Sem isso o login com Google travava no "Avançar" (relato com vídeo, 03/12/2026).
+const GOOGLE_CONTA = /(^|\.)google\.(com?\.)?[a-z]{2,3}$|(^|\.)(gstatic\.com|googleusercontent\.com)$/;
 
 function isTrustedUrl(url) {
   if (url === 'about:blank') return true;
   try {
     const { protocol, hostname } = new URL(url);
-    return protocol === 'https:' && (GOOGLE_REGIONAL.test(hostname)
+    return protocol === 'https:' && (GOOGLE_CONTA.test(hostname)
       || TRUSTED_DOMAINS.some((d) => hostname === d || hostname.endsWith(`.${d}`)));
   } catch { return false; }
 }
@@ -165,14 +190,24 @@ function loadApi(url) {
   return apiReady;
 }
 
+// Conta extra (2 a 4) sem login não precisa da página leitora (~75 MB cada, medido em 03/12/2026): ela só existe
+// enquanto a conta está logada ou com o login aberto, e fecha sozinha se a conta sair. A conta 1 fica como sempre.
+const semLeitor = () => CONTA > 1 && !loggedIn;
+function garantirApi() { if (!apiWin || apiWin.isDestroyed()) createApiWindow(); return apiReady; }
+function soltarApi() {
+  if (CONTA === 1 || !apiWin || apiWin.isDestroyed() || apiWin.isVisible()) return;
+  apiWin.destroy(); apiWin = null; apiReady = null;
+}
+const apiLivre = () => !!apiWin && !apiWin.isDestroyed() && !apiWin.isVisible();
+
 function createApiWindow() {
   apiWin = new BrowserWindow({
-    width: 1100, height: 800, show: false, title: 'Kick — login', autoHideMenuBar: true,
+    width: 1100, height: 800, show: false, title: `Kick — login${ROTULO}`, autoHideMenuBar: true,
     webPreferences: { partition: PARTITION, backgroundThrottling: false },
   });
   apiWin.webContents.setAudioMuted(true);
   // Sem internet ou com a Kick fora do ar: tenta de novo sozinho. Nunca durante o login.
-  const retryApi = () => setTimeout(() => { if (!apiWin.isVisible()) loadApi(LIGHT_URL); }, 30 * 1000);
+  const retryApi = () => setTimeout(() => { if (apiLivre()) loadApi(LIGHT_URL); }, 30 * 1000);
   apiWin.webContents.on('did-fail-load', (_e, code, _desc, _url, isMainFrame) => {
     if (isMainFrame && code !== -3) retryApi();
   });
@@ -189,7 +224,7 @@ function createApiWindow() {
 
 // Loja de pontos: o chat popout oficial da Kick, que tem o saldo e as recompensas do canal.
 const storeWindows = new Map();
-function openStore(slug, title = `Pontos — ${slug}`) {
+function openStore(slug, title = `Pontos — ${slug}${ROTULO}`) {
   let win = storeWindows.get(slug);
   if (win && !win.isDestroyed()) { win.show(); win.focus(); return; }
   win = new BrowserWindow({
@@ -216,7 +251,7 @@ function openNextStore() {
   seq.current = slug;
   seq.done++;
   const name = (status.get(slug) || {}).displayName || slug;
-  openStore(slug, `Pontos — ${name} (${seq.done} de ${seq.total})`);
+  openStore(slug, `Pontos — ${name}${ROTULO} (${seq.done} de ${seq.total})`);
   send('status', snapshot());
 }
 
@@ -314,7 +349,7 @@ function makeInvisible(win) {
 function startWatcher(slug) {
   if (watchers.has(slug)) return;
   const win = new BrowserWindow({
-    width: 480, height: 270, x: 0, y: 0, show: false, title: `Kick — ${slug}`, autoHideMenuBar: true,
+    width: 480, height: 270, x: 0, y: 0, show: false, title: `Kick — ${slug}${ROTULO}`, autoHideMenuBar: true,
     type: 'toolbar', skipTaskbar: true, focusable: false, opacity: 0,
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false },
@@ -381,53 +416,66 @@ const targetName = (t) => `${KIND[t.kind].name}${t.hours > 1 ? ` (${t.hours} h)`
 const bonusOptions = () => PACKS.map((p) => ({ value: `${p.kind}:${p.hours}`, kind: p.kind, hours: p.hours, cost: p.cost }));
 
 // Tempo de bônus que o PRÓPRIO JOGO mostra em cada conta do PokeIdle (é o que vale de verdade).
-// Cada conta manda o seu; vale o maior de cada tipo, entre leituras dos últimos 10 min.
-const gameBonus = new Map(); // id da conta -> { at, bonus: { xp, captura, shiny } }
-function setGameBonus(id, bonus, lido) {
+// 21/12/2026 (gaprieo: "os bônus acabam no jogo e o Idleterino segue mostrando que tem, sem tentar resgatar"). Duas falhas:
+//  1) valia o MAIOR fim entre TODAS as contas do PokeIdle abertas: com 4 contas, o Capture da conta 3 fazia a conta 1 achar
+//     que o dela seguia ativo e não renovava (21/12: o dela acabou 03:52 e só voltou 05:40, quando o da conta 3 ia acabar);
+//     e as contas 2 a 4 nem olhavam o jogo. Agora cada leitura diz a qual conta da Kick aquela conta do PokeIdle está
+//     vinculada (estado.kick.login) e esta conta do app usa só as dela (minhasLeituras);
+//  2) com o jogo dizendo "acabou", activeBonuses voltava para a conta do app (as compras somadas, inclusive as adivinhadas
+//     pela queda do saldo) e seguia "Ativo (conta do app)". Agora, com a conexão do jogo viva, o "acabou" do jogo vale; só uma
+//     compra que o jogo ainda pode estar creditando (feita depois da última notícia dele, até 10 min) segura a próxima.
+const gameBonus = new Map(); // id da conta do PokeIdle -> { at, bonus: { xp, captura, shiny } (fins na hora do PC), login, vivo, dadoEm, contas }
+const LEITURA_VALE_MS = 10 * 60 * 1000; // leitura mais velha que isso não vale (o jogo fechou)
+const LEITURA_VIVA_MS = 3 * 60 * 1000; // lida há pouco e com a conexão do jogo viva: o jogo decide se acabou
+const CREDITO_GRACA_MS = 5 * 60 * 1000; // compra recente que o jogo ainda pode estar creditando (leva 1–2 min; folga para 5)
+const normNome = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function setGameBonus(id, bonus, meta) {
   if (!bonus || typeof bonus !== 'object') return;
-  gameBonus.set(id, { at: Date.now(), lido: Number(lido) || Date.now(), bonus });
-  // a conta vinculada é a que tem (ou teve) bônus da Kick: o resgate automático só decide com a leitura dela
-  if (Object.values(bonus).some((v) => Number(v) > Date.now()) && config.contaBonus !== id) { config.contaBonus = id; configDirty = true; }
+  const now = Date.now(), m = meta && typeof meta === 'object' ? meta : {};
+  // O jogo manda o fim na hora do servidor; o app compara com a do PC.
+  const desvio = Math.abs(Number(m.desvio) || 0) < 6 * 60 * 60 * 1000 ? Number(m.desvio) || 0 : 0;
+  const local = {};
+  for (const [k, v] of Object.entries(bonus)) { const n = Number(v) || 0; local[k] = n > 0 ? n + desvio : 0; }
+  gameBonus.set(id, { at: now, bonus: local, login: normNome(m.login), vivo: m.vivo !== false, dadoEm: Number(m.at) || now, contas: Number(m.contas) || 0 });
 }
-const inicioModulo = Date.now();
-const temLeituraJogo = () => {
-  const fresca = (g) => g && Date.now() - g.at < 10 * 60 * 1000;
-  if (config.contaBonus && gameBonus.has(config.contaBonus)) return fresca(gameBonus.get(config.contaBonus));
-  return Date.now() - inicioModulo > 3 * 60 * 1000 && [...gameBonus.values()].some(fresca);
-};
+// As leituras que valem para ESTA conta da Kick: as das contas do PokeIdle vinculadas a ela. Sem como comparar o nome (o jogo
+// não mandou o login), só quando há uma conta do PokeIdle aberta e uma conta da Kick no app (quem joga com uma conta só).
+function minhasLeituras(now = Date.now()) {
+  const frescas = [...gameBonus.entries()].filter(([, g]) => now - g.at < LEITURA_VALE_MS);
+  const eu = normNome(username);
+  if (eu) { const minhas = frescas.filter(([, g]) => g.login && g.login === eu); if (minhas.length) return minhas; }
+  if (frescas.length === 1 && !frescas[0][1].login && frescas[0][1].contas <= 1 && CONTA === 1) return frescas;
+  return [];
+}
 function gameEnd(kind, now = Date.now()) {
   let end = 0;
-  for (const g of gameBonus.values()) if (now - g.at < 10 * 60 * 1000) end = Math.max(end, Number(g.bonus[KIND[kind].game]) || 0);
+  for (const [, g] of minhasLeituras(now)) end = Math.max(end, Number(g.bonus[KIND[kind].game]) || 0);
   return end > now ? end : null;
 }
+// Fim de um tipo de bônus em cada conta do PokeIdle desta conta da Kick (leituras dos últimos 10 min).
+function fimPorConta(kind, now = Date.now()) {
+  const m = new Map();
+  for (const [id, g] of minhasLeituras(now)) m.set(id, Number(g.bonus[KIND[kind].game]) || 0);
+  return m;
+}
+// A conta do PokeIdle desta Kick está aberta, conectada e mandou os bônus há pouco: aí o jogo é quem diz se o bônus está ativo.
+const jogoLendo = (now = Date.now()) => minhasLeituras(now).some(([, g]) => g.vivo && now - g.at < LEITURA_VIVA_MS);
+// Quando o jogo mandou por último os bônus desta conta (a compra feita depois disso ele ainda não tinha como mostrar).
+const jogoDadoEm = (now = Date.now()) => Math.max(0, ...minhasLeituras(now).map(([, g]) => g.dadoEm));
+// 09/12/2026 (dono: o resgate automático das 23:50 em ookina8 tirou 200 pts e o jogo não deu o XP; o manual logo depois deu).
+// Depois de cada compra automática o app espera o jogo mostrar as horas novas. Se em 10 min não mostrar, avisa e pausa a compra
+// automática DAQUELE bônus (senão o app seguia achando o bônus ativo pela conta dele e gastava pontos em outros canais).
+const CONFERE_JOGO_MS = 10 * 60 * 1000;
+const aguardandoJogo = new Map(); // tipo -> { t, slug, name, hours, antes: Map(conta do PokeIdle -> fim) }
+const naoCreditado = new Map(); // tipo -> { t, slug, name, ate, fimJogo } (compra que o jogo não mostrou; pausa o automático do tipo ATÉ 'ate')
+// 21/12/2026 (comparado com o PokePocket, que nunca trava): a pausa por compra não creditada deixou de ser para sempre (só voltava
+// desligando e ligando o bônus). Agora ela dura 15 min, depois 30, 60 e 120 se o jogo seguir sem creditar, e acaba sozinha quando
+// o jogo mostrar o bônus crescendo (crédito atrasado ou compra à mão). Assim um vínculo que caiu por um tempo não deixa o bônus
+// parado o dia todo, e um vínculo quebrado de vez não gasta pontos a cada 10 min.
+const PAUSA_CREDITO_MS = [15, 30, 60, 120].map((m) => m * 60 * 1000);
+const falhasCredito = new Map(); // tipo -> quantas compras automáticas seguidas o jogo não mostrou
+const pausadoCredito = (kind, now = Date.now()) => { const nc = naoCreditado.get(kind); return !!nc && now < (nc.ate || Infinity); };
 const liveNotifications = new Set(); // sem referência, o Windows perde o clique na notificação
-
-// 🎟️ Resgate automático (resgateAuto.js): XP primeiro, depois Capture, depois Lure, só em canais oficiais ativos no jogo.
-const auto = require('./resgateAuto').criar({
-  ns: 'kick', config: new Proxy({}, { get: (_t, k) => config[k], set: (_t, k, v) => { config[k] = v; return true; } }),
-  saveConfig: () => saveConfig(), send: (ch, p) => (ch === 'toast' ? ctx.send('twitch:toast', p) : send(ch, p)), notify: (t, b) => notify(t, b),
-  atualizar: () => send('status', snapshot()),
-  tempoJogo: (kind) => gameEnd(kind), temLeitura: () => temLeituraJogo(), loggedIn: () => loggedIn,
-  leituraEm: () => Math.max(0, ...[...gameBonus.values()].map((g) => g.lido || 0)),
-  canais: () => config.channels.filter((slug) => (config.oficiaisAtivos || []).includes(slug)).map((slug) => {
-    const s = status.get(slug) || {};
-    return { slug, nome: s.displayName || slug, live: !!s.live, points: s.points || 0, packs: PACKS.map((p) => ({ ...p })) };
-  }).filter((c) => c.points > 0),
-  urlChat: (slug) => `${KICK}/popout/${slug}/chat`,
-  abrirJanela: () => {
-    const win = new BrowserWindow({ width: 420, height: 720, x: 0, y: 0, show: false, skipTaskbar: true, focusable: false, type: 'toolbar', opacity: 0,
-      webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false } });
-    win.webContents.setAudioMuted(true); win.setIgnoreMouseEvents(true); if (process.platform !== 'linux') win.showInactive();
-    return win;
-  },
-  saldo: async (slug) => {
-    try {
-      const { status: code, json } = await kickFetch(`/api/v2/channels/${slug}/points`);
-      const p = code === 200 && json ? (json.data ? json.data.points : json.points) : null;
-      return typeof p === 'number' ? p : null;
-    } catch { return null; }
-  },
-});
 
 function notify(title, body, onClick) {
   if (!Notification.isSupported()) return;
@@ -511,13 +559,29 @@ function bonusIntervals(purchases = config.purchases) {
   return byKind;
 }
 
+// Compra (das que o app viu: resgate dele ou queda do saldo) que o jogo ainda pode não ter mostrado: feita há menos de 5 min,
+// ou depois da última vez que o jogo mandou os bônus e há menos de 10 min. Devolve a hora dela, ou 0.
+function compraPendente(kind, now, dadoEm) {
+  let t = 0;
+  for (const p of config.purchases || []) {
+    if ((p.kind || KIND_BY_COST[p.cost] || 'xp') !== kind || p.t > now) continue;
+    if (now - p.t < CREDITO_GRACA_MS || (p.t > dadoEm - 5000 && now - p.t < CONFERE_JOGO_MS)) t = Math.max(t, p.t);
+  }
+  return t;
+}
 function activeBonuses(now = Date.now()) {
   const byKind = bonusIntervals();
+  const viva = jogoLendo(now), dadoEm = viva ? jogoDadoEm(now) : 0;
   return KINDS.map((k) => {
     const cur = (byKind[k.kind] || []).find((i) => i.start <= now && i.end > now);
-    const game = gameEnd(k.kind, now);
-    // O jogo sabe o tempo certo; sem conta do PokeIdle aberta, vale a conta do app.
-    return { kind: k.kind, cost: k.per, name: k.name, endsAt: game || (cur ? cur.end : null), fromGame: !!game };
+    const game = gameEnd(k.kind, now); // só as contas do PokeIdle vinculadas a esta Kick (minhasLeituras)
+    // O jogo sabe o tempo certo. Sem a conta do PokeIdle desta Kick aberta e conectada, vale a conta do app (as compras somadas).
+    // Com ela aberta, o "acabou" do jogo vale (21/12/2026): a conta do app não segura mais um bônus que o jogo já encerrou.
+    // Fica só "esperando o jogo" a compra que ele ainda pode estar creditando; a que ele recusou (naoCreditado) não conta.
+    const pendente = viva && !game ? compraPendente(k.kind, now, dadoEm) : 0;
+    const esperando = viva && !game && (aguardandoJogo.has(k.kind) || !!pendente);
+    const acabouNoJogo = viva && !game && !esperando && !!cur;
+    return { kind: k.kind, cost: k.per, name: k.name, endsAt: game || (cur && !viva ? cur.end : null), fromGame: !!game, esperandoJogo: !!esperando, pendenteDesde: pendente || null, acabouNoJogo };
   });
 }
 
@@ -646,6 +710,320 @@ async function refreshChannel(slug) {
   status.set(slug, s);
 }
 
+// ---------- Pegar boosts (resgate do bônus do PokeIdle em todos os canais) ----------
+// O dono, 03/12/2026: "um botão pegar boosts de 200 pontos em todas as lives, e uma caixinha onde escolhe qual boost".
+// Faz o que a pessoa faria: abre a loja oficial do canal (o chat popout) numa janela oculta, abre os pontos, clica na
+// recompensa do bônus escolhido (tipo + horas: "XP", "XP (3h)"…) e confirma. Um canal por vez. Só conta como pego quando
+// o saldo do canal cai pelo menos o preço (a queda também registra a compra, ver refreshChannel). Log em resgate-log.
+const redeemQueue = [];
+let redeemBusy = null;
+const lastRedeemTry = new Map();
+const redeemResults = [];
+const REDEEM_AUTO_RETRY_MS = 10 * 60 * 1000;
+const KIND_RE = { xp: '\\bXP\\b', capture: 'capture', lure: 'lure|shiny' }; // o Lure também aparece como "Shiny Boost"
+
+function queueRedeemAll(value, auto = false) {
+  const target = parseTarget(value);
+  if (!target || !loggedIn) return 0;
+  const cost = targetCost(target);
+  let n = 0;
+  for (const slug of config.channels) {
+    const s = status.get(slug) || {};
+    if ((s.points || 0) < cost) continue;
+    if (redeemBusy === slug || redeemQueue.some((q) => q.slug === slug)) continue;
+    if (auto && Date.now() - (lastRedeemTry.get(slug) || 0) < REDEEM_AUTO_RETRY_MS) continue;
+    redeemQueue.push({ slug, target });
+    n++;
+  }
+  if (n) runRedeemQueue();
+  return n;
+}
+
+async function runRedeemQueue() {
+  if (redeemBusy) return;
+  const item = redeemQueue.shift();
+  if (!item) { send('status', snapshot()); return; }
+  redeemBusy = item.slug;
+  send('status', snapshot());
+  try { await (ctx.umPorVez ? ctx.umPorVez(() => redeemOne(item)) : redeemOne(item)); } catch {}
+  redeemBusy = null;
+  runRedeemQueue();
+}
+
+// Na página da loja: abre os pontos, acha a recompensa do tipo e das horas pedidas e confirma.
+const CLICK_REWARD = (kind, hours) => `new Promise((done) => {
+  const K = new RegExp(${JSON.stringify(KIND_RE[kind])}, 'i'), H = ${Number(hours)};
+  const visivel = (e) => !!(e && e.getClientRects().length);
+  const clicavel = (e) => e.closest('button, [role="button"]') || e;
+  const horasDe = (txt) => { const m = /\\((\\d+)\\s*h\\)/i.exec(txt); return m ? Number(m[1]) : 1; };
+  let fase = 0, n = 0, total = 0, titulo = '';
+  const t = setInterval(() => {
+    n++; total++;
+    if (fase === 0) {
+      const bts = [...document.querySelectorAll('button')].filter(visivel);
+      const b = bts.find((x) => /pontos|points|recompensa|reward/i.test((x.getAttribute('aria-label') || '') + ' ' + (x.title || '') + ' ' + (x.getAttribute('data-testid') || '')));
+      if (b) { b.click(); fase = 1; n = 0; }
+    } else if (fase === 1) {
+      const folhas = [...document.querySelectorAll('p, span, div, button')].filter((e) => visivel(e) && e.textContent.length < 80 && ![...e.children].some((c) => c.textContent === e.textContent));
+      const alvo = folhas.find((e) => K.test(e.textContent) && /15\\s*%|pokeidle|b[oô]nus/i.test(e.textContent) && horasDe(e.textContent) === H);
+      if (alvo) { titulo = alvo.textContent.trim().slice(0, 80); clicavel(alvo).click(); fase = 2; n = 0; } else if (n >= 12) { fase = 0; n = 0; }
+    } else if (fase === 2) {
+      const ok = [...document.querySelectorAll('button')].find((b) => visivel(b) && !b.disabled && /resgatar|redeem|confirmar|confirm/i.test(b.textContent || '') && !/cancel/i.test(b.textContent || ''));
+      if (ok) { ok.click(); clearInterval(t); return done({ ok: true, fase: 3, titulo }); }
+    }
+    if (total > 90) { clearInterval(t); done({ ok: false, fase, titulo }); }
+  }, 500);
+})`;
+
+async function redeemOne({ slug, target, auto }) {
+  lastRedeemTry.set(slug, Date.now());
+  const cost = targetCost(target);
+  await refreshChannel(slug).catch(() => {});
+  const s = status.get(slug) || {};
+  const antes = s.points || 0;
+  if (antes < cost) return false;
+  // 22/12/2026 (aviso falso do gaprieo na conta 4): o fim ANTES da compra é lido antes do clique. O jogo credita em segundos; lido
+  // depois da janela fechar, às vezes já vinha com a hora comprada, e o app esperava mais uma que nunca chegaria ("não creditou").
+  const antesJogo = fimPorConta(target.kind);
+  const started = Date.now();
+  const win = new BrowserWindow({
+    width: 420, height: 720, x: 0, y: 0, show: false, skipTaskbar: true, focusable: false, type: 'toolbar', opacity: 0,
+    webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false, offscreen: isLinux },
+  });
+  if (isLinux) win.webContents.setFrameRate(4); // Linux: desenhada fora da tela (sem transparência lá)
+  win.webContents.setAudioMuted(true);
+  win.setIgnoreMouseEvents(true);
+  if (!isLinux) win.showInactive();
+  let result = { ok: false };
+  try {
+    await withTimeout(win.loadURL(`${KICK}/popout/${slug}/chat`), 45 * 1000);
+    result = await withTimeout(win.webContents.executeJavaScript(CLICK_REWARD(target.kind, target.hours)), 60 * 1000);
+    if (result.ok) await new Promise((r) => setTimeout(r, 4000)); // deixa a Kick descontar antes de conferir
+  } catch (e) {
+    result = { ok: false, error: String(e.message || e) };
+  } finally {
+    if (!win.isDestroyed()) win.destroy();
+  }
+  await refreshChannel(slug).catch(() => {});
+  if (configDirty) { configDirty = false; saveConfig(); }
+  const depois = (status.get(slug) || {}).points;
+  const pego = !!result.ok && depois != null && antes - depois >= cost * 0.9;
+  const name = s.displayName || slug;
+  redeemResults.push({ t: Date.now(), slug, name, kind: target.kind, hours: target.hours, cost, ok: pego });
+  if (redeemResults.length > 20) redeemResults.shift();
+  autoUltimo.set(target.kind, { t: Date.now(), ok: pego });
+  if (!pego) canalFalhou.set(slug, Date.now());
+  // Compra automática com o jogo aberto: confere daqui a pouco se o jogo creditou (conferirCredito).
+  if (pego && auto && jogoLendo()) aguardandoJogo.set(target.kind, { t: Date.now(), slug, name, hours: target.hours, antes: antesJogo });
+  send('toast', pego ? `🛒 ${name}${ROTULO}: ${targetName(target)} resgatado (−${cost} pts)` : `⚠ ${name}${ROTULO}: não deu para resgatar ${targetName(target)}. Abra a Loja para pegar à mão.`);
+  try {
+    const file = path.join(app.getPath('userData'), `resgate-log-kick${SUF}.jsonl`);
+    if (fs.existsSync(file) && fs.statSync(file).size > 1024 * 1024) fs.renameSync(file, file + '.old');
+    fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), slug, kind: target.kind, hours: target.hours, cost, antes, depois, ms: Date.now() - started, ...result }) + '\n');
+  } catch {}
+  send('status', snapshot());
+  return pego;
+}
+
+// Preço do pacote (na Kick é o mesmo em todos os canais: o do jogo).
+const precoNoCanal = (_slug, target) => targetCost(target);
+
+// ---------- ⚡ Bônus automático por prioridade (04/12/2026, ideia do Gabriel no Discord) ----------
+// Cada bônus (XP, Capture, Lure) tem liga/desliga, as horas do pacote e uma posição na fila (1º, 2º, 3º). A cada leitura,
+// o bônus mais prioritário que está desligado ou acaba em menos de 5 min é renovado UMA vez, no canal com mais pontos
+// que vende o pacote. Um bônus de prioridade menor só usa um canal se, depois, os de prioridade maior ainda tiverem quem
+// pague a próxima renovação: os pontos vão primeiro para o que importa mais e o bônus nunca fica desligado à toa.
+const AUTO_PADRAO = { on: false, ordem: ['xp', 'capture', 'lure'], ligados: { xp: true, capture: false, lure: false } };
+// 19/12/2026 (dono: "comprar o próximo antes de acabar, para não ficar sem de forma alguma"): renova com 12 min de folga.
+// Cobre a compra (~20 s), o jogo mostrar (1–2 min) e até uma falha com nova tentativa em outro canal (2 min). O jogo SOMA as
+// horas ao fim que já existe, então comprar antes não perde nada.
+const RENOVA_MS = 12 * 60 * 1000;
+const AUTO_RETRY_MS = 10 * 60 * 1000;
+// 08/12/2026 (dono: XP parado 6 min): depois de uma tentativa que FALHOU, tenta de novo em 2 min e em outro canal — o que
+// falhou fica de lado por 30 min (antes: 10 min de espera e de novo no mesmo canal, o de mais pontos).
+const AUTO_RETRY_FALHA_MS = 2 * 60 * 1000;
+const CANAL_FALHOU_MS = 30 * 60 * 1000;
+const canalFalhou = new Map(); // canal -> quando um resgate nele falhou
+const autoTentou = new Map(); // tipo -> quando a última renovação foi pedida
+// 🎯 Meta do rodízio das lives (10/12/2026, gaprieo: "coloquei XP 3 h por 600 e ele segue juntando 200 por canal"). Com o
+// ⚡ Bônus automático ligado, a meta é o pacote que ELE compra (o 1º bônus ligado na fila, com as horas do cartão); o
+// "Foco das lives" lá de cima só vale com o automático desligado.
+function metaRodizio() {
+  const c = autoCfg();
+  const kind = c.on ? c.ordem.find((k) => c.ligados[k]) : null;
+  if (kind) return { kind, hours: pacoteSeguro(null, kind, c.horas[kind]) || c.horas[kind], auto: true };
+  return parseTarget();
+}
+// Pacote que o automático usa como meta (para a tela mostrar no lugar do Foco das lives), ou null.
+function focoAuto() { const m = metaRodizio(); return m && m.auto ? `${m.kind}:${m.hours}` : null; }
+function autoCfg() {
+  const c = config.autoBonus || {};
+  const ordem = Array.isArray(c.ordem) && c.ordem.length === KINDS.length && KINDS.every((k) => c.ordem.includes(k.kind)) ? c.ordem : AUTO_PADRAO.ordem;
+  const horas = {};
+  for (const k of KINDS) horas[k.kind] = HOURS.includes(Number((c.horas || {})[k.kind])) ? Number(c.horas[k.kind]) : 1;
+  return { on: !!c.on, ordem: [...ordem], ligados: { ...AUTO_PADRAO.ligados, ...(c.ligados || {}) }, horas };
+}
+function fimBonus(kind, now = Date.now()) {
+  const b = activeBonuses(now).find((x) => x.kind === kind);
+  return b && b.endsAt && b.endsAt > now ? b.endsAt : null;
+}
+// 🎯 Pacote com preço só dele (04/12/2026): o jogo identifica o bônus pelo PREÇO (manda para o app só o tipo e o preço de
+// 1 h). Shiny 3 h = XP 10 h = 3.000: o Shiny Boost 3 h comprado em kennzy virou +10 h de XP. Então o app nunca compra um
+// pacote que empata em preço com outro bônus naquele canal: usa o pacote mais próximo que tenha preço único (no empate de
+// distância, o menor). Assim o jogo sempre credita o bônus certo.
+function pacoteSeguro(slug, kind, horas) {
+  const empata = (h) => { const p = precoNoCanal(slug, { kind, hours: h }); if (p == null) return true; for (const k2 of KINDS) { if (k2.kind === kind) continue; for (const h2 of HOURS) if (precoNoCanal(slug, { kind: k2.kind, hours: h2 }) === p) return true; } return false; };
+  const ordem = [...HOURS].sort((a, b) => Math.abs(a - horas) - Math.abs(b - horas) || a - b);
+  return ordem.find((h) => !empata(h)) || null;
+}
+function autoPagantes(c, kind, saldo, sem = {}) {
+  return config.channels.filter((slug) => {
+    const h = pacoteSeguro(slug, kind, c.horas[kind]);
+    const p = h ? precoNoCanal(slug, { kind, hours: h }) : null;
+    return p != null && (saldo.get(slug) || 0) - (slug === sem.slug ? sem.custo : 0) >= p;
+  });
+}
+// O jogo mostrou as horas da última compra automática? Vale o fim do bônus em ALGUMA conta do PokeIdle ter andado pelo menos as
+// horas compradas (5 min de folga), contando do que aquela conta já tinha ou da hora da compra (só a conta com a Kick vinculada
+// recebe; com várias contas abertas, cada uma é comparada com ela mesma).
+function conferirCredito(now = Date.now()) {
+  // O jogo mostrou o bônus crescendo depois da pausa (crédito atrasado ou compra à mão): o vínculo funciona, a pausa acaba.
+  for (const [kind, nc] of naoCreditado) {
+    const fimJa = Math.max(0, ...fimPorConta(kind, now).values());
+    if (fimJa > Math.max(nc.fimJogo || 0, nc.t) + 30 * 60 * 1000) { naoCreditado.delete(kind); falhasCredito.delete(kind); }
+  }
+  for (const [kind, a] of aguardandoJogo) {
+    const agora = fimPorConta(kind, now);
+    const creditou = [...agora].some(([id, fimConta]) => fimConta >= Math.max(a.antes.get(id) || 0, a.t) + a.hours * BONUS_MS - 5 * 60 * 1000);
+    const fim = Math.max(0, ...agora.values());
+    if (!creditou && now - a.t < CONFERE_JOGO_MS) continue;
+    aguardandoJogo.delete(kind);
+    if (!creditou && !jogoLendo(now)) continue; // o jogo fechou no meio: sem como saber
+    try {
+      const file = path.join(app.getPath('userData'), `resgate-log-kick${SUF}.jsonl`);
+      fs.appendFileSync(file, JSON.stringify({ t: new Date().toISOString(), slug: a.slug, kind, hours: a.hours, conferido: true, creditado: creditou, compra: new Date(a.t).toISOString(), fimNoJogo: fim ? new Date(fim).toISOString() : null, fimAntes: Math.max(0, ...a.antes.values()) || null, contasLidas: agora.size }) + '\n');
+    } catch {}
+    if (creditou) { naoCreditado.delete(kind); falhasCredito.delete(kind); continue; }
+    const nFalhas = (falhasCredito.get(kind) || 0) + 1;
+    falhasCredito.set(kind, nFalhas);
+    const ate = now + PAUSA_CREDITO_MS[Math.min(nFalhas, PAUSA_CREDITO_MS.length) - 1];
+    naoCreditado.set(kind, { t: a.t, slug: a.slug, name: a.name, ate, fimJogo: fim });
+    canalFalhou.set(a.slug, now); // a próxima tentativa vai para outro canal
+    const horaAte = new Date(ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const msg = `O jogo não mostrou o ${targetName({ kind, hours: a.hours })} resgatado em ${a.name}${ROTULO}. A compra automática dele espera até ${horaAte} e tenta de novo em outro canal.`;
+    send('toast', `⚠ ${msg}`);
+    if (nFalhas === 1 || nFalhas % 3 === 0) notify('PokeIdle não creditou o bônus da Kick', `${msg} Se continuar, confira o vínculo da Kick no jogo (Bônus na Kick).`);
+  }
+}
+// 🔒 PokeIdle App: Capture e Lure nunca gastam os pontos de 24 h de XP (pedido do jogador: "tentando deixar o XP sempre ativo").
+function sobraDoXp(c, kind, saldo, custo) {
+  if (kind === 'xp' || !c.ligados.xp) return true;
+  const xp1 = Math.min(...config.channels.map((s) => precoNoCanal(s, { kind: 'xp', hours: 1 })).filter((x) => x > 0));
+  if (!Number.isFinite(xp1)) return false;
+  let xpPontos = 0; for (const [s, p] of saldo) if (precoNoCanal(s, { kind: 'xp', hours: 1 }) > 0) xpPontos += p;
+  return xpPontos - custo >= xp1 * (Number(config.reservaXpH) || 0);
+}
+function autoBonusTick() {
+  const c = autoCfg();
+  conferirCredito();
+  if (!c.on || !loggedIn || redeemBusy || redeemQueue.length) return;
+  const now = Date.now();
+  const ativos = c.ordem.filter((k) => c.ligados[k] && !pausadoCredito(k, now));
+  const saldo = new Map(config.channels.map((slug) => [slug, (status.get(slug) || {}).points || 0]));
+  const viva = jogoLendo(now), dadoEm = viva ? jogoDadoEm(now) : 0;
+  for (let i = 0; i < ativos.length; i++) {
+    const kind = ativos[i];
+    const fim = fimBonus(kind, now);
+    if (fim && fim - now > RENOVA_MS) continue;
+    if (aguardandoJogo.has(kind)) continue; // a compra anterior ainda não apareceu no jogo: não compra de novo
+    // Uma compra deste bônus que o jogo ainda pode estar creditando (21/12/2026): espera ele mostrar em vez de comprar de novo.
+    if (viva && compraPendente(kind, now, dadoEm)) continue;
+    const tentou = autoTentou.get(kind) || 0, ult = autoUltimo.get(kind);
+    const falhou = ult && ult.t >= tentou && !ult.ok;
+    if (now - tentou < (falhou ? AUTO_RETRY_FALHA_MS : AUTO_RETRY_MS)) continue;
+    const acima = ativos.slice(0, i);
+    // Primeiro os canais que vendem EXATAMENTE o pacote escolhido; outro pacote (o mais perto com preço único) só se
+    // nenhum canal vender o escolhido.
+    const todos = autoPagantes(c, kind, saldo).sort((a, b) => saldo.get(b) - saldo.get(a));
+    const exatos = todos.filter((s) => pacoteSeguro(s, kind, c.horas[kind]) === c.horas[kind]);
+    const base = exatos.length ? exatos : todos;
+    const semFalha = base.filter((s) => now - (canalFalhou.get(s) || 0) > CANAL_FALHOU_MS);
+    const cands = semFalha.length ? semFalha : base;
+    // Reserva: um bônus acima que hoje tem quem pague precisa continuar tendo depois desta compra.
+    const slug = cands.find((s) => {
+      const custo = precoNoCanal(s, { kind, hours: pacoteSeguro(s, kind, c.horas[kind]) });
+      return sobraDoXp(c, kind, saldo, custo) && acima.every((k) => !autoPagantes(c, k, saldo).length || autoPagantes(c, k, saldo, { slug: s, custo }).length);
+    });
+    if (!slug) continue;
+    autoTentou.set(kind, now);
+    redeemQueue.push({ slug, target: { kind, hours: pacoteSeguro(slug, kind, c.horas[kind]) }, auto: true });
+    runRedeemQueue();
+    return;
+  }
+}
+// Por que não comprou? (05/12/2026, relatos do gaprieo e da Lexipedia): a tela dizia só "compra na próxima leitura".
+// Agora cada cartão diz o motivo de verdade: sem login, sem canal com os pontos, esperando o bônus de cima, guardando
+// pontos para ele, pacote trocado por empate de preço ou a última tentativa que falhou.
+const autoUltimo = new Map(); // tipo -> { t, ok } do último resgate automático
+function autoMotivo(c, kind, saldo, now) {
+  if (!c.on) return null;
+  if (!c.ligados[kind]) return 'Comprar desligado';
+  const fim = fimBonus(kind, now);
+  if (fim && fim - now > RENOVA_MS) return null;
+  const hora = (x) => new Date(x).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const nc = naoCreditado.get(kind);
+  if (nc && pausadoCredito(kind, now)) return `Pausado até ${hora(nc.ate)}: o jogo não mostrou o bônus resgatado às ${hora(nc.t)} em ${nc.name}. Tenta de novo sozinho em outro canal (para voltar já, desligue e ligue este bônus)`;
+  if (aguardandoJogo.has(kind)) return `Comprado às ${hora(aguardandoJogo.get(kind).t)}; esperando o jogo mostrar (até 10 min)`;
+  const pend = jogoLendo(now) ? compraPendente(kind, now, jogoDadoEm(now)) : 0;
+  if (pend) return `Compra vista às ${hora(pend)}; esperando o jogo mostrar antes de comprar de novo (até 10 min)`;
+  const tentou = autoTentou.get(kind) || 0, ult = autoUltimo.get(kind);
+  const falhou = ult && ult.t >= tentou && !ult.ok;
+  if (now - tentou < (falhou ? AUTO_RETRY_FALHA_MS : AUTO_RETRY_MS)) return falhou ? `Tentou às ${hora(tentou)} e não deu; tenta de novo às ${hora(tentou + AUTO_RETRY_FALHA_MS)} em outro canal` : `Comprado às ${hora(tentou)}; o jogo leva alguns minutos para mostrar`;
+  if (!loggedIn) return 'Sem login nesta conta';
+  const h = c.horas[kind];
+  const usado = config.channels.map((s) => pacoteSeguro(s, kind, h)).find((x) => x);
+  const troca = usado && usado !== h ? ` · o pacote de ${h} h custa o mesmo que outro bônus, então compra o de ${usado} h` : '';
+  const pag = autoPagantes(c, kind, saldo);
+  if (!pag.length) {
+    const precos = config.channels.map((s) => { const hh = pacoteSeguro(s, kind, h); return hh ? precoNoCanal(s, { kind, hours: hh }) : null; }).filter((x) => x != null);
+    return precos.length ? `Nenhum canal tem ${Math.min(...precos).toLocaleString('pt-BR')} pontos${troca}` : `Nenhum canal vende este bônus${troca}`;
+  }
+  const ativos = c.ordem.filter((k) => c.ligados[k]);
+  const acima = ativos.slice(0, ativos.indexOf(kind));
+  const curto = (k) => KIND[k].name.replace('+15% ', '');
+  const antes = acima.find((k2) => { const f2 = fimBonus(k2, now); return (!f2 || f2 - now <= RENOVA_MS) && autoPagantes(c, k2, saldo).length && now - (autoTentou.get(k2) || 0) >= AUTO_RETRY_MS; });
+  if (antes) return `Esperando o ${curto(antes)}, que vem antes na fila`;
+  const cabe = pag.some((s) => { const custo = precoNoCanal(s, { kind, hours: pacoteSeguro(s, kind, h) }); return sobraDoXp(c, kind, saldo, custo) && acima.every((k) => !autoPagantes(c, k, saldo).length || autoPagantes(c, k, saldo, { slug: s, custo }).length); });
+  if (!cabe) return `Guardando pontos para renovar ${acima.map(curto).join(' e ')}`;
+  return `Compra na próxima leitura (a cada 1 min)${troca}`;
+}
+// Resumo para a tela: o estado de cada bônus na ordem da fila.
+function autoSnapshot() {
+  const c = autoCfg();
+  const now = Date.now();
+  const saldo = new Map(config.channels.map((slug) => [slug, (status.get(slug) || {}).points || 0]));
+  const fila = redeemQueue.concat(redeemBusy ? [{ slug: redeemBusy }] : []);
+  const bonus = c.ordem.map((kind) => {
+    const b = activeBonuses(now).find((x) => x.kind === kind) || {};
+    const pag = autoPagantes(c, kind, saldo);
+    const precos = config.channels.map((slug) => precoNoCanal(slug, { kind, hours: c.horas[kind] })).filter((x) => x != null);
+    // Preço igual ao de outro bônus (ex.: Lure 3 h = XP 10 h = 3.000): o jogo pode contar como o outro. Visto em 04/12/2026:
+    // o Shiny Boost 3 h comprado em kennzy virou +10 h de XP no jogo.
+    const colide = (h) => { for (const slug of config.channels) { const p = precoNoCanal(slug, { kind, hours: h }); if (p == null) continue; for (const k2 of KINDS) { if (k2.kind === kind) continue; for (const h2 of HOURS) if (precoNoCanal(slug, { kind: k2.kind, hours: h2 }) === p) return `${KIND[k2.kind].name.replace('+15% ', '')} ${h2} h`; } } return null; };
+    const empates = Object.fromEntries(HOURS.map((h) => [h, colide(h)]));
+    return {
+      kind, nome: KIND[kind].name, ligado: !!c.ligados[kind], horas: c.horas[kind],
+      endsAt: b.endsAt && b.endsAt > now ? b.endsAt : null, fromGame: !!b.fromGame, esperandoJogo: !!b.esperandoJogo, acabouNoJogo: !!b.acabouNoJogo,
+      canais: pag.length, preco: precos.length ? Math.min(...precos) : null,
+      pegando: fila.some((q) => q.target && q.target.kind === kind),
+      empates,
+      motivo: autoMotivo(c, kind, saldo, now),
+    };
+  });
+  const pontos = [...saldo.values()].reduce((t, p) => t + p, 0);
+  return { on: c.on, bonus, pontos, canaisComPontos: [...saldo.values()].filter((p) => p > 0).length };
+}
+
 // Confere cada live oculta: aviso +18 (só a pessoa pode confirmar) e estado do player, para o
 // histórico. O tempo do vídeo NÃO indica se a live conta: no player da Kick ele fica em 0–1 s
 // mesmo com os pontos subindo, então quem diz se está valendo é o saldo (ver lastGainAt).
@@ -704,7 +1082,7 @@ function logHistory() {
     mainFocused: !!mainWin && mainWin.isFocused(), loggedIn, memoryMB: snapshot().memoryMB,
     maxWatchers: config.maxWatchers, limitTest: limitTestSnapshot(), channels,
   });
-  const file = path.join(app.getPath('userData'), 'points-log.jsonl');
+  const file = path.join(app.getPath('userData'), CONTA > 1 ? `kick-points-log${SUF}.jsonl` : 'points-log.jsonl');
   // Troca de arquivo aos 5 MB. Se a troca falhar (Windows), o registro não pode parar: começa um arquivo limpo.
   try {
     if (fs.existsSync(file) && fs.statSync(file).size > 5 * 1024 * 1024) {
@@ -727,7 +1105,7 @@ let contaSemPontosDesde = 0; // desde quando TODAS as lives do app estão sem re
 function goalRank(points) {
   const p = points || 0;
   // Bônus escolhido: junta pontos até o custo dele; quem já chegou cede a vaga para o próximo canal.
-  const tc = targetCost();
+  const tc = targetCost(metaRodizio());
   if (tc) {
     const tier = Math.floor(p / tc);
     const goal = (tier + 1) * tc;
@@ -764,7 +1142,7 @@ const RECYCLE_MS = 6 * 60 * 60 * 1000;
 
 const celularAtivo = () => !!(ctx.celularAtivo && ctx.celularAtivo('kick'));
 ctx.aoCelular = ctx.aoCelular || {};
-ctx.aoCelular.kick = () => { try { reconcileWatchers(); send('status', snapshot()); } catch {} };
+{ const antes = ctx.aoCelular.kick; ctx.aoCelular.kick = () => { if (antes) antes(); try { reconcileWatchers(); send('status', snapshot()); } catch {} }; }
 function reconcileWatchers() {
   const now = Date.now();
   // Sem login a Kick não dá pontos: abrir live só gastaria memória.
@@ -906,12 +1284,14 @@ function limitTestSnapshot() {
 function snapshot() {
   const now = Date.now();
   return {
-    noCelular: celularAtivo(),
+    conta: CONTA, noCelular: celularAtivo(),
+    autoBonus: autoSnapshot(),
+    redeem: { busy: redeemBusy, queue: redeemQueue.length, auto: { on: false, target: '', ...(config.autoRedeem || {}) }, ultimos: redeemResults.slice(-6).reverse() },
     farming: config.farming,
     maxWatchers: config.maxWatchers,
     lowQuality: config.lowQuality,
     rotation: config.rotation,
-    bonusTarget: config.bonusTarget, bonusOptions: bonusOptions(), targetCost: targetCost(), autoResgate: auto.snapshot(),
+    bonusTarget: config.bonusTarget, bonusOptions: bonusOptions(), targetCost: targetCost(metaRodizio()), focoAuto: focoAuto(),
     limitTest: limitTestSnapshot(),
     limitResult: config.limitResult || null,
     openAtLogin: isOpenAtLogin(),
@@ -920,7 +1300,7 @@ function snapshot() {
     notifyChat: config.notifyChat,
     sleepMode: config.sleepMode,
     favorites: config.favorites,
-    username,
+    username, userAvatar: loggedIn ? userAvatar : null,
     version: app.getVersion(),
     intro: config.lastSeenVersion === app.getVersion() ? null : (firstRun ? 'welcome' : 'news'),
     bonuses: activeBonuses(now),
@@ -947,7 +1327,7 @@ function snapshot() {
     }),
     // Todas as lives do app sem render ao mesmo tempo (a conta, não os canais): a tela avisa.
     contaSemPontosMin: contaSemPontosDesde ? Math.floor((now - contaSemPontosDesde) / 60000) : 0,
-    memoryMB: Math.round(app.getAppMetrics().reduce((t, m) => t + m.memory.workingSetSize, 0) / 1024),
+    memoryMB: Math.round(app.getAppMetrics().reduce((t, m) => t + (m.memory.privateBytes || m.memory.workingSetSize || 0), 0) / 1024),
     loggedIn,
   };
 }
@@ -959,12 +1339,14 @@ let pollStartedAt = 0;
 let loggedIn = false;
 // Nome da conta logada: o chat destaca quando alguém menciona você.
 let username = null;
+let userAvatar = null; // foto da conta conectada (aba da conta e topo da página)
 async function fetchUsername() {
   for (const p of ['/api/v1/user', '/api/v2/user']) {
     try {
       const { status: code, json } = await kickFetch(p);
       const name = code === 200 && json && (json.username || (json.user && json.user.username));
-      if (name) return String(name);
+      const foto = json && (json.profile_pic || json.profilepic || (json.user && (json.user.profile_pic || json.user.profilepic)));
+      if (name) { userAvatar = typeof foto === 'string' && /^https:\/\//.test(foto) ? foto : null; return String(name); }
     } catch {}
   }
   return null;
@@ -983,13 +1365,16 @@ async function poll() {
   pollStartedAt = startedAt;
   try {
     loggedIn = !!(await sessionToken());
-    await withTimeout(apiReady, 5 * 1000); // sem a página da Kick não há o que consultar agora
+    if (semLeitor()) { soltarApi(); username = null; send('status', snapshot()); updateTray(); return; }
+    await withTimeout(garantirApi(), 20 * 1000); // sem a página da Kick não há o que consultar agora
     if (!loggedIn) username = null;
     else if (!username) username = await fetchUsername();
     for (const slug of config.channels) await refreshChannel(slug);
+    // "Pegar boosts sozinho": canal que alcançou o preço do boost escolhido resgata na hora.
+    autoBonusTick();
     if (configDirty) { configDirty = false; saveConfig(); }
     // Nenhum canal respondeu: a página de consulta pode ter ficado velha, então renova.
-    if (config.channels.length && config.channels.every((slug) => (status.get(slug) || {}).error) && !apiWin.isVisible()) {
+    if (config.channels.length && config.channels.every((slug) => (status.get(slug) || {}).error) && apiLivre()) {
       loadApi(LIGHT_URL);
     }
     resetGainsOnNewDay();
@@ -1000,7 +1385,6 @@ async function poll() {
     pollFailures = 0;
     send('status', snapshot());
     updateTray();
-    auto.rodar();
     if (process.env.KICKTERINO_DEBUG) {
       console.log(JSON.stringify(snapshot()));
       for (const [slug, win] of watchers) {
@@ -1016,7 +1400,7 @@ async function poll() {
     // morreu sem avisar (PC suspendeu, rede caiu), ela nunca mais responde e toda rodada pararia
     // aqui: depois de 2 falhas seguidas, recarrega a página.
     pollFailures++;
-    if (pollFailures >= 2 && apiWin && !apiWin.isDestroyed() && !apiWin.isVisible()) { pollFailures = 0; loadApi(LIGHT_URL); }
+    if (pollFailures >= 2 && apiWin && !apiWin.isDestroyed() && apiLivre()) { pollFailures = 0; loadApi(LIGHT_URL); }
   } finally { if (pollStartedAt === startedAt) polling = false; }
 }
 
@@ -1045,20 +1429,20 @@ const updateTray = () => ctx.updateTray();
 
 function recoverAfterResume() {
   for (const slug of [...watchers.keys()]) if (!isShown(slug)) stopWatcher(slug);
-  if (!apiWin.isVisible()) loadApi(LIGHT_URL);
+  if (apiLivre()) loadApi(LIGHT_URL);
   setTimeout(poll, 15 * 1000);
 }
 
 // Atualização automática pelo GitHub Releases. A versão portátil não se atualiza sozinha.
-ipcMain.handle('kick:state:get', () => snapshot());
-ipcMain.handle('kick:gainDisplay:set', (_e, v) => { config.gainDisplay = ['watching', 'always', 'never'].includes(v) ? v : 'watching'; saveConfig(); return snapshot(); });
-ipcMain.handle('kick:gains:reset', () => { for (const s of status.values()) s.gainShown = 0; return snapshot(); });
-ipcMain.handle('kick:channels:add', async (_e, slug) => {
+ipcMain.handle(`${NS}:state:get`, () => snapshot());
+ipcMain.handle(`${NS}:gainDisplay:set`, (_e, v) => { config.gainDisplay = ['watching', 'always', 'never'].includes(v) ? v : 'watching'; saveConfig(); return snapshot(); });
+ipcMain.handle(`${NS}:gains:reset`, () => { for (const s of status.values()) s.gainShown = 0; return snapshot(); });
+ipcMain.handle(`${NS}:channels:add`, async (_e, slug) => {
   slug = String(slug || '').trim().toLowerCase().replace(/^https?:\/\/(www\.)?kick\.com\//, '').replace(/[^a-z0-9_-]/g, '');
   if (slug && !config.channels.includes(slug)) { config.channels.push(slug); saveConfig(); poll(); }
   return snapshot();
 });
-ipcMain.handle('kick:channels:remove', (_e, slug) => {
+ipcMain.handle(`${NS}:channels:remove`, (_e, slug) => {
   config.channels = config.channels.filter((c) => c !== slug);
   // Tirou: não volta sozinho (nem sendo canal oficial do PokeIdle) e sai dos favoritos.
   config.seenDefaults = [...new Set([...(config.seenDefaults || []), slug])];
@@ -1066,35 +1450,34 @@ ipcMain.handle('kick:channels:remove', (_e, slug) => {
   stopWatcher(slug); status.delete(slug); saveConfig();
   return snapshot();
 });
-ipcMain.handle('kick:farming:set', (_e, on) => { setFarming(on); return snapshot(); });
-ipcMain.handle('kick:autoResgate:set', (_e, k, v) => { auto.set(k, v); if (k === 'on' && v) setTimeout(() => auto.rodar(), 1000); return snapshot(); });
-ipcMain.handle('kick:notifyBonus:set', (_e, on) => { config.notifyBonus = !!on; saveConfig(); return snapshot(); });
-ipcMain.handle('kick:notifyChat:set', (_e, on) => { config.notifyChat = !!on; saveConfig(); return snapshot(); });
-ipcMain.handle('kick:sleepMode:set', (_e, on) => { config.sleepMode = !!on; saveConfig(); return snapshot(); });
-ipcMain.handle('kick:favorite:toggle', (_e, slug) => {
+ipcMain.handle(`${NS}:farming:set`, (_e, on) => { setFarming(on); return snapshot(); });
+ipcMain.handle(`${NS}:notifyBonus:set`, (_e, on) => { config.notifyBonus = !!on; saveConfig(); return snapshot(); });
+ipcMain.handle(`${NS}:notifyChat:set`, (_e, on) => { config.notifyChat = !!on; saveConfig(); return snapshot(); });
+ipcMain.handle(`${NS}:sleepMode:set`, (_e, on) => { config.sleepMode = !!on; saveConfig(); return snapshot(); });
+ipcMain.handle(`${NS}:favorite:toggle`, (_e, slug) => {
   if (!config.channels.includes(slug)) return snapshot();
   config.favorites = config.favorites.includes(slug) ? config.favorites.filter((s) => s !== slug) : [...config.favorites, slug];
   saveConfig();
   return snapshot();
 });
-ipcMain.handle('kick:purchase:add', (_e, key) => {
+ipcMain.handle(`${NS}:purchase:add`, (_e, key) => {
   const kind = KIND[key] ? key : KIND_BY_COST[key];
   if (kind) { config.purchases.push({ t: Date.now(), kind, hours: 1, cost: KIND[kind].per, slug: null }); saveConfig(); }
   updateTray();
   return snapshot();
 });
-ipcMain.handle('kick:purchase:remove', (_e, t) => { config.purchases = config.purchases.filter((p) => p.t !== t); saveConfig(); updateTray(); return snapshot(); });
-ipcMain.handle('kick:stores:sequence', (_e, slugs) => {
+ipcMain.handle(`${NS}:purchase:remove`, (_e, t) => { config.purchases = config.purchases.filter((p) => p.t !== t); saveConfig(); updateTray(); return snapshot(); });
+ipcMain.handle(`${NS}:stores:sequence`, (_e, slugs) => {
   const queue = (Array.isArray(slugs) ? slugs : []).filter((s) => config.channels.includes(s));
   if (!queue.length) return snapshot();
   storeSequence = { queue, total: queue.length, done: 0, current: null };
   openNextStore();
   return snapshot();
 });
-ipcMain.handle('kick:stores:cancel', () => { if (storeSequence) storeSequence.queue = []; return snapshot(); });
-ipcMain.handle('kick:report:get', () => weeklyReport());
+ipcMain.handle(`${NS}:stores:cancel`, () => { if (storeSequence) storeSequence.queue = []; return snapshot(); });
+ipcMain.handle(`${NS}:report:get`, () => weeklyReport());
 // Salva o card do relatório como imagem (o recorte é a área do card na janela).
-ipcMain.handle('kick:report:save', async (_e, rect) => {
+ipcMain.handle(`${NS}:report:save`, async (_e, rect) => {
   const r = { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) };
   const image = await mainWin.webContents.capturePage(r);
   const { canceled, filePath } = await dialog.showSaveDialog(mainWin, {
@@ -1106,39 +1489,67 @@ ipcMain.handle('kick:report:save', async (_e, rect) => {
   fs.writeFileSync(filePath, image.toPNG());
   return filePath;
 });
-ipcMain.handle('kick:intro:done', () => { config.lastSeenVersion = app.getVersion(); firstRun = false; saveConfig(); return snapshot(); });
-ipcMain.handle('kick:maxWatchers:set', (_e, n) => {
+ipcMain.handle(`${NS}:intro:done`, () => { config.lastSeenVersion = app.getVersion(); firstRun = false; saveConfig(); return snapshot(); });
+ipcMain.handle(`${NS}:maxWatchers:set`, (_e, n) => {
   limitTest = null; // mexer na mão cancela o teste de limite
   config.maxWatchers = Math.max(1, Math.min(30, Number(n) || 1)); saveConfig(); reconcileWatchers(); return snapshot();
 });
-ipcMain.handle('kick:rotation:set', (_e, on) => { limitTest = null; config.rotation = !!on; saveConfig(); reconcileWatchers(); return snapshot(); });
-ipcMain.handle('kick:bonusTarget:set', (_e, value) => {
+ipcMain.handle(`${NS}:rotation:set`, (_e, on) => { limitTest = null; config.rotation = !!on; saveConfig(); reconcileWatchers(); return snapshot(); });
+ipcMain.handle(`${NS}:bonusTarget:set`, (_e, value) => {
   const t = parseTarget(value);
   config.bonusTarget = t ? `${t.kind}:${t.hours}` : '';
   saveConfig();
   reconcileWatchers();
   return snapshot();
 });
-ipcMain.handle('kick:limitTest:start', () => {
+ipcMain.handle(`${NS}:limitTest:start`, () => {
   if (!loggedIn && !process.env.KICKTERINO_LIMIT_AUTOSTART) return snapshot(); // sem login a Kick não dá pontos: o teste não mediria nada
   startLimitTest(); reconcileWatchers(); return snapshot(); });
-ipcMain.handle('kick:limitTest:stop', () => { stopLimitTest(); reconcileWatchers(); return snapshot(); });
-ipcMain.handle('kick:lowQuality:set', (_e, on) => {
+ipcMain.handle(`${NS}:limitTest:stop`, () => { stopLimitTest(); reconcileWatchers(); return snapshot(); });
+ipcMain.handle(`${NS}:lowQuality:set`, (_e, on) => {
   config.lowQuality = !!on; saveConfig();
   for (const win of watchers.values()) if (!win.isDestroyed() && !userOpened.has(win)) win.webContents.reload();
   return snapshot();
 });
-ipcMain.handle('kick:refresh', async () => { await poll(); return snapshot(); });
-ipcMain.handle('kick:login:show', async () => {
+ipcMain.handle(`${NS}:refresh`, async () => { await poll(); return snapshot(); });
+// Pegar boosts: resgata o pacote escolhido em todos os canais com pontos (ou liga o automático).
+ipcMain.handle(`${NS}:redeem:run`, (_e, value) => { const n = queueRedeemAll(value); return { ...snapshot(), redeemQueued: n }; });
+// ⚡ Bônus automático: ligar, ligar/desligar cada bônus, horas do pacote, subir na fila ou copiar de outra conta.
+// Limpa a lista de "Últimos resgates" da tela (o registro em resgate-log continua).
+ipcMain.handle(`${NS}:redeem:limpar`, () => { redeemResults.length = 0; return snapshot(); });
+ipcMain.handle(`${NS}:autoBonus:set`, (_e, o) => {
+  o = o || {};
+  if (o.copiar && typeof o.copiar === 'object') config.autoBonus = { on: !!o.copiar.on, ordem: o.copiar.ordem, ligados: o.copiar.ligados, horas: o.copiar.horas };
+  const c = autoCfg();
+  if ('on' in o) c.on = !!o.on;
+  if (o.ligar && KIND[o.ligar.kind]) { c.ligados[o.ligar.kind] = !!o.ligar.on; naoCreditado.delete(o.ligar.kind); falhasCredito.delete(o.ligar.kind); }
+  if ('on' in o) { naoCreditado.clear(); falhasCredito.clear(); } // religar "Trocar pontos sozinho" também tira a pausa
+  if (o.horas && KIND[o.horas.kind] && HOURS.includes(Number(o.horas.h))) c.horas[o.horas.kind] = Number(o.horas.h);
+  if (o.subir && KIND[o.subir]) { const i = c.ordem.indexOf(o.subir); if (i > 0) { c.ordem.splice(i, 1); c.ordem.splice(i - 1, 0, o.subir); } }
+  config.autoBonus = c;
+  if (!c.on) autoTentou.clear();
+  saveConfig();
+  autoBonusTick();
+  return snapshot();
+});
+ipcMain.handle(`${NS}:autoRedeem:set`, (_e, o) => {
+  const t = parseTarget(o && o.target);
+  config.autoRedeem = { on: !!(o && o.on) && !!t, target: t ? `${t.kind}:${t.hours}` : '' };
+  saveConfig();
+  if (config.autoRedeem.on) queueRedeemAll(config.autoRedeem.target, true);
+  return snapshot();
+});
+ipcMain.handle(`${NS}:login:show`, async () => {
+  garantirApi();
   apiWin.show(); apiWin.focus();
   await loadApi(`${KICK}/login`);
 });
 // Sair da conta: apaga cookies, cache e tudo que as páginas guardaram, inclusive o login do
 // Google, Apple ou Discord. A lista de canais e as preferências ficam.
-ipcMain.handle('kick:logout', async () => {
+ipcMain.handle(`${NS}:logout`, async () => {
   const { response } = await dialog.showMessageBox(mainWin, {
     type: 'question', buttons: ['Sair da conta', 'Cancelar'], defaultId: 1, cancelId: 1,
-    title: 'Sair da conta', message: 'Sair da conta da Kick neste PC?',
+    title: 'Sair da conta', message: `Sair da conta${CONTA > 1 ? ` ${CONTA}` : ''} da Kick neste PC?`,
     detail: 'Os dados de login salvos no app serão apagados. Para farmar de novo, será preciso entrar outra vez.',
   });
   if (response !== 0) return snapshot();
@@ -1150,13 +1561,13 @@ ipcMain.handle('kick:logout', async () => {
   await ses.clearAuthCache();
   ses.flushStorageData();
   status.clear();
-  await loadApi(LIGHT_URL);
+  if (apiWin && !apiWin.isDestroyed()) await loadApi(LIGHT_URL);
   await poll();
   return snapshot();
 });
-ipcMain.handle('kick:store:open', (_e, slug) => openStore(slug));
+ipcMain.handle(`${NS}:store:open`, (_e, slug) => openStore(slug));
 // Mostra a live de verdade, com imagem, som e qualidade normal (e o aviso +18, se houver, para a pessoa confirmar).
-ipcMain.handle('kick:channel:show', (_e, slug) => {
+ipcMain.handle(`${NS}:channel:show`, (_e, slug) => {
   let win = watchers.get(slug);
   if (!win) { startWatcher(slug); win = watchers.get(slug); }
   userOpened.add(win);
@@ -1171,7 +1582,7 @@ ipcMain.handle('kick:channel:show', (_e, slug) => {
   if (s) s.ageGate = false;
   send('status', snapshot());
 });
-ipcMain.handle('kick:chat:send', async (_e, { chatroomId, content }) => {
+ipcMain.handle(`${NS}:chat:send`, async (_e, { chatroomId, content }) => {
   const { status: code, json } = await kickFetch(`/api/v2/messages/send/${chatroomId}`, {
     method: 'POST', body: { content, type: 'message' },
   });
@@ -1187,11 +1598,12 @@ function start() {
   if (started) return;
   started = true;
   syncKeepAwake();
-  createApiWindow();
-    apiReady.then(poll);
+  if (CONTA === 1) createApiWindow(); // contas extras: só com login (garantirApi)
+    if (apiReady) apiReady.then(poll); else setTimeout(poll, 2000);
   timers.push(setInterval(poll, POLL_MS));
   timers.push(setInterval(() => send('status', snapshot()), 15 * 1000));
-  timers.push(setInterval(() => { checkBonusEnding(); updateTray(); }, 30 * 1000));
+  // O bônus automático confere a cada 30 s também (a leitura dos canais da Kick às vezes demora mais de 1 min).
+  timers.push(setInterval(() => { checkBonusEnding(); updateTray(); try { autoBonusTick(); } catch {} }, 30 * 1000));
   timers.push(setTimeout(syncPartners, 30 * 1000));
   timers.push(setInterval(syncPartners, 6 * 60 * 60 * 1000));
 }
@@ -1199,6 +1611,7 @@ function stop() {
   if (!started) return;
   started = false;
   while (timers.length) clearInterval(timers.pop());
+  redeemQueue.length = 0;
   for (const slug of [...watchers.keys()]) stopWatcher(slug);
   for (const win of storeWindows.values()) if (!win.isDestroyed()) win.destroy();
   if (apiWin && !apiWin.isDestroyed()) apiWin.destroy();
@@ -1258,10 +1671,10 @@ function setGamePrices(rec) {
 // Resumo para a bandeja e para a tela Início.
 function trayInfo() {
   const now = Date.now();
-  return { started, loggedIn, watching: watchers.size, gained: sumGained(), bonuses: activeBonuses(now) };
+  return { started, loggedIn, conta: CONTA, username, watching: watchers.size, gained: sumGained(), bonuses: activeBonuses(now) };
 }
 return {
-  ns: 'kick', start, stop, snapshot, trayInfo, recoverAfterResume, syncOfficial, setGameBonus, setGamePrices,
+  ns: NS, plat: 'kick', conta: CONTA, partition: PARTITION, start, stop, snapshot, trayInfo, recoverAfterResume, syncOfficial, setGameBonus, setGamePrices,
   loadConfig, setupSession, setMain: (w) => { mainWin = w; }, get started() { return started; },
 };
 };

@@ -185,6 +185,11 @@ h2.section { margin: 28px 0 12px; font-size: 13px; text-transform: uppercase; le
 .acc-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
 .acc { position: relative; padding: 12px 14px; border-radius: var(--r); background: var(--s1); border: 1px solid var(--line); cursor: pointer; transition: border-color .15s, background .15s; }
 .acc:hover { border-color: var(--line-2); }
+.acc-ord { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
+.acc:hover .acc-ord { opacity: 1; }
+.acc-ord-b { width: 20px; height: 18px; padding: 0; border-radius: 5px; font-size: 9px; line-height: 1; background: var(--s2); border: 1px solid var(--line); color: var(--muted); cursor: pointer; }
+.acc-ord-b:hover:not(:disabled) { color: var(--text); border-color: var(--line-2); }
+.acc-ord-b:disabled { opacity: .3; cursor: default; }
 .acc.active { border-color: color-mix(in srgb, var(--pk) 55%, transparent); background: color-mix(in srgb, var(--pk) 7%, var(--s1)); }
 .acc-top { display: flex; align-items: center; gap: 8px; }
 .acc-top b { font-size: 14.5px; }
@@ -1296,3 +1301,329 @@ input, select { background: var(--s3); border: 1px solid var(--line-2); border-r
 .pk-ruim { color: #f87171; }
 .pk-total th, .pk-total td { border-top: 2px solid var(--line); }
 .kv b.bad { color: #ff9f9f; }
+.tx-tab tr.tx-parado td { opacity: .55; }
+/* Várias contas da Twitch/Kick: abas na página da plataforma e linhas no card do Início. */
+.contas-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -6px 0 14px; }
+.contas-bar .conta-tab { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 6px 12px; border-radius: 10px; background: var(--s2); border: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 1.25; }
+.contas-bar .conta-tab b { color: var(--text); font-size: 12.5px; }
+.contas-bar .conta-tab.on { border-color: color-mix(in srgb, var(--c) 60%, transparent); background: color-mix(in srgb, var(--c) 12%, var(--s2)); }
+.contas-home { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; }
+.contas-home .conta-linha { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px; background: var(--s3); border: 1px solid var(--line); color: var(--muted); font-size: 12px; text-align: left; }
+.contas-home .conta-linha b { color: var(--text); font-weight: 600; }
+.contas-home .conta-linha.on { border-color: var(--line-2); }
+.conta-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--dim); vertical-align: middle; }
+.conta-dot.live { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.conta-dot.warm { background: var(--info); }
+.conta-dot.warn { background: var(--warn); }
+.boosts-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: -4px 0 14px; padding: 8px 12px; border-radius: 12px; background: var(--s1); border: 1px solid var(--line); }
+.boosts-bar > b { color: var(--text); font-size: 13px; }
+.boosts-bar .chip.ok { color: var(--ok); background: var(--ok-bg); }
+.boosts-bar .chip.warn { color: var(--warn); background: var(--warn-bg); }
+
+/* 🗼 Torre Eterna (PvE) */
+.tw-res, .tw-regras { display: grid; gap: 4px; margin: 6px 0 10px; }
+.tw-time { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; }
+.tw-pk { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.tw-pk.ch { font-weight: 700; }
+.tw-tp { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.tw-and { padding: 8px 10px; border-radius: 10px; margin: 4px 0; background: var(--s2); border: 1px solid var(--line); }
+.tw-and.chefe { background: color-mix(in srgb, var(--gold) 10%, var(--s2)); }
+.tw-and.longe { opacity: .8; }
+.tw-cab { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.tw-fz { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-top: 5px; }
+
+/* ⚡ Bônus automático (Twitch/Kick) */
+.bonus-auto { margin: -4px 0 14px; padding: 12px 14px; border-radius: 14px; background: var(--s1); border: 1px solid var(--line); display: grid; gap: 10px; }
+.bonus-auto.on { border-color: color-mix(in srgb, var(--c) 45%, var(--line)); background: linear-gradient(180deg, color-mix(in srgb, var(--c) 7%, var(--s1)), var(--s1)); }
+.ba-cab { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ba-tit { display: grid; gap: 2px; flex: 1; min-width: 240px; }
+.ba-tit b { font-size: 15px; color: var(--text); }
+.ba-acoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ba-q { width: 28px; padding: 4px 0; }
+.ba-q.on { border-color: var(--c); }
+.ba-ajuda { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: var(--s2); color: var(--muted); font-size: 12.5px; }
+.ba-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.ba-stat { display: grid; gap: 2px; padding: 8px 12px; border-radius: 10px; background: var(--s2); border: 1px solid var(--line); }
+.ba-stat b { color: var(--text); font-size: 17px; font-variant-numeric: tabular-nums; }
+.ba-stat span { color: var(--muted); font-size: 12px; }
+.ba-stat.warn b { color: var(--warn); }
+.ba-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.ba-card { display: grid; gap: 7px; padding: 10px 12px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); }
+.ba-card.off { opacity: .72; }
+.ba-card.pegando { border-color: var(--info); }
+.ba-topo { display: flex; align-items: center; gap: 8px; }
+.ba-topo b { color: var(--text); font-size: 14px; }
+.ba-topo .spacer { flex: 1; }
+.ba-ico { width: 26px; height: 26px; display: inline-grid; place-items: center; border-radius: 8px; background: var(--s3); }
+.ba-pos { font-weight: 700; color: var(--c); font-variant-numeric: tabular-nums; }
+.ba-sobe { width: 26px; padding: 3px 0; }
+.ba-est { font-size: 12.5px; color: var(--muted); }
+.ba-est.ativo { color: var(--ok); }
+.ba-barra { height: 5px; border-radius: 99px; background: var(--s4); overflow: hidden; }
+.ba-barra i { display: block; height: 100%; background: var(--ok); border-radius: 99px; transition: width .4s; }
+.ba-pac { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ba-pac select { padding: 3px 6px; }
+.ba-rodape { display: grid; gap: 6px; }
+.ba-ultimos { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ba-ultimos .chip.ok { color: var(--ok); background: var(--ok-bg); }
+.ba-ultimos .chip.warn { color: var(--warn); background: var(--warn-bg); }
+.bonus-auto.recolhido { padding: 8px 12px; gap: 6px; }
+.bonus-auto.recolhido .ba-tit .sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ba-rec { white-space: nowrap; }
+.ba-manual summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.ba-manual .boosts-bar { margin: 8px 0 0; }
+
+/* 🧿 Prey (PvE): regiões, cartela 3×3 e o escolhido ao lado */
+.prey-reg { display: grid; gap: 8px; padding: 12px; margin: 8px 0; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); }
+.prey-reg-cab { display: grid; gap: 2px; }
+.prey-reg-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.prey-rg { padding: 4px 10px; border-radius: 999px; font-size: 12.5px; background: var(--s3); border: 1px solid var(--line); color: var(--muted); }
+.prey-rg i { font-style: normal; color: var(--ok); font-weight: 700; }
+.prey-rg.on { background: var(--ok-bg); border-color: var(--ok); color: var(--text); font-weight: 700; }
+.prey-rg.vazio { opacity: .45; }
+.prey-reg-st { font-size: 12.5px; color: var(--warn); }
+.prey-reg-st.ok { color: var(--ok); }
+.prey-cartela { margin: 10px 0; display: grid; gap: 10px; }
+.prey-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.prey-bonus { padding: 3px 10px; border-radius: 999px; background: var(--s3); color: var(--text); font-size: 12.5px; font-weight: 600; }
+.prey-est { color: var(--gold); letter-spacing: 1px; }
+.prey-corpo { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .prey-corpo { grid-template-columns: 1fr; } }
+.prey-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.prey-cel { position: relative; display: grid; gap: 5px; padding: 9px 10px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); }
+.prey-cel.fora { opacity: .6; }
+.prey-cel.sug { border-color: var(--brand-2); box-shadow: 0 0 0 1px var(--brand-2) inset; }
+.prey-cel.esc { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok) inset; }
+.prey-cel-top { display: flex; align-items: center; gap: 8px; }
+.prey-cel-nm { display: grid; gap: 1px; min-width: 0; }
+.prey-cel-nm b { color: var(--text); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prey-vs { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.prey-vs.mais { color: var(--ok); }
+.prey-vs.menos { color: var(--bad); }
+.prey-vs.nada { color: var(--dim); font-weight: 400; }
+.prey-cel-tp { display: flex; gap: 3px; flex-wrap: wrap; }
+.prey-cel-h { font-size: 11.5px; }
+.prey-tag { position: absolute; top: 6px; right: 8px; font-size: 10.5px; font-weight: 700; }
+.prey-tag.esc { color: var(--ok); }
+.prey-tag.sug { color: var(--brand-2); }
+.prey-lado { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line-2); }
+.prey-lado-t { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.prey-lado-pk { display: flex; align-items: center; gap: 10px; }
+.prey-lado-pk > div { display: grid; gap: 2px; }
+.prey-lado-pk b { color: var(--text); font-size: 15px; }
+.prey-kv { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; }
+.prey-kv b { color: var(--text); text-align: right; }
+
+.tw-regras summary { cursor: pointer; font-weight: 700; color: var(--text); }
+.ba-home { justify-self: start; align-self: flex-start; width: fit-content; margin-top: 8px; padding: 5px 10px; border-radius: 999px; font-size: 12.5px; background: var(--s3); border: 1px solid var(--line); color: var(--muted); }
+.ba-home.on { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
+
+/* Foto da conta conectada (abas de conta e topo da Twitch/Kick) */
+.contas-bar .conta-tab { flex-direction: row; align-items: center; gap: 9px; }
+.conta-txt { display: grid; gap: 1px; text-align: left; }
+.conta-foto { position: relative; width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--s3); display: grid; place-items: center; color: var(--text); font-weight: 700; font-size: 13px; }
+.conta-foto img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.conta-foto .conta-dot { position: absolute; right: -2px; bottom: -2px; margin: 0; width: 10px; height: 10px; border: 2px solid var(--s2); }
+.conta-chip img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
+
+/* 🧿 Prey em tiles (estudo de design 04/12/2026): sprite no brilho do tipo, um número grande, destaque por cor */
+.prey-corpo { grid-template-columns: minmax(0, 640px) 280px; justify-content: start; }
+@media (max-width: 1100px) { .prey-corpo { grid-template-columns: minmax(0, 640px); } }
+.prey-tile { --tc: #777; position: relative; display: grid; justify-items: center; gap: 4px; padding: 12px 8px 10px; border-radius: 16px; text-align: center;
+  background: radial-gradient(120% 70% at 50% 0%, color-mix(in srgb, var(--tc) 30%, transparent), transparent 70%), var(--s2);
+  border: 1px solid var(--line); transition: transform .15s, box-shadow .15s, border-color .15s; }
+.prey-tile:hover { transform: translateY(-2px); border-color: var(--line-2); }
+.prey-tile.fora { opacity: .55; filter: saturate(.6); }
+.prey-tile.sug { border-color: var(--brand-2); box-shadow: 0 0 0 1px var(--brand-2) inset, 0 0 18px color-mix(in srgb, var(--brand-2) 35%, transparent); }
+.prey-tile.esc { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok) inset, 0 0 18px color-mix(in srgb, var(--ok) 30%, transparent); }
+.prey-spr { width: 72px; height: 72px; display: grid; place-items: center; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--tc) 35%, transparent), transparent 70%); }
+.prey-spr.grande { width: 112px; height: 112px; }
+.prey-nm { color: var(--text); font-size: 13.5px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prey-tile .prey-vs { font-size: 15px; }
+.prey-vs.meh { color: var(--muted); font-weight: 600; }
+.prey-cel-tp { justify-content: center; }
+.prey-tile .prey-cel-h { font-size: 11px; color: var(--dim); }
+.prey-tile .prey-tag { top: 7px; right: 9px; }
+.prey-lado { --tc: #777; justify-items: center; text-align: center; padding: 16px; border-radius: 18px;
+  background: radial-gradient(120% 60% at 50% 0%, color-mix(in srgb, var(--tc) 28%, transparent), transparent 70%), var(--s2); }
+.prey-lado .prey-kv { width: 100%; }
+.prey-lado-nm { color: var(--text); font-size: 18px; }
+.prey-vs.grande { font-size: 20px; }
+.prey-porque { font-size: 12px; }
+
+/* 🎨 Retrato 3D: sombra leve para dar profundidade */
+.retrato.r3d img { filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .45)); }
+
+/* ==========================================================================================================
+   DESIGN 2.0 (04/12/2026, design/estudo-design-e-engine-2026-12.md): uma camada por cima do app inteiro.
+   Cartões com profundidade, abas em pílulas, avisos em callout, seções com marca de cor e movimento leve.
+   Só tokens (tokens.css). Nada pesado: sem imagens de fundo, sem blur em área grande, animação curta.
+   ========================================================================================================== */
+
+/* Imagens de alta qualidade (HOME/arte oficial): suaves, nunca serrilhadas como o pixel do jogo. */
+.retrato.r3d > img { image-rendering: auto; }
+.retrato.r3d { overflow: visible; }
+
+/* Troca de tela com um fade curto (quem desliga animação no sistema não vê). */
+@keyframes d2-entra { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.page.on { animation: d2-entra .18s ease-out; }
+@media (prefers-reduced-motion: reduce) { .page.on, .toast { animation: none !important; } * { transition: none !important; } }
+
+/* Títulos: o h1 com um traço da marca embaixo. */
+.page-head h1, .ptop h1 { position: relative; }
+.page-head h1::after { content: ""; display: block; width: 36px; height: 3px; margin-top: 6px; border-radius: 3px; background: var(--grad); }
+.page-head .sub { max-width: 760px; }
+
+/* Cartões: borda de cima mais clara (profundidade) e elevação leve nos que são clicáveis. */
+.card { background: linear-gradient(180deg, color-mix(in srgb, var(--text) 3%, var(--s1)), var(--s1) 40%); box-shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 8px 24px rgba(0, 0, 0, .18); }
+.pcard, .rz-item, .ba-card, .prey-tile, .tw-and { transition: transform .15s, border-color .15s, box-shadow .15s; }
+.pcard:hover { border-color: color-mix(in srgb, var(--c) 40%, var(--line)); box-shadow: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 12px 30px rgba(0, 0, 0, .25); }
+
+/* Botões: o principal no degradê da marca; foco visível para teclado. */
+button.primary { background: var(--grad-acao); color: #fff; box-shadow: 0 6px 18px color-mix(in srgb, var(--brand) 28%, transparent); }
+button.primary:hover { background: var(--grad-acao); filter: brightness(1.08); }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--brand-2); outline-offset: 2px; }
+select, input[type=text], input[type=number] { transition: border-color .15s; }
+select:hover, input[type=text]:hover, input[type=number]:hover { border-color: rgba(255, 255, 255, .22); }
+
+/* Abas (PvE, PvP, Trader…): pílulas numa barra, a ativa no degradê. */
+.pvp-tabs { padding: 5px; border-radius: 14px; background: var(--s1); border: 1px solid var(--line); gap: 4px; }
+.pvp-tabs button { border-color: transparent; background: transparent; }
+.pvp-tabs button:not(.on):hover { background: var(--s2); border-color: transparent; }
+.pvp-tabs button.on { background: var(--grad-acao); color: #fff; box-shadow: 0 4px 14px color-mix(in srgb, var(--brand-2) 30%, transparent); }
+
+/* Seções: um traço de cor antes do título. */
+.ext-sec { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.ext-sec::before { content: ""; width: 4px; height: 12px; border-radius: 2px; background: var(--grad); flex: none; }
+
+/* Avisos em callout: barra de cor à esquerda e fundo da cor do aviso. */
+.tip { border: 1px solid var(--line); border-left: 3px solid var(--line-2); padding: 8px 11px; border-radius: 10px; line-height: 1.45; }
+.tip.ok { background: var(--ok-bg); border-left-color: var(--ok); color: var(--text); }
+.tip.warn { background: var(--warn-bg); border-left-color: var(--warn); color: var(--text); }
+.tip.bad { background: var(--bad-bg); border-left-color: var(--bad); color: var(--text); }
+
+/* Listas: linha que acende ao passar o mouse. */
+.rz-item:hover { border-color: var(--line-2); }
+
+/* Estados vazios: mais respiro e um ícone grande. */
+.empty { padding: 40px 30px; }
+.empty b { font-size: 17px; }
+.poke-empty { background: color-mix(in srgb, var(--pk) 5%, transparent); }
+
+/* Chips de tipo um pouco maiores e com contorno leve (lê melhor sobre qualquer fundo). */
+.tchip { box-shadow: 0 0 0 1px rgba(0, 0, 0, .18) inset; letter-spacing: .01em; }
+
+/* Toasts: vidro escuro com a marca. */
+.toast { background: color-mix(in srgb, var(--s2) 92%, transparent); border-color: color-mix(in srgb, var(--brand-2) 35%, var(--line-2)); backdrop-filter: blur(6px); }
+
+/* Gaveta de ajustes e janelas: cantos e sombra iguais ao resto. */
+#drawer-card { box-shadow: -20px 0 40px rgba(0, 0, 0, .35); }
+#modal-card { border-radius: 20px; }
+
+/* Barra lateral: o item ativo ganha um brilho suave. */
+.nav.on { box-shadow: 0 0 0 1px var(--line-2) inset, 0 6px 18px rgba(0, 0, 0, .25); }
+
+/* Rolagem fina e discreta. */
+::-webkit-scrollbar-thumb:hover { background: #343a4d; }
+
+/* 🗼 Torre: andares em cartões (grade), com o chefe em dourado e os pokémon com imagem maior. */
+.tw-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px; }
+.tw-grade .tw-and { margin: 0; display: grid; gap: 8px; padding: 12px; border-radius: 14px; }
+.tw-grade .tw-and:hover { transform: translateY(-2px); border-color: var(--line-2); }
+.tw-and.chefe { border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); box-shadow: 0 0 22px color-mix(in srgb, var(--gold) 14%, transparent); }
+.tw-and .tw-num { font-size: 22px; font-weight: 900; font-variant-numeric: tabular-nums; color: var(--text); line-height: 1; }
+.tw-and.chefe .tw-num { color: var(--gold); }
+.tw-and .tw-time { gap: 8px; }
+.tw-and .tw-pk { display: grid; justify-items: center; gap: 2px; width: 74px; text-align: center; font-size: 11.5px; }
+.tw-and .tw-pk > span:first-of-type { max-width: 74px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-and .tw-pk .tw-tp { justify-content: center; }
+.tw-ok { margin-left: auto; font-size: 11.5px; font-weight: 700; color: var(--ok); }
+.tw-times { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.tw-times .rz-item { display: grid; gap: 8px; padding: 12px; border-radius: 14px; }
+.tw-times .tw-pk { display: grid; justify-items: center; width: 64px; text-align: center; font-size: 11px; }
+
+/* 🧿 Prey v3 (referência: ferramenta do Toddy): abas de cartela, regiões, cartela 3×3 com nota e o escolhido ao lado */
+.py-raiz { display: grid; gap: 12px; }
+.py-topo { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.py-tit { font-size: 18px; color: var(--text); }
+.py-abas { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: var(--s2); border: 1px solid var(--line); }
+.py-abas button { padding: 5px 12px; border-radius: 9px; background: transparent; border-color: transparent; color: var(--muted); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.py-abas button.on { background: color-mix(in srgb, var(--gold) 16%, var(--s3)); color: var(--text); box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 45%, transparent) inset; }
+.py-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.py-ouro { font-weight: 800; color: var(--gold); }
+.py-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; align-items: start; }
+@media (max-width: 1200px) { .py-layout { grid-template-columns: 1fr; } }
+.py-esq, .py-dir { display: grid; gap: 12px; }
+.py-card { display: grid; gap: 10px; padding: 14px; border-radius: 16px; background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 4%, var(--s2)), var(--s2)); border: 1px solid var(--line); }
+.py-rot { font-size: 11px; font-weight: 800; letter-spacing: .08em; color: var(--gold); text-transform: uppercase; }
+.py-reg-linha { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.py-rg { padding: 4px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--s3); border: 1px solid var(--line); color: var(--muted); }
+.py-rg.on { background: color-mix(in srgb, var(--gold) 16%, var(--s3)); border-color: color-mix(in srgb, var(--gold) 55%, transparent); color: var(--gold); }
+.py-rg.vazio { opacity: .4; }
+.py-chance { color: var(--text); font-size: 14px; margin-left: 4px; }
+.py-aplicada { color: var(--ok); font-weight: 700; font-size: 12.5px; }
+.py-marcar { color: var(--warn); font-weight: 700; font-size: 12.5px; }
+.py-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.py-bonus { padding: 3px 10px; border-radius: 999px; background: var(--s3); color: var(--text); font-size: 12.5px; font-weight: 700; }
+.py-est { color: var(--gold); letter-spacing: 1px; }
+.py-pill { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.py-pill.ok { background: var(--ok-bg); color: var(--ok); }
+.py-pill.warn { background: var(--warn-bg); color: var(--warn); }
+.py-pill.sug { background: color-mix(in srgb, var(--brand-2) 18%, transparent); color: var(--brand-2); }
+.py-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 1000px) { .py-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.py-tile { --tc: #777; position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 10px; padding: 14px 12px 12px; border-radius: 14px;
+  background: radial-gradient(90% 120% at 0% 50%, color-mix(in srgb, var(--tc) 26%, transparent), transparent 65%), var(--s1);
+  border: 1px solid var(--line); transition: transform .15s, border-color .15s, box-shadow .15s; }
+.py-tile:hover { transform: translateY(-2px); border-color: var(--line-2); }
+.py-tile.fora { opacity: .62; }
+.py-tile.sug { border-color: var(--brand-2); box-shadow: 0 0 0 1px var(--brand-2) inset, 0 0 18px color-mix(in srgb, var(--brand-2) 30%, transparent); }
+.py-tile.esc { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok) inset, 0 0 18px color-mix(in srgb, var(--ok) 28%, transparent); }
+.py-nota { position: absolute; top: 6px; left: 8px; min-width: 20px; padding: 1px 5px; border-radius: 6px; font-size: 10.5px; font-weight: 900; text-align: center; background: var(--s4); color: var(--text); }
+.py-nota.n-Ap { background: var(--gold); color: #1b1300; }
+.py-nota.n-A { background: var(--ok); color: #062014; }
+.py-nota.n-B { background: var(--info); color: #04121f; }
+.py-nota.n-C { background: var(--s4); }
+.py-nota.n-D { background: var(--s3); color: var(--muted); }
+.py-tag { position: absolute; top: -9px; right: 10px; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; }
+.py-tag.esc { background: var(--ok-bg); color: var(--ok); border: 1px solid var(--ok); }
+.py-tag.sug { background: color-mix(in srgb, var(--brand-2) 20%, var(--s1)); color: var(--brand-2); border: 1px solid var(--brand-2); }
+.py-spr { width: 64px; height: 64px; display: grid; place-items: center; }
+.py-spr.grande { width: 84px; height: 84px; }
+.py-info { display: grid; gap: 6px; min-width: 0; }
+.py-l1 { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.py-nm { color: var(--text); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.py-vs { font-weight: 800; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.py-vs.mais { color: var(--ok); } .py-vs.menos { color: var(--bad); } .py-vs.meh { color: var(--muted); } .py-vs.nada { color: var(--dim); } .py-vs.trava { color: var(--muted); font-size: 12px; }
+.py-l2 { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.py-fraco { font-size: 11px; color: var(--dim); margin-right: 2px; }
+.tchip.mini { font-size: 9.5px; padding: 1px 6px; }
+.py-heroi { --tc: #777; background: radial-gradient(90% 120% at 0% 0%, color-mix(in srgb, var(--tc) 24%, transparent), transparent 60%), var(--s2); }
+.py-heroi-l { display: flex; align-items: center; gap: 12px; }
+.py-heroi-nm { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.py-heroi-nm b { font-size: 18px; color: var(--text); }
+.py-acao { padding: 9px 12px; border-radius: 12px; text-align: center; font-weight: 700; background: var(--ok-bg); color: var(--ok); border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent); }
+.py-rr { display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.py-rr b { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.py-custo { padding: 4px 10px; border-radius: 10px; background: var(--s3); border: 1px solid var(--line-2); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.py-nota-rodape { font-size: 11.5px; }
+
+/* 🎨 Retrato em alta qualidade: centralizado e do tamanho do círculo (o do jogo fica encostado embaixo, este não). */
+.retrato.r3d { background: radial-gradient(circle at 50% 60%, color-mix(in srgb, var(--rt) 55%, transparent), var(--s2) 78%); }
+.retrato.r3d.tem > img { left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%); width: 100% !important; height: 100% !important; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .45)); }
+.tw-regras > span { display: block; padding: 2px 0; }
+
+/* 🎨 Arte oficial (04/12/2026): solta, sem o círculo que cortava, com sombra — como as imagens que o dono mandou. */
+.retrato.r3d { background: none !important; border: 0 !important; box-shadow: none !important; overflow: visible; }
+.retrato.r3d.tem > img { width: 118% !important; height: 118% !important; filter: drop-shadow(0 4px 6px rgba(0, 0, 0, .55)); }
+.ba-aviso { font-size: 11.5px; padding: 6px 9px; }
+.pvp-sim .big { font-size: 22px; font-weight: 800; margin-top: 4px; } .pvp-sim .big.ok { color: var(--ok); } .pvp-sim .big.meh { color: #ffcf66; } .pvp-sim .big.bad { color: #ff8a8a; }
+.rc-cab { cursor: pointer; user-select: none; }
+.rc-cab:hover .rc-seta, .rc-cab:hover > .ext-sec, .rc-cab.ext-sec:hover, h3.rc-cab:hover { color: var(--text); }
+.rc-seta { display: inline-block; width: 14px; margin-right: 4px; font-size: 13px; color: var(--muted, #9aa); text-transform: none; }
+.card.rc-fechado > :not(.rc-cab) { display: none !important; }
+.card.rc-fechado { padding-top: 12px; padding-bottom: 12px; }
+.card.rc-fechado > .rc-cab, .card.rc-fechado > .rc-cab .ext-sec { padding-bottom: 0; margin-bottom: 0; }
+.rc-oculto { display: none !important; }
+.rc-sec-fechada { opacity: .85; }
+.card.rc-fechado.tier-linha { min-height: 0; }

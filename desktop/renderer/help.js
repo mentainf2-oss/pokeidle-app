@@ -7,6 +7,35 @@ window.HELP = [
     '3. No Início você vê tudo junto: lives, pontos, bônus ativos e as suas contas do jogo.',
     'Não usa a Kick ou a Twitch? Desligue em Ajustes: o que fica desligado não gasta memória.',
   ]],
+  ['Twitch e Kick', 'Como funciona o ⚡ Bônus automático?', [
+    '1. Na página da Twitch ou da Kick, ligue "Trocar pontos sozinho" no quadro ⚡ Bônus automático.',
+    '2. Em cada bônus (XP, Capture, Lure), escolha o pacote (1 h, 3 h, 5 h ou 10 h) e marque "Comprar" nos que você quer.',
+    '3. Use a seta ▲ para mudar a ordem: o 1º é o mais importante.',
+    'Quando um bônus marcado está desligado ou acaba em menos de 5 min, o app resgata um pacote dele no canal com mais pontos, na loja oficial do canal.',
+    'Os pontos vão primeiro para o 1º: um bônus de baixo só é comprado se sobrar ponto para renovar os de cima depois. Assim você nunca fica sem o bônus que mais importa.',
+    'Tem mais de uma conta? "Usar em todas as contas" copia a mesma configuração para as outras.',
+  ]],
+  ['Twitch e Kick', 'Qual a diferença entre o "Foco das lives" e o Bônus automático?', [
+    'O 🎯 Foco das lives (a caixinha em cima) decide em QUAIS canais as lives juntam pontos: os que estão mais perto do preço do bônus escolhido.',
+    'O ⚡ Bônus automático decide QUANDO e O QUE comprar com esses pontos.',
+    'Os dois juntos: as lives juntam pontos onde rende mais, e o automático gasta na ordem que você escolheu.',
+  ]],
+  ['Twitch e Kick', 'Como uso mais de uma conta da Twitch ou da Kick?', [
+    '1. Na página da Twitch ou da Kick, clique em "+ Conta": abre o login oficial da conta nova.',
+    '2. Cada conta aparece numa aba em cima, com o status: farmando, aquecendo, sem login ou pausada.',
+    'Todas juntam pontos ao mesmo tempo, com 2 lives cada. Conta sem login não gasta memória.',
+    'A Kick já disse que não permite várias contas farmando ao mesmo tempo e pode suspender: usar mais de uma é escolha sua.',
+  ]],
+  ['PvE', 'Como a aba Prey me ajuda a escolher?', [
+    'Em PvE › Prey e Bestiário você vê as suas cartelas como no jogo: os 9 pokémon com a foto, os tipos e quanto cada um rende a mais ou a menos que a sua melhor hunt, já com o bônus da cartela.',
+    'Ao lado fica o escolhido (ou a sugestão do app), com o bônus, as estrelas e onde caçar.',
+    '🧭 Regiões para marcar: o jogo sorteia os 9 entre as regiões marcadas. O app testa todas as combinações e mostra as que dão mais chance de vir um pokémon bom para você. Marque no jogo em Mochila › Prey › Regiões antes de roletar.',
+  ]],
+  ['PvE', 'O que é a aba 🗼 Torre Eterna?', [
+    'O mapa da Torre do dia e dos próximos 6: os 100 andares com o nível, os pokémon, o chefe de cada 10, o que é forte contra cada andar e os drops dos chefes.',
+    'Ela sugere o melhor time com os SEUS pokémon por faixa de andares e até onde ele chega, com o custo em Boss Token.',
+    'As regras (XP, cura, reviver, AoE, bônus do andar, drops) vêm do próprio jogo: quando o PokeIdle muda, o app mostra o número novo sozinho. O app só mostra: não sobe a Torre por você.',
+  ]],
   ['PokeIdle', 'Como adicionar uma conta do PokeIdle?', [
     '1. Vá em PokeIdle e clique em "＋ Adicionar conta".',
     '2. Dê um nome para reconhecer a conta (ex.: Principal, ALT 1). O endereço já vem como https://pokeidle.io/app.',
@@ -131,7 +160,7 @@ window.HELP = [
     'Hunt em que a conta já ficou 10 min ou mais com o mesmo pokémon usa o número MEDIDO e acerta a escala das outras. Passe o mouse para ver as melhores e o que entrou na conta. Trocou o pokémon em campo, a sugestão muda.',
   ]],
   ['PvP', 'O que tem na aba PvP?', [
-    'Meta: a tier list dos arquétipos do top 50 (times que dividem 3 ou mais pokémon), com quantos usam, PR médio, taxa de vitória e se subiu ou caiu nos últimos dias; os pokémon e tipos mais usados; e o top 50 com as equipes.',
+    'Meta: a tier list dos arquétipos do top 100 (times que dividem 3 ou mais pokémon), com quantos usam, PR médio, taxa de vitória e se subiu ou caiu nos últimos dias; os pokémon e tipos mais usados; e o top 100 com as equipes.',
     'Meu time: o seu time contra cada arquétipo do topo (simulado), o melhor time com o que você tem, o Upgrade (quem trocar e por quem), o time anti-meta sem limite de pokémon com o preço no Market, o orçamento em gemas e quem mais vence cada arquétipo.',
     'Planejador: escolha até 5, escolha o adversário (um arquétipo) e veja os dois lados do tabuleiro: o time dele como costuma ficar e o seu posicionamento contra ele, com a chance de vencer e dicas. Cada um fica na fileira da distância dele: sem distância na 1ª (a frente), distância 2 na 2ª ou 3ª, distância 3 na 4ª e distância 4 na 5ª (a última).',
     'Histórico: tier, PR, pico, vitórias e derrotas, sequência, quando o PR começa a cair e o gráfico do PR dos últimos 30 dias.',
@@ -139,7 +168,7 @@ window.HELP = [
   ['PvP', 'Como o app calcula quem vence?', [
     'Com o duelo 1×1 do próprio jogo (o mesmo do "Comparar" e do ginásio): status no nível, IV, qualidade, potência, refino, shiny, golpe, STAB, tipos e Z-Move.',
     'O seu time contra um time do topo = cada um seu contra cada um dele. A "força" junta o melhor seu contra cada adversário e a média de todos os duelos.',
-    'O time anti-meta usa um pokémon "do tamanho do topo" (nível, IV, refino, qualidade, potência e shiny medianos do top 50) de cada espécie forte do jogo, inclusive Mega.',
+    'O time anti-meta usa um pokémon "do tamanho do topo" (nível, IV, refino, qualidade, potência e shiny medianos do top 100) de cada espécie forte do jogo, inclusive Mega.',
     'É estimativa: a luta de verdade tem posicionamento, alcance e AoE, que o planejador mostra à parte.',
   ]],
   ['PvP', 'O app compra no Market?', [
@@ -147,7 +176,7 @@ window.HELP = [
     'Em "🔔 Avisar quando baratear", o app confere a cada 30 min e manda um aviso quando aparecer bem abaixo do preço de costume. A compra é sempre sua, no Market do jogo.',
   ]],
   ['PvP', 'De onde vem o meta e de quanto em quanto tempo atualiza?', [
-    'Do próprio jogo: a tabela do Ranqueado e a equipe pública de cada jogador do top 50 (a mesma que aparece ao clicar no nome dele).',
+    'Do próprio jogo: a tabela do Ranqueado e a equipe pública de cada jogador do top 100 (a mesma que aparece ao clicar no nome dele).',
     'A conta principal lê sozinha uma vez por dia, uma consulta a cada poucos segundos (uns 5 minutos no total). O jogo segue normal e nada abre na sua tela.',
     'O resultado fica salvo neste PC. Dá para pedir de novo em "Atualizar meta" (30 min depois da última leitura).',
   ]],
@@ -165,11 +194,6 @@ window.HELP = [
   ['Twitch e Kick', 'Entrou streamer novo no PokeIdle. Preciso adicionar?', [
     'Não. O app lê a lista oficial de canais que o próprio jogo mostra (Bônus Twitch e Bônus na Kick) e adiciona sozinho os canais novos com "Pontos ativos".',
     'Canal que você removeu da lista não volta sozinho.',
-  ]],
-  ['Twitch e Kick', 'O app resgata os bônus sozinho?', [
-    'Sim, com "Resgatar bônus sozinho" ligado (Ajustes da Twitch e da Kick, ou o botão em "Resgate automático" na lateral). Ele usa só os pontos dos canais oficiais com "Pontos ativos" no jogo.',
-    'Ordem: primeiro mantém o +15% XP com pelo menos 6 h no jogo; com o XP garantido, Capture Boost e depois Shiny Lure até 3 h, mas só com pontos de sobra (fica guardado o bastante para 24 h de XP). Os três números dá para mudar nos Ajustes.',
-    'O resgate é igual ao seu: abre o chat do canal escondido, clica na recompensa e em "Resgatar", e confere a queda do saldo. Se o tempo não aparecer no jogo em 10 min (Twitch ou Kick não vinculada, streamer desconectado), ele pausa 6 h e avisa.',
   ]],
   ['Twitch e Kick', 'A loja da Kick agora tem bônus de 3h, 5h e 10h. O app entende?', [
     'Sim. Em Kick, o seletor de bônus tem os 12 pacotes (XP, Capture Boost e Secret Lure em 1, 3, 5 e 10 h), igual à Twitch.',

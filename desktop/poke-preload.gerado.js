@@ -17,12 +17,32 @@ const { contextBridge } = require('electron');
 contextBridge.executeInMainWorld({
   func: () => {
     if (!/(^|\.)pokeidle\.io$/.test(location.hostname)) return;
+    // ✨ ANIMAÇÕES EM LOOP PARADAS (15/12/2026, medido na conta principal do dono, 30 s cada): os enfeites que piscam sem
+    // parar (brilho do botão de afiliado, números da economia "acendendo", selos pulando) faziam o jogo redesenhar a tela
+    // inteira ~110 vezes por segundo. App inteiro 36,9% → 15,2% de CPU (conta 17,2% → 3,8%; vídeo/GPU 13,3% → 5,7%) com
+    // elas paradas. Só as de loop INFINITO e só fora do modo Cena (quem quer o jogo completo escolhe Cena); o resto do jogo,
+    // barras e transições, segue igual.
+    try {
+      const modoCena = () => { try { return !document.documentElement.classList.contains('modo-ultra') && localStorage.getItem('cfg-economia') !== '1' && localStorage.getItem('cfg-otimizado') !== '1'; } catch { return true; } };
+      setInterval(() => {
+        if (document.hidden || modoCena() || typeof document.getAnimations !== 'function') return;
+        for (const an of document.getAnimations()) {
+          try { const t = an.effect && an.effect.getTiming(); if (t && t.iterations === Infinity && an.playState === 'running') an.pause(); } catch {}
+        }
+      }, 1000);
+    } catch {}
     const Native = window.WebSocket;
     const keep = {};
     const canais = {};
+    // 21/12/2026 (bônus que acabava no jogo e seguia "ativo" no app): o app precisa saber se a leitura dos bônus está VIVA
+    // (a conexão do jogo aberta e recebendo) e a diferença entre o relógio do PC e o do servidor (os fins vêm na hora dele).
+    let ultimaMsg = 0;   // última mensagem recebida do jogo (qualquer uma)
+    let desvioServ = 0;  // Date.now() − servidorAgora (ms); 0 enquanto o jogo não mandou a hora dele
+    const conexaoViva = () => !!(sock && sock.readyState === 1 && Date.now() - ultimaMsg < 3 * 60 * 1000);
     let hunts = [];      // [{ nome, nivel }] uma por nível (meta de XP)
     let bonusXp = null;  // { tr, pk, partes: [{ id, tr, ate, alvo }] }
     let sock = null;
+    const quedas = []; // conexões do jogo que caíram desde a última leitura do app (vai para o registro do app)
     // ENCAIXE para ferramentas que só existem num PC (ex.: o Trader do dono, que não vai no app público): quem se
     // encaixa recebe as peças do núcleo e pode ouvir o socket e esconder do jogo as respostas das consultas dele.
     const extras = { filtros: [], ouvintes: [], api: {}, instalados: new Set(), transformadores: [] };
@@ -57,6 +77,11 @@ contextBridge.executeInMainWorld({
       if (p.bonusXp && Array.isArray(p.bonusXp.partes)) jogo.eu.bonusXpBruto = p.bonusXp;
       // Shiny Secret Lure da Loja: só o fim dele (o resto da Loja não interessa ao app).
       if (p.loja && p.loja.boosts && 'shiny' in p.loja.boosts) jogo.eu.lureAte = Number(p.loja.boosts.shiny) || 0;
+      // Diamantes e VIP (compra automática do VIP no Trader).
+      if ('diamonds' in p) jogo.eu.diamonds = Number(p.diamonds) || 0;
+      // Produtos com limite por semana (ex.: Pacote de Suprimentos): até quando cada um está em espera.
+      if (p.loja && typeof p.loja === 'object' && p.loja.comprasCooldown && typeof p.loja.comprasCooldown === 'object') jogo.eu.comprasCooldown = { ...p.loja.comprasCooldown };
+      if (p.loja && typeof p.loja === 'object' && ('vip' in p.loja || 'vipAte' in p.loja)) { jogo.eu.vip = !!p.loja.vip; jogo.eu.vipAte = p.loja.vipAte == null ? null : Number(p.loja.vipAte) || 0; }
       // Capture Boost da Loja (aba Procurar shiny: o shiny só conta se a bola fechar).
       if (p.loja && p.loja.boosts && 'captura' in p.loja.boosts) jogo.eu.capturaAte = Number(p.loja.boosts.captura) || 0;
       // As bolas da mochila (quantas de cada): a aba Procurar shiny usa a melhor que a pessoa tem.
@@ -67,6 +92,7 @@ contextBridge.executeInMainWorld({
       if (p.automation && typeof p.automation === 'object') {
         if ('prey' in p.automation) jogo.eu.prey = p.automation.prey || null;
         if ('preyCartela2' in p.automation) jogo.eu.preyCartela2 = Number(p.automation.preyCartela2) || 0;
+        if ('preyRegioes' in p.automation) jogo.eu.preyRegioes = Array.isArray(p.automation.preyRegioes) ? p.automation.preyRegioes : null;
       }
       // BESTIÁRIO: os abates (k) de cada espécie vêm da Pokédex; o jogo pode mandar só o pedaço que mudou.
       if (p.pokedex && typeof p.pokedex === 'object') jogo.eu.pokedex = { ...(cheio || cheioForcado ? {} : jogo.eu.pokedex || {}), ...p.pokedex };
@@ -219,6 +245,33 @@ contextBridge.executeInMainWorld({
       poder: Number(k.poder || k.power) || 0, potencia: k.potencia ?? null,
     }));
 
+    // O jogo lê pelo `onmessage`: embrulhado para não desenhar as respostas das consultas do app.
+    // 23/12/2026: o embrulho fica no PROTÓTIPO (antes era em cada conexão). O Rotom Sniper 1.5.21 (22/12) passou a trocar o
+    // `onmessage` da conexão e a gravar direto no do protótipo: o filtro do app sumia e o jogo desenhava tudo que o app pedia
+    // (ex.: a janela "Salvar" da tabela de preços). No protótipo, os dois filtros valem juntos.
+    const doJogo = new WeakSet();
+    const lidoPeloJogo = new WeakMap(); // conexão -> a função que foi pedida (sem o embrulho)
+    const descMsg = Object.getOwnPropertyDescriptor(Native.prototype, 'onmessage');
+    if (descMsg && descMsg.set && descMsg.configurable) {
+      Object.defineProperty(Native.prototype, 'onmessage', {
+        configurable: true, enumerable: descMsg.enumerable,
+        get() { return lidoPeloJogo.has(this) ? lidoPeloJogo.get(this) : descMsg.get.call(this); },
+        set(fn) {
+          if (!doJogo.has(this) || typeof fn !== 'function') { lidoPeloJogo.delete(this); descMsg.set.call(this, fn); return; }
+          lidoPeloJogo.set(this, fn);
+          descMsg.set.call(this, function (ev) {
+            if (ehNosso(ev.data, ev)) return undefined;
+            // PokeIdle App: tira da mensagem os avisos que o jogo viraria popup (sorteio das compras do app, resultado do boss automático)
+            if (extras.transformadores.length && typeof ev.data === 'string') {
+              let d = ev.data; for (const f of extras.transformadores) { try { const r = f(d); if (r === null) return undefined; if (typeof r === 'string') d = r; } catch {} }
+              if (d !== ev.data) { try { ev = new MessageEvent('message', { data: d, origin: ev.origin }); } catch {} }
+            }
+            return fn.call(this, ev);
+          });
+        },
+      });
+    }
+
     function Patched(url, protocols) {
       const ws = protocols === undefined ? new Native(url) : new Native(url, protocols);
       try {
@@ -231,25 +284,12 @@ contextBridge.executeInMainWorld({
             if (aba) filaMk.push({ quem: enviandoDoApp ? 'app' : 'jogo', aba, em: Date.now() });
             return Native.prototype.send.call(this, data);
           };
-          // O jogo lê pelo `onmessage`: embrulhado para não desenhar as respostas das consultas do app.
-          const desc = Object.getOwnPropertyDescriptor(Native.prototype, 'onmessage');
-          if (desc && desc.set) {
-            Object.defineProperty(ws, 'onmessage', {
-              configurable: true,
-              get() { return desc.get.call(ws); },
-              set(fn) { desc.set.call(ws, typeof fn === 'function' ? function (ev) {
-                if (ehNosso(ev.data, ev)) return undefined;
-                // PokeIdle App: tira da mensagem os avisos que o jogo viraria popup (sorteio das compras do app, resultado do boss automático)
-                if (extras.transformadores.length && typeof ev.data === 'string') {
-                  let d = ev.data; for (const f of extras.transformadores) { try { const r = f(d); if (r === null) return undefined; if (typeof r === 'string') d = r; } catch {} }
-                  if (d !== ev.data) { try { ev = new MessageEvent('message', { data: d, origin: ev.origin }); } catch {} }
-                }
-                return fn.call(this, ev);
-              } : fn); },
-            });
-          }
+          doJogo.add(ws);
+          const abertaEm = Date.now();
+          ws.addEventListener('close', (e) => { quedas.push({ em: Date.now(), codigo: e.code, durou: Math.round((Date.now() - abertaEm) / 1000) }); if (quedas.length > 20) quedas.shift(); });
           ws.addEventListener('message', (e) => {
             const d = e.data;
+            if (ws === sock) ultimaMsg = Date.now();
             if (typeof d !== 'string') return;
             const doApp = donoDaResposta(e) === 'app';
             for (const f of extras.ouvintes) { try { f(d); } catch {} }
@@ -272,7 +312,11 @@ contextBridge.executeInMainWorld({
                   if (m.chanceShiny) jogo.chanceShiny = Number(m.chanceShiny) || 0;
                   // Procurar shiny: quem tem forma shiny (dex), as bolas e a conta de captura do jogo.
                   if (m.shinyLooks && typeof m.shinyLooks === 'object') jogo.shinyDex = new Set(Object.keys(m.shinyLooks).map(Number));
-                  if (Array.isArray(m.catalogoBolas)) jogo.bolas = m.catalogoBolas.map((b) => ({ id: b.id, nome: b.nome, rate: Number(b.catchRate) || 1 }));
+                  if (Array.isArray(m.catalogoBolas)) jogo.bolas = m.catalogoBolas.map((b) => ({ id: b.id, nome: b.nome, rate: Number(b.catchRate) || 1, preco: Number(b.priceGold) || 0, compravel: !!b.compravel }));
+                  // Itens que o jogo manda à parte do /assets/items.json (ex.: Golden Potion 70070, 2.500 coins na loja).
+                  if (Array.isArray(m.itensNossos)) jogo.itensNossos = m.itensNossos.map((i) => ({ id: Number(i.id), name: i.name || i.nome || '', category: i.category || '', npcPrice: Number(i.npcPrice) || 0 }));
+                  // Produtos da Loja (diamantes): o do VIP vem daqui (compra automática do Trader).
+                  if (Array.isArray(m.lojaProdutos)) jogo.lojaProdutos = m.lojaProdutos.map((x) => ({ id: x.id, nome: x.nome || x.name || '', grupo: x.grupo || '', preco: Number(x.preco) || 0, dias: Number(x.dias || x.vipDias || x.duracaoDias) || null, limiteDias: Number(x.limiteDias) || null }));
                   if (m.captura && typeof m.captura === 'object') jogo.captura = m.captura;
                   if (m.mercado && typeof m.mercado === 'object') jogo.mercado = m.mercado;
                   // Pedras: de evolução por tipo, a Shiny Stone por tipo e as de Mega (com os fragmentos e o custo de fabricar).
@@ -297,15 +341,29 @@ contextBridge.executeInMainWorld({
                   bonusXp = { at: Date.now(), tr: Number(bx.tr) || 1, pk: Number(bx.pk) || 1,
                     partes: bx.partes.map((x) => ({ id: String(x.id || ''), tr: Number(x.tr) || 1, ate: Number(x.ate) || 0, alvo: Number(x.alvo) || 0 })) };
                 }
+                if (est && Number(est.servidorAgora) > 0) desvioServ = Date.now() - Number(est.servidorAgora);
+                // Twitch/Kick: a lista oficial, o preço e o FIM de cada bônus desta conta do PokeIdle, e a QUAL conta da
+                // Twitch/Kick ela está vinculada (login). 21/12/2026: o login é o que deixa cada conta do app usar só o bônus
+                // da conta do PokeIdle dela (antes valia o maior fim entre todas as contas abertas). Pedaço sem a lista
+                // oficial não é mais jogado fora: guarda o fim dos bônus e mantém a lista que já tinha.
                 for (const k of ['twitch', 'kick']) {
-                  const b = est && est[k];
-                  if (!b || !Array.isArray(b.oficiais)) continue;
+                  if (!est || !(k in est)) continue;
+                  const b = est[k], ant = canais[k];
+                  if (!b || typeof b !== 'object') { // desvinculou: sem bônus daqui
+                    if (ant) canais[k] = { ...ant, at: Date.now(), bonus: {}, login: '', vinculado: false };
+                    continue;
+                  }
+                  if (!Array.isArray(b.oficiais) && !ant) continue; // espera a primeira leitura completa (como antes)
                   canais[k] = {
                     at: Date.now(),
-                    oficiais: b.oficiais.map((x) => ({ id: String(x.login || x.slug || '').toLowerCase(), nome: x.nome || '', ativo: !!x.ativo })).filter((x) => x.id),
-                    recompensas: Array.isArray(b.recompensas) ? b.recompensas.map((r) => ({ tipo: r.tipo, custo: r.custo })) : [],
-                    bonus: b.bonus && typeof b.bonus === 'object' ? { ...b.bonus } : {},
-                    pct: b.pct, minutos: b.minutos,
+                    oficiais: Array.isArray(b.oficiais)
+                      ? b.oficiais.map((x) => ({ id: String(x.login || x.slug || '').toLowerCase(), nome: x.nome || '', ativo: !!x.ativo })).filter((x) => x.id)
+                      : ant.oficiais,
+                    recompensas: Array.isArray(b.recompensas) ? b.recompensas.map((r) => ({ tipo: r.tipo, custo: r.custo })) : (ant ? ant.recompensas : []),
+                    bonus: b.bonus && typeof b.bonus === 'object' ? { ...b.bonus } : (ant && !('bonus' in b) ? ant.bonus : {}),
+                    pct: 'pct' in b ? b.pct : ant && ant.pct, minutos: 'minutos' in b ? b.minutos : ant && ant.minutos,
+                    login: typeof b.login === 'string' ? b.login : '',
+                    vinculado: typeof b.vinculado === 'boolean' ? b.vinculado : !!b.login,
                   };
                 }
               } catch {}
@@ -336,7 +394,7 @@ contextBridge.executeInMainWorld({
                     tag: String(p.guildTag || ''), guild: String(p.guildNome || ''), vip: !!p.vip };
                   if (!nossos.perfis.has(kNick) && pvp.avulsoPedido !== kNick) return;
                 }
-                // Consulta avulsa (o time de outro jogador, no Planejador): fica à parte, fora do meta do top 50.
+                // Consulta avulsa (o time de outro jogador, no Planejador): fica à parte, fora do meta do top 100.
                 if (kNick && pvp.avulsoPedido === kNick) pvp.avulso = { nick: String(p.nick), em: Date.now(), time: slimTime(p.pvpTime) };
                 else if (kNick && nossos.perfis.has(kNick)) pvp.perfis[String(p.nick)] = { em: Date.now(), time: slimTime(p.pvpTime), chaves: Object.keys(p).slice(0, 40) };
               } catch {}
@@ -460,8 +518,8 @@ contextBridge.executeInMainWorld({
     // Os mesmos números da ficha do jogo (ginasios.mjs): PvP = poderNoGinasio, PvE = poderNoNivel — e a comparação contra
     // quem importa de verdade, não contra "todas as espécies":
     //  · PvP: o pokémon (com o IV, a qualidade, a potência, o refino, o TM e o shiny DELE) na MELHOR forma que alcança
-    //    (evolução ou Mega), no level do meio do top 50 do PvP, contra o poder no PvP de CADA pokémon que o top 50 usa de
-    //    verdade (no level deles) → "mais forte que X% dos pokémon do top 50".
+    //    (evolução ou Mega), no level do meio do top 100 do PvP, contra o poder no PvP de CADA pokémon que o top 100 usa de
+    //    verdade (no level deles) → "mais forte que X% dos pokémon do top 100".
     //  · PvE: o poder no PvE na melhor forma, no level do SEU pokémon em campo, ÷ o poder do seu pokémon em campo →
     //    "farma N× o seu" (no mesmo level: a diferença é só espécie, IV, qualidade, potência e shiny).
     const formasDoScore = (esp, map, ram) => {
@@ -514,7 +572,7 @@ contextBridge.executeInMainWorld({
       const meta = (ctx && Array.isArray(ctx.meta) ? ctx.meta : []).filter((k) => k && k.speciesId != null && k.ivs && Number(k.level) > 0);
       const formas = formasDoScore(esp, map, ram);
       const out = { pvp: null, pve: null };
-      // PvP contra o top 50 de verdade (a régua só é refeita quando a leitura do top 50 muda).
+      // PvP contra o top 100 de verdade (a régua só é refeita quando a leitura do top 100 muda).
       if (meta.length >= 10) {
         const chave = `${meta.length}|${meta[0].speciesId}|${meta[meta.length - 1].speciesId}|${meta[0].level}`;
         if (reguaPvp.chave !== chave) {
@@ -707,6 +765,43 @@ contextBridge.executeInMainWorld({
     // Bônus contra o escolhido, nas hunts do Mapa: Dano +10–50%, Defensivo −10–50%, Capture Boost +2–10% e Spawn +1–5 dele
     // em cada onda. A conta: para Dano e Spawn, vale o pokémon da hunt que rende mais XP para você (o ranking da Melhor
     // hunt); para Captura, o que você nunca capturou; para Defensivo, o da hunt boa com mais risco de poção.
+    // 🧿 Regiões da Prey: em quais marcar para ter mais chance de vir um pokémon bom (o que está numa hunt sua que rende
+    // pelo menos 90% da melhor: com Spawn ou Dano, ele passa a melhor). O jogo sorteia os 9 por igual entre os pokémon
+    // das regiões marcadas (no mínimo 2). A lista de cada região é a das hunts do Mapa daquela região (fora a Outland).
+    function preyRegioes(huntsDe, melhorXp, mp) {
+      const NOMES = (mp && mp.PREY_REGIOES) || ['kanto', 'johto', 'hoenn', 'sinnoh', 'unova', 'kalos', 'alola', 'galar', 'paldea'];
+      const MIN = (mp && mp.PREY_REGIOES_MIN) || 2, K = (mp && mp.PREY_OPCOES) || 9;
+      const pool = new Map(NOMES.map((r) => [r, new Set()]));
+      for (const h of jogo.hunts || []) {
+        if (!Array.isArray(h.especies) || String(h.area || '').toLowerCase() === 'outland') continue;
+        const r = String(REGIOES[regiaoDe(h)][0]).toLowerCase();
+        if (pool.has(r)) for (const e of h.especies) pool.get(r).add(Number(e.pokeId));
+      }
+      const bons = new Set();
+      for (const s of new Set([...pool.values()].flatMap((x) => [...x]))) { const hh = huntsDe(s)[0]; if (hh && melhorXp && hh.xpH / melhorXp >= 0.9) bons.add(s); }
+      const comb = (n, k) => { if (k < 0 || k > n) return 0; let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i; return r; };
+      const chance = (regs) => {
+        const ids = new Set(regs.flatMap((r) => [...pool.get(r)]));
+        const N = ids.size, B = [...ids].filter((x) => bons.has(x)).length;
+        if (!N || !B) return { chance: 0, N, B };
+        return { chance: N <= K ? 1 : 1 - comb(N - B, K) / comb(N, K), N, B };
+      };
+      const usaveis = NOMES.filter((r) => pool.get(r).size);
+      let melhor = null;
+      for (let m = 1; m < (1 << usaveis.length); m++) {
+        const regs = usaveis.filter((_, i) => m & (1 << i));
+        if (regs.length < MIN) continue;
+        const c = chance(regs);
+        if (!melhor || c.chance > melhor.chance + 1e-9 || (Math.abs(c.chance - melhor.chance) < 1e-9 && regs.length < melhor.regioes.length)) melhor = { regioes: regs, ...c };
+      }
+      const porRegiao = NOMES.map((r) => ({ regiao: r, total: pool.get(r).size, bons: [...pool.get(r)].filter((x) => bons.has(x)).length }));
+      const marcadas = (Array.isArray(jogo.eu.preyRegioes) ? jogo.eu.preyRegioes : []).map((x) => (Array.isArray(x) ? x.map(String) : null));
+      return {
+        recomendadas: melhor ? melhor.regioes : [], chance: melhor ? Math.round(melhor.chance * 100) : 0, bons: melhor ? melhor.B : 0, total: melhor ? melhor.N : 0,
+        todas: chance(usaveis.length ? usaveis : NOMES).chance ? Math.round(chance(usaveis).chance * 100) : 0,
+        porRegiao, marcadas: marcadas.map((m) => (m ? { regioes: m, chance: Math.round(chance(m.filter((r) => pool.has(r))).chance * 100) } : null)),
+      };
+    }
     async function pvePrey() {
       const { map } = await catalogoNota();
       let mp = null; try { mp = await import('/shared/prey.mjs'); } catch {}
@@ -738,19 +833,29 @@ contextBridge.executeInMainWorld({
           else if (bonus === 'defesa') { nota = pct * (1 + (h ? h.risco / 100 : 0)); porque = h ? `${h.nome}: risco de poção ${h.risco}%` : 'não aparece numa hunt que você já libera'; }
           // Spawn: +N dele em cada onda. Numa hunt onde o tempo é a caminhada (o normal), N a mais por onda ≈ N/bando a mais de abates.
           const ganho = bonus === 'spawn' && h ? Math.min(100, Math.round((v / Math.max(3, h.especies > 3 ? 5 : 4)) * 100)) : bonus === 'dano' && h ? Math.round(v * 0.3) : null;
-          return { pokeId: pid, nome: (map.get(Number(pid)) || {}).name || `#${pid}`, hunt: h ? { nome: h.nome, nivel: h.nivel, xpH: h.xpH } : null, pct: Math.round(pct * 100), nota, porque, ganho, capturado: capturado(pid) };
+          // Comparado com a sua melhor hunt (o "+17%" / "−78%" da cartela): caçando onde ele está, já com o bônus da cartela.
+          const comBonus = h ? pct * (1 + (bonus === 'spawn' || bonus === 'dano' ? (ganho || 0) / 100 : 0)) : 0;
+          const vsMelhor = h && melhorXp ? Math.round((comBonus - 1) * 100) : null;
+          // "Fraco" (como na ferramenta do Toddy): os tipos que batem forte nele. E, fora das suas hunts, o nível que libera.
+          const tiposPk = tiposDe(map.get(Number(pid)) || {});
+          const fracos = Object.keys(jogo.tabelaTipos || {}).filter((tp) => tiposPk.length && fxTipo(tp, tiposPk) >= 2).slice(0, 5);
+          const travas = h ? [] : (jogo.hunts || []).filter((hh) => Array.isArray(hh.especies) && String(hh.area || '').toLowerCase() !== 'outland' && hh.especies.some((e) => Number(e.pokeId) === Number(pid))).map((hh) => Number(hh.nivel) || 0);
+          const trava = travas.length ? Math.min(...travas) : null;
+          return { pokeId: pid, nome: (map.get(Number(pid)) || {}).name || `#${pid}`, tipos: tiposPk, fracos, trava, hunt: h ? { nome: h.nome, nivel: h.nivel, xpH: h.xpH } : null, pct: Math.round(pct * 100), vsMelhor, nota, porque, ganho, capturado: capturado(pid) };
         });
         const ord = opcoes.slice().sort((a, b) => b.nota - a.nota);
         const rec = ord[0] && ord[0].nota > 0 ? ord[0] : null;
+        const marcadas = Array.isArray(jogo.eu.preyRegioes) && Array.isArray(jogo.eu.preyRegioes[i]) ? jogo.eu.preyRegioes[i].map(String) : null;
         // Roletar de novo? Só quando o bônus/estrela é fraco e o preço é pequeno perto das suas coins.
         const gold = Number(jogo.eu.gold) || 0, n = Array.isArray(c.n) ? c.n : [0, 0, 0];
         const dicas = [];
         if (bonus && est <= 2 && gold > custo(n[2]) * 50) dicas.push(`⭐ Estrelas ${est}/5: roletar as estrelas custa ${custo(n[2]).toLocaleString('pt-BR')} coins (dobra a cada vez). Vale tentar 1 vez.`);
         if (bonus === 'defesa' || (bonus === 'captura' && opcoes.every((o) => o.capturado))) dicas.push(`🎲 ${bonus === 'defesa' ? 'Defensivo quase não muda o XP' : 'Capture Boost em quem você já tem rende pouco'}: roletar o bônus custa ${custo(n[1]).toLocaleString('pt-BR')} coins (Spawn e Dano são os que mais aumentam o XP).`);
         if (rec && !rec.hunt && (bonus === 'spawn' || bonus === 'dano')) dicas.push('🗺️ Nenhum dos 9 está numa hunt boa para você: roletar a lista dos 9 pode trazer o da sua hunt.');
-        cartelas.push({ cartela: i, bonus, est, valor: v, escolhido: c.pk != null ? Number(c.pk) : null, escolhidoNome: c.pk != null ? ((map.get(Number(c.pk)) || {}).name || `#${c.pk}`) : null, opcoes: ord, recomendado: rec, dicas, custos: n.map(custo) });
+        cartelas.push({ cartela: i, bonus, est, valor: v, escolhido: c.pk != null ? Number(c.pk) : null, escolhidoNome: c.pk != null ? ((map.get(Number(c.pk)) || {}).name || `#${c.pk}`) : null, opcoes, recomendado: rec, dicas, custos: n.map(custo), marcadas });
       }
-      return { pronto: true, temPrey: !!prey, liberadas, melhor: rk && rk.top && rk.top[0] ? { nome: rk.top[0].nome, xpH: rk.top[0].xpH } : null, cartelas };
+      const regioes = preyRegioes(huntsDe, melhorXp, mp);
+      return { pronto: true, temPrey: !!prey, liberadas, gold: Number(jogo.eu.gold) || 0, melhor: rk && rk.top && rk.top[0] ? { nome: rk.top[0].nome, xpH: rk.top[0].xpH } : null, cartelas, regioes };
     }
     // ---- 📖 BESTIÁRIO: dano extra contra cada tipagem pelos seus abates (25 mil, 150 mil e 500 mil por espécie) ----
     async function pveBestiario() {
@@ -1042,7 +1147,7 @@ contextBridge.executeInMainWorld({
         const fisico = (Number(c.baseAtk) || 0) >= (Number(c.baseSpAtk) || 0);
         const r0 = { pokeId: c.pokeId, nome: c.name, tipos: t, stats: statsBase(c), bst: bst(c), ataque: Math.max(Number(c.baseAtk) || 0, Number(c.baseSpAtk) || 0), fisico, x25, x55, sc: Math.round(sc * 100) / 100, huntsAlvo: alvo.length, mega };
         if (metaW) {
-          // Contra os times do top 50: em quantos ela bate forte (×2+) e quantos batem forte nela.
+          // Contra os times do top 100: em quantos ela bate forte (×2+) e quantos batem forte nela.
           let vant = 0, risco = 0;
           for (const m of metaT) { if (xPvp(t, m.t) >= 2) vant += m.w; if (xPvp(m.t, t) >= 2) risco += m.w; }
           r0.pvpVant = Math.round((vant / metaW) * 100); r0.pvpRisco = Math.round((risco / metaW) * 100);
@@ -1076,7 +1181,7 @@ contextBridge.executeInMainWorld({
     //   × chance de shiny (com Lure e os bônus da live) × chance da bola fechar.
     // · A chance da bola fechar depende do ESTÁGIO da evolução (1º estágio fecha mais) e da bola.
     // · Valor: vendas de shiny da espécie na Tabela de preços (Nv baixo, como sai da captura), 1 consulta a cada
-    //   1,5 s, escondida do jogo e guardada 45 min. PvP: uso da linha no top 50 + vantagem de tipo da forma final.
+    //   1,5 s, escondida do jogo e guardada 45 min. PvP: uso da linha no top 100 + vantagem de tipo da forma final.
     //   PvE: em quantas das suas próximas hunts a forma final tira ×5,5.
     const shinyPrecoCache = new Map(); // `${nome}|${moeda}` -> { em, v }
     let shinyBuscando = false;
@@ -1168,7 +1273,7 @@ contextBridge.executeInMainWorld({
           anda(esp, 0);
           return { ids, fim };
         };
-        // Força de verdade no PvP: o duelo do jogo contra os times do top 50 (os "candidatos" da aba PvP, com as
+        // Força de verdade no PvP: o duelo do jogo contra os times do top 100 (os "candidatos" da aba PvP, com as
         // Megas). A linha inteira conta: base, evoluções e a Mega da forma final (ex.: Mawile → Mega Mawile).
         const forca = new Map((Array.isArray(o.forca) ? o.forca : []).map((f) => [Number(f.id), Number(f.win) || 0]));
         const megasDe = (c) => [...map.values()].filter((m2) => m2 && m2.name && (m2.name === `Mega ${c.name}` || m2.name.startsWith(`Mega ${c.name} `)));
@@ -1354,7 +1459,7 @@ contextBridge.executeInMainWorld({
     // ---- TIER LIST (PvP e PvE): a parte do JOGO ----
     // PvE: em quantas hunts do jogo (todas, menos a Outland) a espécie tira ×5,5 e ×2,5 com os tipos dela, e o ataque
     // base (o maior entre físico e especial). Devolve também nome, tipos e se é lendária/Mega das ids pedidas (as da
-    // lista da staff), para o app juntar com o duelo contra o top 50 e o Tracker.
+    // lista da staff), para o app juntar com o duelo contra o top 100 e o Tracker.
     async function tierDados(ids, meta) {
       if (!jogo.hunts || !jogo.tabelaTipos) return { pronto: false };
       const { map } = await catalogoNota();
@@ -1657,6 +1762,92 @@ contextBridge.executeInMainWorld({
       for (const r of (b && b.RARIDADES_BICICLETA) || []) { const v = Number(r && r.velocidade); if (r && r.id && Number.isFinite(v) && v >= 0) VEL_BIKE[r.id] = v; }
     }).catch(() => {});
     const tiposDe = (c) => [c && c.type1, c && c.type2].filter((x) => x && x !== 'NONE').map((x) => String(x).toUpperCase());
+
+    // 🗼 TORRE ETERNA no PvE (04/12/2026, o dono: "tira a torre do trader e coloca no PvE"). As regras vêm dos PRÓPRIOS
+    // arquivos do jogo (/shared/torre.mjs e torre-dados.mjs, como bicicletas e pvp-tabuleiro): nível de cada andar, rotação
+    // do dia, XP (×5; chefe ×10), vida do chefe, cura/reviver/AoE dos chefes, bônus do andar comum, drops e custo em Boss
+    // Token. Quando o jogo muda uma regra, o app muda junto, sem versão nova. Só lê e mostra: não sobe sozinho.
+    let modTorre = null;
+    const torreMods = () => (modTorre || (modTorre = Promise.all([import('/shared/torre.mjs'), import('/shared/torre-dados.mjs')]).catch((e) => { modTorre = null; throw e; })));
+    const torreFx = (atk, defs) => defs.reduce((m, d) => m * ((jogo.tabelaTipos && jogo.tabelaTipos[atk] && jogo.tabelaTipos[atk][d] != null) ? jogo.tabelaTipos[atk][d] : 1), 1);
+    const torreX = (atks, defs) => { const a = jogo.amp || 1.5; return Math.max(0, ...atks.map((t) => { const x = torreFx(t, defs); return x > 1 ? 1 + (x - 1) * a : x < 1 ? x / a : 1; })); };
+    async function pveTorre(arg) {
+      const [T, Dd] = await torreMods();
+      const { map } = await catalogoNota();
+      const rot = Dd.ROTACOES_TORRE || [], topo = Dd.ANDAR_100_TORRE || {}, trocas = Dd.TROCAS_UB_TORRE || [];
+      if (!rot.length) throw Error('formato novo do arquivo da Torre');
+      const agora = Date.now(), hoje = T.chaveDoDiaTorre(agora);
+      const dias = [];
+      for (let k = 0; k < 7; k++) { const dia = T.chaveDoDiaTorre(agora + k * 864e5); const r = T.rotacaoDaChave(dia); if (!dias.some((x) => x.dia === dia)) dias.push({ dia, rotacao: r, nome: T.nomeDaRotacao(r) }); }
+      const dia = arg && dias.some((x) => x.dia === arg.dia) ? arg.dia : hoje;
+      const rotN = T.rotacaoDaChave(dia), R = rot[rotN - 1];
+      const nomeDe = (id) => ((map.get(Number(id)) || {}).name) || `#${id}`;
+      const tiposId = (id) => tiposDe(map.get(Number(id)) || {});
+      const troca = (andar, id) => { const x = trocas.find((y) => y.rotacao === rotN && y.andar === andar && y.de === nomeDe(id)); return x ? x.pokeId : id; };
+      // Os seus pokémon: o mais alto de cada espécie, com os tipos e o TM elemental.
+      const por = new Map();
+      for (const k of jogo.pks.values()) { const c = map.get(k.speciesId); if (!c) continue; const cur = por.get(k.speciesId); if (!cur || k.level > cur.level) por.set(k.speciesId, { speciesId: k.speciesId, nome: c.name, level: Number(k.level) || 0, shiny: !!k.shiny, atks: [...new Set([...tiposDe(c), k.el || k.tmElemental].filter(Boolean))] }); }
+      const meus = [...por.values()].sort((a, b) => b.level - a.level);
+      const TIPOS = Object.keys(jogo.tabelaTipos || {});
+      const N = T.TORRE_ANDARES || 100;
+      const pesoChefe = (Number(T.MULT_HP_CHEFE) || 2) + 1; // o chefe tem mais vida: pesa mais na conta do forte contra
+      const andares = [];
+      for (let a = 1; a <= N; a++) {
+        const nivel = T.nivelDoAndar(a);
+        const tp = T.tipoDoAndar(a);
+        let ids, chefes = [], tipo, tema = null, qtd = T.quantidadeDoAndar(a);
+        if (tp === 'topo') { tipo = 'topo'; chefes = [topo.pokeId]; ids = chefes; qtd = 1; }
+        else if (tp === 'lendario') { const c = R.chefes[a] || {}; tipo = 'chefe'; chefes = [c.lendario, c.segundo].filter((x) => x != null).map((x) => troca(a, x)); ids = [...chefes, ...(c.acompanhantes || []).map((x) => troca(a, x))]; tema = c.tema || null; qtd = chefes.length + qtd; }
+        else { const c = R.andares[a] || {}; tipo = 'comum'; ids = (c.especies || []).map(Number); }
+        const esp = ids.map((id) => ({ id, nome: nomeDe(id), tipos: tiposId(id), chefe: chefes.includes(id) }));
+        const media = (atks) => { let s = 0, w = 0; for (const e of esp) { if (!e.tipos.length) continue; const p = e.chefe ? pesoChefe : 1; s += torreX(atks, e.tipos) * p; w += p; } return w ? s / w : 1; };
+        const fortes = TIPOS.map((t) => ({ t, x: media([t]) })).filter((x) => x.x > 1.05).sort((x, y) => y.x - x.x).slice(0, 4).map((x) => ({ t: x.t, x: Math.round(x.x * 100) / 100 }));
+        const evitar = TIPOS.map((t) => ({ t, x: media([t]) })).filter((x) => x.x < 0.95).sort((x, y) => x.x - y.x).slice(0, 3).map((x) => ({ t: x.t, x: Math.round(x.x * 100) / 100 }));
+        andares.push({ andar: a, nivel, tipo, tema, qtd, esp, fortes, evitar, _media: media });
+      }
+      // Time sugerido por faixa: 5 dos seus (os 40 mais altos), escolhidos um a um pelo que mais soma de vantagem nos andares
+      // da faixa (vale o melhor do time em cada andar), e o nível conta: abaixo do nível do andar rende menos.
+      const cand = meus.slice(0, 40);
+      const FAIXAS = [[1, 30], [31, 60], [61, 99], [100, 100]];
+      const cache = new Map();
+      const xDe = (m, an) => { const k = `${m.speciesId}:${an.andar}`; if (!cache.has(k)) cache.set(k, an._media(m.atks)); return cache.get(k); };
+      const peso = (m, an) => Math.min(1, m.level / Math.max(1, an.nivel));
+      const times = FAIXAS.map(([de, ate]) => {
+        const fx = andares.filter((x) => x.andar >= de && x.andar <= ate); const time = [];
+        for (let n = 0; n < 5 && cand.length; n++) {
+          let best = null;
+          for (const m of cand) { if (time.includes(m)) continue; let s = 0; for (const an of fx) s += Math.max(0, ...[...time, m].map((q) => xDe(q, an) * peso(q, an))); if (!best || s > best.s) best = { m, s }; }
+          if (!best) break; time.push(best.m);
+        }
+        const md = fx.length ? fx.reduce((s, an) => s + Math.max(0, ...time.map((q) => xDe(q, an))), 0) / fx.length : 0;
+        return { de, ate, media: Math.round(md * 100) / 100, time: time.map((m) => ({ nome: m.nome, speciesId: m.speciesId, level: m.level, shiny: m.shiny, atks: m.atks })) };
+      });
+      // Até onde dá: o nível do seu time (a média dos 5 mais altos) contra o nível de cada andar.
+      const top5 = meus.slice(0, 5); const nivelTime = top5.length ? Math.round(top5.reduce((s, m) => s + m.level, 0) / top5.length) : 0;
+      let ultimo = 0; for (const an of andares) if (an.nivel <= nivelTime) ultimo = an.andar;
+      const ALVOS = T.TORRE_ALVOS || [10, 20, 30, 40, 50, 60, 100];
+      const alvo = [...ALVOS].reverse().find((x) => x <= ultimo) || null;
+      const tokens = Number((jogo.eu.items || {})[T.TORRE_TOKEN_ID || 70000]) || 0;
+      for (const an of andares) {
+        an.meu = null;
+        for (const m of meus.slice(0, 60)) { const x = xDe(m, an); if (!an.meu || x > an.meu.x + 1e-9 || (Math.abs(x - an.meu.x) < 1e-9 && m.level > an.meu.level)) an.meu = { nome: m.nome, level: m.level, x }; }
+        if (an.meu) an.meu.x = Math.round(an.meu.x * 100) / 100;
+        an.alcanca = an.nivel <= nivelTime; delete an._media;
+      }
+      const drops = {}; for (const [k, v] of Object.entries(T.CHANCES_DROP_TORRE || {})) drops[k] = { ...v };
+      const itens = {}; for (const [k, v] of Object.entries(T.ITENS_DROP_TORRE || {})) itens[k] = v && v.nome;
+      // As regras de agora, do próprio jogo (o quadro "Regras da Torre" da tela).
+      const regras = {
+        xp: T.MULT_XP_TORRE, xpChefe: T.MULT_XP_CHEFE, hpChefe: T.MULT_HP_CHEFE, cura: T.TORRE_CURA_PCT, revive: T.TORRE_REVIVE_PCT,
+        aoe: T.TORRE_AOE_RAIO != null ? 2 * T.TORRE_AOE_RAIO + 1 : null, dano: T.TORRE_BONUS_DANO_PCT, defesa: T.TORRE_BONUS_DEFESA_PCT,
+        captura: T.TORRE_BONUS_CAPTURA_PCT,
+        escolhaChefeS: T.TORRE_ESCOLHA_MS ? Math.round(T.TORRE_ESCOLHA_MS.chefe / 1000) : null,
+        escolhaComumS: T.TORRE_ESCOLHA_MS ? Math.round(T.TORRE_ESCOLHA_MS.comum / 1000) : null,
+        padraoChefe: T.ESCOLHA_PADRAO_TORRE && T.ESCOLHA_PADRAO_TORRE.chefe, padraoComum: T.ESCOLHA_PADRAO_TORRE && T.ESCOLHA_PADRAO_TORRE.comum,
+        custos: (T.CUSTOS_TORRE || []).map((c) => ({ alvo: c.alvo, custo: c.custo })),
+      };
+      return { ok: true, dia, hoje, rotacao: rotN, nome: T.nomeDaRotacao(rotN), dias, andares, times, nivelTime, ultimo, alvo, custoAlvo: alvo ? T.custoDaTorre(alvo) : null, tokens, drops, itens, regras, viradaEm: T.proximaViradaTorre(agora) };
+    }
     let modTab = null;
     const tabuleiro = () => (modTab || (modTab = import('/shared/pvp-tabuleiro.mjs').catch(() => null)));
 
@@ -1742,11 +1933,68 @@ contextBridge.executeInMainWorld({
         const P = pks[pkId] || (pks[pkId] = { ms: 0, ab: 0, xp: 0, gold: 0 });
         P.ms += agora.ms - p.ms; P.ab += agora.ab - p.ab;
         P.xp += Math.max(0, agora.xp - p.xp); P.gold += Math.max(0, agora.gold - p.gold);
-        // 6.72: XP medido sem o bônus da hora (evento, boosts mudam): na comparação multiplica pelo bônus de agora
-        P.xpN = (P.xpN || 0) + Math.max(0, agora.xp - p.xp) / Math.max(0.01, (bonusXp && bonusXp.tr) || 1); P.msN = (P.msN || 0) + (agora.ms - p.ms);
+        // 0.3.83: o XP medido SEM o bônus de XP daquela hora, para comparar hunts medidas com boosts diferentes.
+        // É ele que manda na tabela "Mais XP por hora" quando a hunt já tem 10+ min medidos com este pokémon.
+        const bxAgora = bonusXp && bonusXp.tr > 0 ? bonusXp.tr : 1;
+        P.msN = (P.msN || 0) + (agora.ms - p.ms);
+        P.xpN = (P.xpN || 0) + Math.max(0, agora.xp - p.xp) / bxAgora;
+        P.goldN = (P.goldN || 0) + Math.max(0, agora.gold - p.gold);
         salvarMedido(true);
       }
       ultimaSessao = agora;
+    }
+
+    // Placar real desta hunt com este pokémon, se já tem 10+ min: XP/h sem bônus, ouro/h e minutos medidos.
+    function medidaReal(slug, pkId) {
+      const P = slug && medido[slug] && medido[slug].pk && medido[slug].pk[pkId];
+      if (!P || !(P.msN >= MEDIDO_MIN_MS) || !(P.xpN > 0)) return null;
+      const h = P.msN / 3600000;
+      return { xpBaseH: P.xpN / h, goldH: (P.goldN || 0) / h, min: Math.round(P.msN / 60000) };
+    }
+    // Quantas hunts já têm medida real com o pokémon em campo (vai na chave: quando uma completa 10 min, recalcula).
+    function qtdMedidas(pkId) {
+      let n = 0;
+      for (const s of Object.keys(medido)) if (medidaReal(s, pkId)) n++;
+      return n;
+    }
+    // Troca a estimativa pelo placar real nas hunts já medidas (XP × o bônus de AGORA). Quem chama reordena.
+    function aplicarMedidas(lista, pkId, bxAgora) {
+      for (const h of lista) {
+        const m = medidaReal(h.slug, pkId);
+        if (!m) continue;
+        const fOuro = h.goldH > 0 ? m.goldH / h.goldH : 1;
+        h.xpEst = h.xpH;
+        h.xpH = Math.round(m.xpBaseH * (bxAgora > 0 ? bxAgora : 1));
+        h.goldLiq = Math.round((h.goldLiq || 0) * fOuro); // o desconto da poção fica igual
+        h.goldH = Math.round(m.goldH);
+        h.medidoMin = m.min;
+        h.real = true;
+      }
+    }
+
+    // ACERTO PELO QUE A CONTA MEDIU (o dono, 07/12/2026: o /hunt dava Torterra 7 bi e Gabite 6 bi; o app dava Gabite +15%).
+    // Com o /hunt ligado, o app pegava o número dele, somava a bicicleta (a comum dobra a caminhada: Gabite, que mata
+    // na hora, ia a ~2.500 abates/h) e IGNORAVA o ritmo medido nas hunts (Torterra: 759/h de verdade com a bike).
+    // Agora, como no cálculo próprio: hunt com 10+ min e 20+ abates com este pokémon usa os abates/h medidos; as outras
+    // levam o acerto medido ÷ previsto (mediana, 0,5–1,3) e nunca passam do teto da onda (3,9 s por abate a pé, a
+    // bike divide) nem do melhor ritmo que a conta já mediu. O XP por abate continua o da conta (× bônus de agora).
+    function calibrarRitmo(lista, medidas, vel) {
+      const med = new Map();
+      for (const h of lista) { const m = h.slug && medidas[h.slug]; if (m && m.ms >= MEDIDO_MIN_MS && m.ab >= 20) med.set(h, m.ab / (m.ms / 3600000)); }
+      const razoes = [...med.entries()].filter(([h]) => h.kph > 0).map(([h, k]) => k / h.kph);
+      const fm = mediana(razoes);
+      const fator = fm ? Math.min(1.3, Math.max(0.5, fm)) : 1;
+      const teto = Math.max(3600000 / (PISO_PADRAO_MS / (1 + (vel || 0))), ...med.values());
+      for (const h of lista) {
+        if (!(h.kph > 0)) continue;
+        const k = med.has(h) ? med.get(h) : Math.min(teto, h.kph * fator);
+        const f = k / h.kph;
+        h.kph = Math.round(k);
+        for (const c of ['xpH', 'xpPkH', 'goldH', 'goldLiq']) if (h[c] != null) h[c] = Math.round(h[c] * f);
+        if (med.has(h)) { const m = medidas[h.slug]; h.medidoMin = Math.round(m.ms / 60000); }
+        else if (k >= teto - 0.5) h.teto = true;
+      }
+      return { fator: Math.round(fator * 100) / 100, n: med.size, teto: Math.round(teto) };
     }
 
     // Dano por segundo do pokémon contra uma espécie, simulando a escolha de golpe da IA por 3 minutos.
@@ -1782,8 +2030,8 @@ contextBridge.executeInMainWorld({
     }
 
     // MELHOR HUNT PELO /hunt: quando a extensão /hunt está ligada nesta conta, a referência é o MOTOR DELA (o mesmo
-    // cálculo da tabela "Onde caçar?", com o pokémon em campo, os bônus, o Dia Sazonal e o AoE dela). O Idleterino só
-    // acrescenta o que o /hunt não conta: a BICICLETA (ele calcula a pé). A bike encurta só a caminhada de cada abate,
+    // cálculo da tabela "Onde caçar?", com o pokémon em campo, os bônus, o Dia Sazonal e o AoE dela). O Idleterino
+    // acerta pelo ritmo que a conta mediu e só põe a BICICLETA quando o /hunt calculou a pé (o novo já anda de bike). A bike encurta só a caminhada de cada abate,
     // com as mesmas constantes do /hunt (caminhada = 83% do tempo do mapa, piso 1,41 s, que cai com a luta).
     async function huntRankPeloHunt(opts) {
       const PIH = window.__pokeidleHunt;
@@ -1812,6 +2060,12 @@ contextBridge.executeInMainWorld({
       const rar = eu.bicicleta && (eu.bicicleta.equipadaRar || null);
       const vel = opts && opts.vel != null ? Math.max(0, Number(opts.vel) || 0) : (VEL_BIKE[rar] || 0);   // opts.vel: simular outra bicicleta (aba Farm)
       const aoe = !!pk.tmAoe;
+      // BIKE EM DOBRO (07/12/2026): o /hunt novo já anda de bicicleta (engine.analisar usa a equipada do estado:
+      // "de bicicleta Comum (+100% de velocidade na hunt)" no rodapé dele). O app somava a bike de novo por cima e o
+      // Gabite, que mata na hora, passava a Torterra. Só acrescenta a bike quando o motor do /hunt não sabe dela.
+      const huntComBike = !!(I.bikeDoJogador || I.mapaComBike || (r && 'bike' in r));
+      const velHunt = huntComBike && r && r.bike ? Number(r.bike.velocidade) || 0 : 0;
+      const mapaDo = (h0) => { const mp = I.tempoDoMapa(h0, ctx.ritmo, ctx.mapaVisto); return velHunt > 0 && I.mapaComBike ? I.mapaComBike(mp, velHunt) : mp; };
       const porGolpe = aoe ? (M.aoeAlvosPorGolpe || 2) : 1;
       const atualSlug = eu.huntSlug || (eu.hunt && eu.hunt.slug) || huntAtualSlug();
       const nomeReg = (x) => (x && typeof x === 'object' ? x.rotulo || x.nome || x.id : x) || null;
@@ -1828,7 +2082,7 @@ contextBridge.executeInMainWorld({
           const faixa = M.aoeAlvosFaixa || [1.5, 3];
           const novo = Math.min(faixa[1], Math.max(faixa[0], bandoMed));
           if (Math.abs(novo - porGolpe) > 0.05) {
-            const mp0 = I.tempoDoMapa(l.hunt, ctx.ritmo, ctx.mapaVisto);
+            const mp0 = mapaDo(l.hunt); // no mesmo passo (a pé ou de bike) do número do /hunt
             const t = Number(l.ttk);
             const porAbate = (k) => I.tempoMorto(mp0.sAoe, t / k) + t / k;
             const uptime = l.kph / (3600 / porAbate(porGolpe)); // o /hunt já desconta as mortes: mantém
@@ -1836,8 +2090,8 @@ contextBridge.executeInMainWorld({
             pg = novo;
           }
         }
-        // Bicicleta: só a caminhada encolhe.
-        if (vel > 0 && I.tempoDoMapa && l.hunt) {
+        // Bicicleta: só a caminhada encolhe (só quando o /hunt calculou a pé).
+        if (vel > 0 && !huntComBike && I.tempoDoMapa && l.hunt) {
           const mp = I.tempoDoMapa(l.hunt, ctx.ritmo, ctx.mapaVisto);
           const sB = aoe ? mp.sAoe : mp.s;
           const F = (Number(l.ttk) || 0) / pg;
@@ -1866,15 +2120,17 @@ contextBridge.executeInMainWorld({
           teto: false, lenta: !!(l.aoe && l.aoe.estimado) && bandoMed == null, bando: Math.round(pg * 10) / 10, bandoMedido: bandoMed != null ? Math.round(bandoMed * 10) / 10 : null,
           xpHEstimado: Math.round((l.xpTreinadorH || 0) * f), xpHMedido });
       }
-      // 6.72: com medida, o XP/h da hunt é o medido (a estimativa fica em xpHEstimado)
-      for (const h of out) if (h.xpHMedido > 0) h.xpH = h.xpHMedido;
+      try { medirSessao(atualSlug, pk.id); } catch {}
+      const medidas = {}; for (const [slug, M0] of Object.entries(medido)) if (M0 && M0.pk && M0.pk[pk.id]) medidas[slug] = M0.pk[pk.id];
+      const cal = calibrarRitmo(out, medidas, vel);
+      aplicarMedidas(out, pk.id, bonusXp ? bonusXp.tr : 1); // hunt já medida (10+ min com ele): vale o placar real
       out.sort((a, b) => b.xpH - a.xpH);
       const atualEst = out.find((h) => h.slug && h.slug === atualSlug) || null;
       const tipos = [...new Set([...(pk.tipos || []), pk.tmElemental ? String(pk.tmElemental).toUpperCase() : null].filter(Boolean))];
       return {
         pronto: true, fonte: 'hunt', L: Number(eu.level) || 0, pokemon: (r.especie && r.especie.name) || pk.nome || '?', tipos, aoe, bike: rar, vel,
         bonus: r.bonusXp && r.bonusXp.treinador ? r.bonusXp.treinador : 1, tipoDia, seuDoDia: !!(tipoDia && tipos.includes(tipoDia)),
-        calibrado: 0, ritmo: 0, top: out.slice(0, 8), atual: atualSlug, atualEst,
+        calibrado: cal.n, fator: cal.fator, tetoKph: cal.teto, reais: out.filter((h) => h.real).length, ritmo: 0, top: out.slice(0, 8), atual: atualSlug, atualEst,
         topOuro: [...out].sort((a, b) => b.goldLiq - a.goldLiq).slice(0, 8),
         todas: opts && opts.todas ? out.map((h) => ({ slug: h.slug, nome: h.nome, nivel: h.nivel, kph: h.kph, xpH: h.xpH, goldH: h.goldLiq })) : undefined,
       };
@@ -1895,7 +2151,7 @@ contextBridge.executeInMainWorld({
       const b = jogo.eu.bicicleta;
       return [jogo.eu.activeId, act ? Math.floor((Number(act.level) || 0) / 25) : 0, (act && act.el) || '', huntAtualSlug() || '', (b && b.equipadaRar) || '',
         bonusXp ? Math.round(bonusXp.tr * 100) : 100, JSON.stringify(jogo.eu.diaSazonal == null ? null : jogo.eu.diaSazonal), Math.floor((Number(jogo.eu.level) || 0) / 50),
-        (jogo.hunts || []).length, window.__pokeidleHunt ? 1 : 0].join('|');
+        (jogo.hunts || []).length, window.__pokeidleHunt ? 1 : 0, qtdMedidas(jogo.eu.activeId)].join('|');
     }
     async function huntRank(opts) {
       if (opts) return huntRankCalc(opts); // pedidos especiais (todas as hunts, teste do AoE) não usam a guardada
@@ -2032,6 +2288,7 @@ contextBridge.executeInMainWorld({
         h.lenta = !m && h.tAbate > pisoParada * 1.5; // luta bem mais lenta que o teto: estimativa menos certa
         delete h.medido; delete h.tAbate; delete h.bandoSpawn; delete h.bandoMedido; delete h.porOnda; delete h.xp; delete h.gold;
       }
+      aplicarMedidas(out, act.id, bx); // hunt já medida (10+ min com ele): vale o placar real, não a fórmula
       // Quase empate (até 3%): fica na frente a de mais dano (×5,5 antes de ×2,5) e depois a já medida.
       // (Só na ORDEM: os números mostrados não mudam.)
       const ordem = (h, k) => h[k] * (h.effH >= 4.5 ? 1.03 : 1) * (h.medidoMin ? 1.01 : 1);
@@ -2039,7 +2296,7 @@ contextBridge.executeInMainWorld({
       const atualEst = out.find((h) => h.slug && h.slug === atualSlug) || null;
       return {
         pronto: true, L, pokemon: cat.name || '?', tipos: atk, aoe: act.aoe, bike: rar, vel, bonus: bx, tipoDia, seuDoDia: !!(tipoDia && tiposPk.includes(tipoDia)),
-        calibrado: out.filter((h) => h.medidoMin).length, ritmo: Math.round(ritmo), fator: Math.round(fator * 100) / 100, hpExtra: Math.round(hpExtra * 100) / 100,
+        calibrado: out.filter((h) => h.medidoMin).length, reais: out.filter((h) => h.real).length, ritmo: Math.round(ritmo), fator: Math.round(fator * 100) / 100, hpExtra: Math.round(hpExtra * 100) / 100,
         top: out.slice(0, 8), atual: atualSlug, atualEst,
         topOuro: [...out].sort((a, b) => ordem(b, 'goldLiq') - ordem(a, 'goldLiq')).slice(0, 8),
         todas: opts && opts.todas ? out.map((h) => ({ slug: h.slug, nome: h.nome, nivel: h.nivel, kph: h.kph, xpH: h.xpH, goldH: h.goldLiq })) : undefined,
@@ -2091,7 +2348,7 @@ contextBridge.executeInMainWorld({
     const espera = (ms) => new Promise((r) => setTimeout(r, ms));
     // 👥 TIME DE OUTRO JOGADOR (o dono, 27/11/2026: "consultar e montar o time dos outros para eu dar a dica"). O mesmo
     // perfil público que o jogo mostra ao clicar no nick (ranking.perfil), um por vez, no máximo 1 a cada 3 s; a resposta
-    // não aparece no jogo e não entra no meta do top 50.
+    // não aparece no jogo e não entra no meta do top 100.
     let avulsoEm = 0;
     async function pvpPerfil(nick0) {
       const nick = String(nick0 || '').trim().slice(0, 32);
@@ -2242,7 +2499,9 @@ contextBridge.executeInMainWorld({
           try {
             const r = g.compararDuelo1v1({ ...x, id: x.id ?? 1 }, ea, { ...y, id: y.id ?? 2 }, eb, { amostras: 80, tabelaTipos: tab });
             const seg = (vida, dps) => (vida > 0 && dps > 0 ? Math.round((vida / dps) * 100) / 100 : 999);
-            linhaT.push(r && r.a && r.b ? [seg(r.b.ehp, r.a.dps), seg(r.a.ehp, r.b.dps)] : null);
+            // + o tipo do golpe de cada um (o Simulador do Planejador conta que tipo mais machuca o seu time).
+            const tg = (q) => (q && q.golpe && q.golpe.type ? String(q.golpe.type).toUpperCase() : null);
+            linhaT.push(r && r.a && r.b ? [seg(r.b.ehp, r.a.dps), seg(r.a.ehp, r.b.dps), tg(r.a), tg(r.b)] : null);
             return r ? Math.round(r.pctA * 1000) / 1000 : null;
           } catch { linhaT.push(null); return null; }
         }));
@@ -2630,14 +2889,21 @@ contextBridge.executeInMainWorld({
           return true;
         },
         ler() { return JSON.parse(JSON.stringify(keep)); },
+        quedas: () => quedas.splice(0),
         voto(agora) { if (agora ? Date.now() - voto.em > 15000 : Date.now() - voto.em > 10 * 60000) lerVoto(); return voto.d ? { ...voto.d } : null; },
         // Radar de atualizações do jogo (versão, texto do "!" e os números que o app usa).
         radar() { return radar().catch(() => null); },
         tierDados(ids, meta) { return tierDados(ids, meta).then((r) => JSON.parse(JSON.stringify(r))).catch((e) => ({ erro: String(e && e.message || e) })); },
-        canais() { return JSON.parse(JSON.stringify(canais)); },
+        // Cada plataforma leva também se a conexão do jogo está viva agora e o desvio do relógio (21/12/2026).
+        canais() {
+          const c = JSON.parse(JSON.stringify(canais));
+          const vivo = conexaoViva();
+          for (const k of Object.keys(c)) { c[k].vivo = vivo; c[k].desvio = desvioServ; }
+          return c;
+        },
         // Aba PvE do app (só leitura).
         pve(o, arg) {
-          const f = o === 'nivel' ? async () => ({ L: Number(jogo.eu.level) || 0 }) : o === 'proximas' ? pveProximas : o === 'farm' ? pveFarm : o === 'bike' ? pveBike : o === 'evolucoes' ? () => pveEvolucoes(arg) : o === 'meus' ? pveMeus : o === 'buscar' ? () => pveBuscar(arg) : o === 'casas' ? () => pveCasas(arg) : o === 'shiny' ? () => pveShiny(arg) : o === 'boss' ? () => pveBoss(arg) : o === 'outland' ? () => pveOutland(arg) : o === 'prey' ? pvePrey : o === 'topxp' ? async () => topXp(arg) : o === 'previsao' ? previsaoDados : o === 'bestiario' ? pveBestiario : o === 'mercado' ? () => (arg && typeof arg === 'object' ? pveMercado(arg.moeda, arg.dias, arg.valor) : pveMercado(arg)) : null;
+          const f = o === 'nivel' ? async () => ({ L: Number(jogo.eu.level) || 0 }) : o === 'proximas' ? pveProximas : o === 'farm' ? pveFarm : o === 'bike' ? pveBike : o === 'evolucoes' ? () => pveEvolucoes(arg) : o === 'meus' ? pveMeus : o === 'buscar' ? () => pveBuscar(arg) : o === 'torre' ? () => pveTorre(arg || {}).then((r) => JSON.parse(JSON.stringify(r))) : o === 'casas' ? () => pveCasas(arg) : o === 'shiny' ? () => pveShiny(arg) : o === 'boss' ? () => pveBoss(arg) : o === 'outland' ? () => pveOutland(arg) : o === 'prey' ? pvePrey : o === 'topxp' ? async () => topXp(arg) : o === 'previsao' ? previsaoDados : o === 'bestiario' ? pveBestiario : o === 'mercado' ? () => (arg && typeof arg === 'object' ? pveMercado(arg.moeda, arg.dias, arg.valor) : pveMercado(arg)) : null;
           return f ? f().catch((e) => ({ erro: String(e && e.message || e) })) : null;
         },
         // Comércio: nota, stats e espécie da ficha de um anúncio (mesma conta da ficha do jogo).
@@ -2690,7 +2956,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.95 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.96 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2719,7 +2985,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.95
+// @version      6.96
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -2749,7 +3015,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.95';
+  const VERSAO_APP = '6.96';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -3192,6 +3458,7 @@ contextBridge.executeInMainWorld({
     if (s.casa?.lista) sincronizarCasas(s.casa.lista);
     if (typeof s.level === 'number') M.nivel = s.level; else if (typeof s.nivel === 'number') M.nivel = s.nivel;
     if (typeof s.nick === 'string' && s.nick) M.nick = s.nick;
+    if (s.boss === null) M.emBoss = false;   // 6.96: o jogo disse que não está em boss nenhum
     if (s.boss && typeof s.boss === 'object') { M.emBoss = !!(s.boss.key || s.boss.dentro); if ('auto' in s.boss) M.bossAuto = s.boss.auto; if (s.boss.key) M.bossKeyAtual = s.boss.key; }
   }
   // 🔭 explorador: cataloga os tipos de mensagem do jogo (as que chegam e as que o jogo manda quando VOCÊ clica em algo),
@@ -6751,6 +7018,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   }
   function registrarLutaBoss(venceu, drops) {
     try { livroBossLuta(drops); } catch (e) { console.warn('[PKApp] livro do boss', e); }
+    M.ultLutaEm = Date.now(); M.vigiaBossN = 0;
     const b = E.boss; b.lutas++; venceu ? b.vitorias++ : b.derrotas++;
     let dNova = null;
     if (M.bossEntrouEm) { const d = (Date.now() - M.bossEntrouEm) / 1000; if (d > 5 && d < 1800) { dNova = Math.round(d); b.duracoes.push(dNova); b.duracoes = b.duracoes.slice(-60); } }
@@ -6970,6 +7238,52 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     }
     return true;
   }
+  /* 👑 6.96 (o jogador, 25/12: "dê uma organizada nas abas do boss e deixe as informações mais claras"): a situação da conta no boss numa
+   * frase só, a mesma na aba Boss e na Boss (todas). */
+  function situacaoBoss() {
+    try {
+      const nome = (k) => String(k || '').replace(/^./, (c) => c.toUpperCase()), min = CFG.bossTokensMin || 20, tk = Number(M.tokens ?? 0);
+      if (!CFG.mod.boss || CFG.bossModo === 'desligado') return { cls: 'mudo', t: 'Boss desligado nesta conta' };
+      if (!regiaoLiberada(CFG.bossRegiao)) return { cls: 'mudo', t: `Caçando até o Nv ${fmt(nivelRegiao(REGIOES[CFG.bossRegiao] ?? 0))} liberar o boss (Nv ${fmt(M.nivel || 0)})` };
+      const bd = bossDoDia(), lu = lucroDaLuta(bd.premio, REGIOES[CFG.bossRegiao] ?? 2, evBoss(bd.premio, REGIOES[CFG.bossRegiao] ?? 2)), min1 = (CFG.tokenLucroMinGemas ?? 0.5) * 0.8;
+      if (M.emBoss || M.bossAuto) {
+        const h = Date.now() - (M.ultLutaEm || M.vigiaBossDesde || Date.now());
+        if (M.ultLutaEm && h < 10 * 60_000) return { cls: 'bom', t: `Lutando no ${nome(M.bossKeySerie || M.bossKeyAtual || bd.key)} — última luta há ${h < 90_000 ? `${Math.round(h / 1000)} s` : `${Math.round(h / 60_000)} min`}` };
+        return h < 10 * 60_000 ? { cls: 'bom', t: `Entrou no ${nome(bd.key)}, esperando a primeira luta` } : { cls: 'ruim', t: `Parado dentro do boss há ${Math.round(h / 60_000)} min sem lutar — o app sai e entra de novo sozinho` };
+      }
+      if (bd.premio === 'tickets') return { cls: 'mudo', t: 'Caçando: hoje o prêmio é Tickets, que não paga o token' };
+      if (!lu) return { cls: 'mudo', t: 'Lendo os preços do mercado…' };
+      if (lu.lucro < min1 || !lu.melhorQueRevender) return { cls: 'mudo', t: `Caçando: cada token rende ~${lu.prev.toFixed(1)} 🔮 e custou ~${lu.custo.toFixed(1)} 🔮 — não paga hoje` };
+      if (tk < min) return { cls: 'mudo', t: `Caçando e juntando tokens: ${fmt(tk)} de ${fmt(min)} para começar` };
+      return { cls: 'bom', t: `Vai entrar no ${nome(bd.key)} no próximo ciclo` };
+    } catch (e) { return { cls: 'mudo', t: 'Lendo a conta…' }; }
+  }
+  /* 🐕 6.96: a HRNF ficou "no boss agora" com 71 tokens e nenhuma luta desde 16/12: o jogo dizia que ela estava no boss, e com isso o app nunca
+   * entrava de novo. Uma luta leva ~20 s: 10 min no boss sem nenhuma, desliga a série e volta à hunt; o próximo ciclo entra de novo. Depois de
+   * cada tentativa espera mais (10 min, 30 min, 2 h) e avisa na terceira. */
+  function vigiaBoss() {
+    if (!(M.emBoss || M.bossAuto) || !(Number(M.tokens) > 0)) { M.vigiaBossDesde = null; return false; }
+    M.vigiaBossDesde ||= Date.now();
+    const espera = [10, 30, 120][Math.min(2, M.vigiaBossN || 0)] * 60_000;
+    if (Date.now() - Math.max(M.ultLutaEm || 0, M.vigiaBossDesde) < espera) return false;
+    M.vigiaBossN = (M.vigiaBossN || 0) + 1; M.vigiaBossDesde = null;
+    const msg = `👑 no boss há ${Math.round(espera / 60_000)} min sem nenhuma luta, com ${fmt(M.tokens)} tokens: saio e entro de novo (tentativa ${M.vigiaBossN})`; log(`${sim()}${msg}`, 'erro');
+    if (M.vigiaBossN === 3) try { notificar(msg); } catch {}
+    if (CFG.simulacao) return true;
+    enviar({ t: 'boss.auto', ativo: false, key: M.bossKeySerie || M.bossKeyAtual || CFG.bossKey });
+    if (E.huntSlug) setTimeout(() => enviar({ t: 'hunt.select', slug: E.huntSlug }), 3000);
+    M.emBoss = false; M.bossAuto = false; M.bossPremioSerie = null; M.bossKeySerie = null;
+    return true;
+  }
+  /* 🧮 6.96: UMA conta de lucro em todo lugar — o que os drops do dia valem (preço de agora, sem a comissão) − o que os tokens usados
+   * custaram. Antes o painel somava como lucro as vendas de dias sem luta registrada (o custo se perdeu na formatação de 10/12): mostrava
+   * +165 mil 🔮 nas 4 contas. Venda sem custo conhecido fica à parte. */
+  function contaBoss(dias) {
+    const comLuta = dias.filter((d) => d.lutas > 0), hojeK = diaBRT(Date.now()), ontemK = diaBRT(Date.now() - 86400_000), lim = diaBRT(Date.now() - 6 * 86400_000);
+    const soma = (f) => comLuta.filter(f).reduce((t, d) => ({ lutas: t.lutas + d.lutas, custo: t.custo + (d.custoUsados ?? d.custo ?? 0), valor: t.valor + d.dropsValor }), { lutas: 0, custo: 0, valor: 0 });
+    const com = (x) => ({ ...x, lucro: x.valor - x.custo });
+    return { hoje: com(soma((d) => d.dia === hojeK)), ontem: com(soma((d) => d.dia === ontemK)), d7: com(soma((d) => d.dia >= lim)), tudo: com(soma(() => true)), semCusto: dias.filter((d) => !(d.lutas > 0)).reduce((t, d) => t + (d.recebido ?? d.vendido ?? 0), 0) };
+  }
   async function cicloBoss() {
     if (!E.mig583 && M.nivel) {   // 5.83: desfaz a troca automática antiga (alts tinham ido para Johto sozinhas) — o boss delas é Hoenn depois do 3.100
       E.mig583 = true;
@@ -6998,6 +7312,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
 
     // 2) série automática nos dias bons
     if (CFG.bossModo === 'desligado') return;
+    if (CFG.bossModo === 'auto' && vigiaBoss()) return;
     const bH = bossRendeH(ev), cacaAgora = ganhoCacaH(Date.now()), evx = eventoXp();
     const vale = bom && (CFG.bossPrioridade || bH == null || !ritmo().ok || bH > cacaAgora);   // 👑 6.87: boss antes da caça quando o jogador pede (bossPrioridade)
     // 5.83: já na série, só desliga se o prêmio do dia mudou ou se ficou claramente ruim — antes entrava e saía a cada poucos minutos
@@ -8183,6 +8498,11 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
   #pka .bom{color:var(--vd)}#pka .ruim{color:var(--vm)}#pka .mudo{color:var(--mu)}
   #pka .log div{padding:3px 0;border-bottom:1px solid #ffffff0a}#pka .log .compra{color:var(--am)}#pka .log .venda{color:var(--az)}#pka .log .ok{color:var(--vd)}#pka .log .erro{color:var(--vm)}
   #pka .barra{height:5px;background:var(--bg);border-radius:3px;overflow:hidden}#pka .barra i{display:block;height:5px;background:linear-gradient(90deg,#2c7d55,var(--vd));border-radius:3px}
+  #pka details.cart>summary{cursor:pointer;font-weight:700;list-style:none}#pka details.cart>summary::before{content:'▸ ';color:var(--mu)}#pka details.cart[open]>summary::before{content:'▾ '}
+  #pka details.cart h4{margin:14px 0 4px}
+  #pka .b-sit{font-size:15px;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}#pka .b-sit b{font-size:16px}
+  #pka .b-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:8px 0}
+  #pka .b-kpi{background:var(--sf);border:1px solid var(--bd);border-radius:11px;padding:10px 12px;display:grid;gap:3px}#pka .b-kpi>span{color:var(--mu);font-size:12px}#pka .b-kpi b{font-size:20px}
   #pka .aviso{background:#33260f;border:1px solid #6d5020;border-radius:10px;padding:8px 10px;margin:6px 0;color:#ffe2a8}
   #pka .mods{display:grid;grid-template-columns:1fr 1fr;gap:6px}
   #pka .tg{display:flex;align-items:center;gap:7px;padding:7px 9px;border-radius:10px;border:1px solid var(--bd);background:var(--sf2);color:var(--mu);cursor:pointer;font:inherit;text-align:left}
@@ -8506,29 +8826,55 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     const lg = M.log.filter((l) => (pk ? ehLogDePokemon(l.msg) : ehLogDeItem(l.msg))).slice(0, 80);
     $('#' + k + '-log').innerHTML = lg.length ? lg.map((l) => `<div class="${l.tipo}"><span class="mudo">${l.t}</span> ${esc(l.msg)}</div>`).join('') : '<span class="mudo">Nada ainda nesta sessão.</span>';
   }
+  function pintarBossTopo() {
+    const g = (v) => `${fmt(Math.round(v || 0))} 🔮`, sg = (v) => `<span class="${v >= 0 ? 'bom' : 'ruim'}">${v >= 0 ? '+' : '−'}${fmt(Math.round(Math.abs(v)))} 🔮</span>`, nome = (k) => String(k).replace(/^./, (c) => c.toUpperCase());
+    const st = situacaoBoss(), lv = resumoLivroBoss(60), C = contaBoss(lv.dias), par = REGIOES[CFG.bossRegiao] ?? 2, t = Date.now(), troca = proximaTroca(t), est = lv.estoque;
+    $('#b-sit').innerHTML = `<b class="${st.cls}">${esc(st.t)}</b>${E.tokenPausaAte > t ? `<span class="ruim">Compra de token pausada até ${new Date(E.tokenPausaAte).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}: ${esc(E.tokenPausaMotivo || '')}</span>` : ''}`;
+    const kpi = (r, v, sub) => `<div class="b-kpi"><span>${r}</span><b>${v}</b><span>${sub}</span></div>`, sub = (x) => (x.lutas ? `${fmt(x.lutas)} lutas · ${(x.lucro / x.lutas).toFixed(2).replace('.', ',')} 🔮 cada` : 'nenhuma luta');
+    const tg = tetoDoJogador(ITEM.TOKEN, 'orb'), minO = M.resumo[ITEM.TOKEN]?.minOrb, minG = M.resumo[ITEM.TOKEN]?.minGold;
+    $('#b-kpis').innerHTML = kpi('Lucro hoje', C.hoje.lutas ? sg(C.hoje.lucro) : '—', sub(C.hoje)) + kpi('Lucro ontem', C.ontem.lutas ? sg(C.ontem.lucro) : '—', sub(C.ontem)) + kpi('Lucro em 7 dias', C.d7.lutas ? sg(C.d7.lucro) : '—', sub(C.d7))
+      + kpi('Tokens', fmt(Number(M.tokens ?? est.qtd ?? 0)), est.medio != null ? `custaram ${est.medio.toFixed(2).replace('.', ',')} 🔮 em média` : 'sem custo anotado')
+      + kpi('Preço do token agora', minO ? `${Number(minO).toLocaleString('pt-BR', { maximumFractionDigits: 2 })} 🔮` : '—', `${minG ? `${curto(minG)} Coins · ` : ''}o app paga até ${tg >= 0.1 ? tg.toFixed(1).replace('.', ',') : '—'} 🔮`);
+    const custo = est.qtd > 0 && est.medio ? est.medio : minO || 0, rot = ['Hoje', 'Amanhã', 'Depois'];
+    $('#b-prox').innerHTML = M.mediasEm ? `<table><tr><th>Dia</th><th>Boss</th><th>Prêmio</th><th class="num">Cada token rende</th><th class="num">Lucro por token</th></tr>${[0, 1, 2].map((d) => { const b = bossDoDia(t + d * 86400_000), r = liqPrevisto(b.premio, par, d), l = r - custo, tick = b.premio === 'tickets';
+      return `<tr><td>${rot[d]}${d === 0 ? ` <span class="mudo">até ${new Date(troca).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>` : ''}</td><td>${nome(b.key)}${b.trocou ? ` <span class="mudo">(no lugar do ${nome(CFG.bossKey)})</span>` : ''}</td><td>${NOME_PREMIO[b.premio]}</td><td class="num">${r.toFixed(1).replace('.', ',')} 🔮</td><td class="num ${l > 0 && !tick ? 'bom' : 'ruim'}">${tick ? 'não luta' : `${l >= 0 ? '+' : '−'}${Math.abs(l).toFixed(1).replace('.', ',')} 🔮`}</td></tr>`; }).join('')}</table><p class="mudo" style="margin:4px 0 0">Média esperada por luta, já sem a comissão e descontando a queda recente dos drops. Os drops dependem de sorte: um dia sozinho pode variar bastante.</p>` : '<span class="mudo">Lendo os preços…</span>';
+    $('#b-drops').innerHTML = `<table><tr><th>Drop</th><th class="num">Preço agora</th><th class="num">Tendência</th><th class="num">À venda</th><th class="num">Na mochila</th></tr>${DROPS_BOSS().map((id) => { const td = M._estRay?.itens?.[id]?.tend?.pctDia, an = (M.meus || []).filter((a) => a.tipo === 'item' && Number(a.itemId) === id).reduce((x, a) => x + (Number(a.qtd) || 1), 0);
+      return `<tr><td>${esc(String(E.nomesItens?.[id] || id))}</td><td class="num">${g(precoGemaItem(id))}</td><td class="num ${td == null ? 'mudo' : td >= 0.03 ? 'bom' : td <= -0.03 ? 'ruim' : 'mudo'}">${td == null ? '—' : Math.abs(td) < 0.03 ? 'estável' : `${td > 0 ? 'subindo' : 'caindo'} ${Math.round(Math.abs(td) * 100)}% ao dia`}</td><td class="num">${fmt(an)}</td><td class="num">${fmt(Number(M.itens?.[id] || 0))}</td></tr>`; }).join('')}</table><p class="mudo" style="margin:4px 0 0">${CFG.bossVenderDrops ? 'Cada drop vai à venda assim que cai, pelo menor anúncio.' : 'A venda automática dos drops está desligada.'}</p>`;
+    const L = lv.dias.filter((d) => d.lutas > 0).slice(0, 10);
+    $('#b-dias').innerHTML = (L.length ? `<table><tr><th>Dia</th><th class="num">Lutas</th><th class="num">Tokens custaram</th><th class="num">Drops valem</th><th class="num">Lucro</th></tr>${L.map((d) => `<tr><td>${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</td><td class="num">${fmt(d.lutas)}</td><td class="num">${g(d.custoUsados)}</td><td class="num">${g(d.dropsValor)}</td><td class="num">${sg(d.lucroDosDrops)}</td></tr>`).join('')}</table>` : '<span class="mudo">Nenhuma luta anotada ainda.</span>')
+      + `<p class="mudo" style="margin:4px 0 0">Lucro = o que os drops do dia valem hoje, sem a comissão − o que os tokens usados custaram.${C.semCusto > 0 ? ` Fora da conta: ${g(C.semCusto)} de vendas em dias sem luta anotada (o custo daqueles tokens se perdeu, então não dá para dizer o lucro).` : ''}</p>`;
+  }
   function montarBoss() {
+    // 6.96: o que importa primeiro (situação, lucro, próximos dias, drops); ajustes e contas detalhadas ficam recolhidos
     $('#sec-boss').innerHTML = `
-      <div class="cart"><h4>Quantos tokens dá</h4><div class="form"><label>Gastar (🔮)<input id="b-calc" value="150"></label><label>Só até o teto<select id="b-calc-t"><option value="1">Sim</option><option value="0">Não, qualquer preço</option></select></label></div><div id="b-calc-out" style="margin-top:6px"></div></div>
+      <div class="cart b-sit" id="b-sit"></div>
+      <div class="b-kpis" id="b-kpis"></div>
+      <div class="cart"><h4>Próximos 3 dias</h4><div id="b-prox"></div></div>
+      <div class="cart"><h4>Drops: preço e estoque</h4><div id="b-drops"></div></div>
+      <div class="cart"><h4>Lucro por dia</h4><div id="b-dias"></div></div>
+      <details class="cart" id="bd-aj"><summary>⚙️ Ajustes do boss</summary>
       <div class="form">
-        <label>Região<select id="b-reg">${Object.keys(REGIOES).map((r) => `<option value="${r}">${r[0].toUpperCase() + r.slice(1)} (Nv ${fmt(nivelRegiao(REGIOES[r]))})</option>`).join('')}</select></label>
         <label>Boss que você farma<select id="b-key"></select></label>
-        <label>Modo<select id="b-modo"><option value="desligado">Só calcular</option><option value="avisar">Avisar nos dias bons</option><option value="auto">Automático (série + volta à hunt)</option></select></label>
-        <label>Tokens: estoque-alvo<input id="b-est"></label>
-        <label>Teto por token em Coins <span class="mudo">(0 = automático)</span><input id="b-teto"></label>
-        <label>Teto por token em 🔮 <span class="mudo">(0 = automático: o que o token deve render − o lucro mínimo)</span><input id="b-tetog"></label>
-        <label>Lucro mín. por token<input id="b-evmin"></label>
-        <label>Tokens comprados em<select id="b-tm"><option value="ambas">Coins e Gemas</option><option value="gold">Coins</option><option value="orb">Gemas</option></select></label>
-        <label>Comprar tokens<select id="b-auto"><option value="1">Todos até o seu preço</option><option value="0">Só até o estoque-alvo (módulo Boss)</option></select></label>
-        <label>Segundos por luta <span class="mudo">(0 = medir)</span><input id="b-seg"></label>
-      </div>
+        <label>Região<select id="b-reg">${Object.keys(REGIOES).map((r) => `<option value="${r}">${r[0].toUpperCase() + r.slice(1)} (Nv ${fmt(nivelRegiao(REGIOES[r]))})</option>`).join('')}</select></label>
+        <label>O que o app faz<select id="b-modo"><option value="auto">Luta sozinho nos dias que dão lucro</option><option value="avisar">Só avisa nos dias bons</option><option value="desligado">Nada (só calcula)</option></select></label>
+        <label>Paga o token com<select id="b-tm"><option value="ambas">Coins primeiro, depois Gemas</option><option value="gold">Só Coins</option><option value="orb">Só Gemas</option></select></label>
+        <label>Preço máximo do token em 🔮 <span class="mudo">(0 = automático; vale também em Coins, pelo câmbio)</span><input id="b-tetog"></label>
+        <label>Lucro mínimo por token em 🔮<input id="b-evmin"></label>
+        <label>Compra de tokens<select id="b-auto"><option value="1">Sempre que o preço der lucro</option><option value="0">Só até a quantidade abaixo</option></select></label>
+        <label>Quantidade de tokens <span class="mudo">(só na opção "até a quantidade")</span><input id="b-est"></label>
+        <label>Preço máximo do token em Coins <span class="mudo">(0 = pelo teto em 🔮)</span><input id="b-teto"></label>
+        <label>Segundos por luta <span class="mudo">(0 = o app mede)</span><input id="b-seg"></label>
+      </div></details>
+      <details class="cart" id="bd-calc"><summary>🎟 Vale comprar token a quanto?</summary>
+      <div class="form"><label>Quanto quer gastar (🔮)<input id="b-calc" value="150"></label><label>Só até o preço máximo<select id="b-calc-t"><option value="1">Sim</option><option value="0">Não, qualquer preço</option></select></label></div><div id="b-calc-out" style="margin-top:6px"></div>
+      <div id="b-tok"></div></details>
+      <details class="cart" id="bd-det"><summary>🔎 Todos os números (preços, rotação, livro do boss)</summary>
       <div class="kv" id="b-num"></div>
-      <div class="cart"><h4>Lucro esperado de cada rotação (24 h)</h4><div id="b-rot"></div></div>
-      <div class="cart"><h4>Por boss e por token</h4><div id="b-quadro"></div></div>
-      <div class="cart"><h4>📈 Boss hoje: lucro e ritmo</h4><div id="b-dia"></div></div>
-      <div class="cart"><h4>📒 Livro do boss (dia a dia, pelo histórico)</h4><div id="b-livro"></div></div>
-      <div class="cart"><h4>🎟 Vale comprar token a quanto?</h4><div id="b-tok"></div></div>
-      <div class="cart"><h4>Seus resultados</h4><div id="b-res"></div></div>
-      <div class="aviso">No modo automático o app entra no boss com "Repetir automaticamente" nos dias bons e volta para a sua hunt no fim da série. Durante o boss as casas não ganham XP: o Claude pesa isso se estiver ligado.</div>`;
+      <h4>Hoje em detalhe</h4><div id="b-dia"></div>
+      <h4>Lucro esperado de cada rotação (24 h)</h4><div id="b-rot"></div>
+      <h4>Os 3 bosses, por token</h4><div id="b-quadro"></div>
+      <h4>Livro do boss (dia a dia, pelo histórico do jogo)</h4><div id="b-livro"></div>
+      <h4>Desde que o app foi instalado</h4><div id="b-res"></div></details>`;
     const pintaKeys = () => { $('#b-key').innerHTML = BOSSES[CFG.bossRegiao].map((k) => `<option value="${k}">${k}</option>`).join(''); $('#b-key').value = CFG.bossKey; };
     $('#b-reg').value = CFG.bossRegiao; pintaKeys();
     $('#b-reg').onchange = (e) => { CFG.bossRegiao = e.target.value; CFG.bossKey = BOSSES[CFG.bossRegiao][0]; salvarCfg(); pintaKeys(); pintar(); };
@@ -8541,12 +8887,12 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     $('#b-calc').oninput = () => pintar(); $('#b-calc-t').onchange = () => pintar();
     $('#b-auto').value = CFG.tokenAutoCompra ? '1' : '0'; $('#b-auto').onchange = (e) => { CFG.tokenAutoCompra = e.target.value === '1'; salvarCfg(); log(CFG.tokenAutoCompra ? '👑 tokens: compra todos abaixo do teto' : '👑 tokens: só até o estoque-alvo'); pintar(); };
     $('#b-seg').value = CFG.bossSegPorLuta; $('#b-seg').onchange = (e) => { const v = num(e.target.value); if (v != null) { CFG.bossSegPorLuta = v; salvarCfg(); pintar(); } };
-    $('#b-evmin').value = Math.round(CFG.bossEvMinPct * 100) + '%'; $('#b-evmin').onchange = (e) => { const v = num(String(e.target.value).replace('%', '')); if (v != null) { CFG.bossEvMinPct = v > 2 ? v / 100 : v; salvarCfg(); pintar(); } };
+$('#b-evmin').value = CFG.tokenLucroMinGemas ?? 0.5; $('#b-evmin').onchange = (e) => { const v = Number(String(e.target.value).replace(',', '.')); if (v >= 0 && v <= 20) { CFG.tokenLucroMinGemas = v; salvarCfg(); log(`⚙️ lucro mínimo por token = ${v} 🔮`); pintar(); } };
   }
 
   function montarPrey() {
     $('#sec-bossVendas').innerHTML = `
-      <div class="aviso">Cada venda de drop do boss pelo histórico do jogo (desde 29/11), com o líquido que entrou de verdade (sem a comissão; Coins em 🔮 pelo câmbio). O ganho real é o que os drops renderam menos o que os tokens usados custaram de verdade (cada token pelo preço da compra dele).</div>
+      <p class="mudo">Tudo que os drops do boss renderam de verdade, pelo histórico do jogo, já sem a comissão. O lucro (descontando os tokens) está na aba Resumo.</p>
       <div class="kv" id="bv-num"></div>
       <div class="cart"><h4>Por item</h4><div id="bv-item"></div></div>
       <div class="cart"><h4>Por dia</h4><div id="bv-dia"></div></div>
@@ -8937,6 +9283,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       $('#h-rank').innerHTML = rk.length ? `<table><tr><th>Espécie</th><th class="num">Compra</th><th class="num">Venda</th><th class="num">Lucro</th></tr>${rk.map((o) => `<tr><td>${esc(o.nome)}${CFG.especiesPreferidas.includes(o.nome) ? ' 🧠' : ''}</td><td class="num">${curto(o.baixo)}</td><td class="num">${curto(o.alto)}</td><td class="num bom">${curto(o.lucro)}</td></tr>`).join('')}</table>` : '<span class="mudo">Aguardando a planilha.</span>';
     }
     if (abaAtual === 'boss') {
+      try { pintarBossTopo(); } catch (e) { $('#b-sit').textContent = 'boss: ' + e.message; }
       { // calculadora: quantos tokens o valor compra AGORA, pelos anúncios lidos (do mais barato para cima)
         const orc = num($('#b-calc').value) || 0, soTeto = $('#b-calc-t').value === '1', teto = tetoDoJogador(ITEM.TOKEN, 'orb');
         const L = (M.listaToken?.orb?.linhas || []).filter((a) => !M.meus.some((x) => x.id === a.id) && (!soTeto || !teto || a.preco <= teto)).sort((a, z) => a.preco - z.preco);
@@ -8955,7 +9302,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
         <span>Piso de venda (token a ${fmt(custoTokenRecente() || CFG.dropCustoToken || 0)} 🔮${custoTokenRecente() ? ', pago nos últimos 3 dias' : ''})</span><b class="mudo">${CFG.dropCustoToken && CFG.dropSegurar !== false ? [ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH].map((id) => `${esc((E.nomesItens[id] || id).toString().replace(' Stone Fragment', '').replace(' TM Disk Piece', ' TM'))} ${fmt(pisoDropBoss(id))}`).join(' · ') + ' 🔮' : 'desligado: vende assim que cai, pelo menor anúncio'}</b>
         <span>Preço dos drops</span><b class="mudo">${[ITEM.ZFRAG, ITEM.AOE, ITEM.MEGA, ITEM.MEGASH, ITEM.SAFARI].map((id) => { const f = fonteGemaItem(id); return `${esc((E.nomesItens[id] || id).toString().replace(' Stone Fragment', '').replace(' TM Disk Piece', ' TM'))} ${fmt(Math.round(f.preco))}`; }).join(' · ')} 🔮 <br>(${esc(fonteGemaItem(ITEM.MEGA).como)}${M.resumoEm ? ', lido ' + new Date(M.resumoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''})</b>
         <span>Próxima troca da rotação</span><b>${new Date(troca).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</b>
-        <span>Venda dos drops</span><b>${CFG.gemasAtivas ? 'em Gemas 🔮' : '<span class="ruim">Gemas desligadas</span>'}</b>
+        <span>Venda dos drops</span><b>${CFG.bossVenderDrops ? 'automática, em Gemas 🔮' : '<span class="ruim">desligada</span>'}</b>
         <span>Bônus de XP agora</span><b>×${(multXp(t) || 1).toFixed(2)}${eventoXp() ? ` · evento ×${eventoXp().mult} até ${new Date(eventoXp().ate).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : ' · sem evento'}</b>
         <span>Caça rende agora</span><b>${curto(ganhoCacaH(t))}/h</b>`;
       const rot = ['Hoje', 'Amanhã', 'Depois de amanhã'], pos = BOSSES[CFG.bossRegiao].indexOf(CFG.bossKey);
@@ -8973,7 +9320,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
         try {   // 📒 6.09 livro do boss
           const lv = resumoLivroBoss(14), g = (v) => (v == null ? '—' : `${fmt(Math.round(v))} 🔮`), sg = (v) => `<span class="${v >= 0 ? 'bom' : 'ruim'}">${v >= 0 ? '+' : '−'}${fmt(Math.round(Math.abs(v)))} 🔮</span>`;
           const tot = lv.dias.reduce((t, d) => ({ lutas: t.lutas + d.lutas, custo: t.custo + d.custoUsados, rec: t.rec + d.recebido, val: t.val + d.dropsValor, comp: t.comp + d.tokComprados }), { lutas: 0, custo: 0, rec: 0, val: 0, comp: 0 });
-          $('#b-livro').innerHTML = lv.dias.length ? `<table><tr><th>Dia</th><th class="num">Lutas</th><th class="num">Tokens comprados</th><th class="num">Custo dos usados</th><th class="num">Drops ganhos</th><th class="num">Vendidos (líquido)</th><th class="num">Lucro realizado</th><th class="num">Lucro dos drops do dia</th></tr>${lv.dias.map((d) => `<tr><td>${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</td><td class="num">${fmt(d.lutas)}</td><td class="num">${d.tokComprados ? `${fmt(d.tokComprados)} a ${d.precoMedioCompra.toFixed(2)} 🔮` : '—'}</td><td class="num">${g(d.custoUsados)}${d.lutas ? ` <span class="mudo">(${(d.custoUsados / d.lutas).toFixed(2)}/luta)</span>` : ''}</td><td class="num" title="${esc(Object.entries(d.drops).map(([id, n]) => `${n} ${E.nomesItens[id] || id}`).join(' · '))}">${fmt(d.dropsGanhos)} <span class="mudo">(~${g(d.dropsValor)})</span></td><td class="num" title="${esc(Object.entries(d.vendas).map(([id, v]) => `${v.qtd} ${E.nomesItens[id] || id}: ${Math.round(v.liqG)} 🔮`).join(' · '))}">${fmt(d.vendidos)} · ${g(d.recebido)}</td><td class="num">${sg(d.lucroRealizado)}</td><td class="num">${sg(d.lucroDosDrops)}</td></tr>`).join('')}
+          $('#b-livro').innerHTML = lv.dias.length ? `<table><tr><th>Dia</th><th class="num">Lutas</th><th class="num">Tokens comprados</th><th class="num">Custo dos usados</th><th class="num">Drops ganhos</th><th class="num">Vendidos (líquido)</th><th class="num">Vendas − custo do dia</th><th class="num">Lucro dos drops do dia</th></tr>${lv.dias.map((d) => `<tr><td>${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</td><td class="num">${fmt(d.lutas)}</td><td class="num">${d.tokComprados ? `${fmt(d.tokComprados)} a ${d.precoMedioCompra.toFixed(2)} 🔮` : '—'}</td><td class="num">${g(d.custoUsados)}${d.lutas ? ` <span class="mudo">(${(d.custoUsados / d.lutas).toFixed(2)}/luta)</span>` : ''}</td><td class="num" title="${esc(Object.entries(d.drops).map(([id, n]) => `${n} ${E.nomesItens[id] || id}`).join(' · '))}">${fmt(d.dropsGanhos)} <span class="mudo">(~${g(d.dropsValor)})</span></td><td class="num" title="${esc(Object.entries(d.vendas).map(([id, v]) => `${v.qtd} ${E.nomesItens[id] || id}: ${Math.round(v.liqG)} 🔮`).join(' · '))}">${fmt(d.vendidos)} · ${g(d.recebido)}</td><td class="num">${sg(d.lucroRealizado)}</td><td class="num">${sg(d.lucroDosDrops)}</td></tr>`).join('')}
             <tr><th>Total</th><th class="num">${fmt(tot.lutas)}</th><th class="num">${fmt(tot.comp)}</th><th class="num">${g(tot.custo)}</th><th class="num">~${g(tot.val)}</th><th class="num">${g(tot.rec)}</th><th class="num">${sg(tot.rec - tot.custo)}</th><th class="num">${sg(tot.val - tot.custo)}</th></tr></table>
             <p class="mudo" style="margin:4px 0 0">Estoque: ${fmt(lv.estoque.qtd)} tokens que custaram ${lv.estoque.medio != null ? lv.estoque.medio.toFixed(2) : '—'} 🔮 em média; o próximo a ser usado custou ${lv.estoque.proximo != null ? lv.estoque.proximo.toFixed(2) : '—'} 🔮 (cada luta gasta o token mais antigo pelo preço real que ele custou). Vendidos = o que os drops renderam de verdade no histórico do jogo, já sem a comissão (Coins em 🔮 pelo câmbio). "Lucro dos drops do dia" = os drops que saíram naquele dia pelo preço de agora − o custo dos tokens usados.</p>` : '<p class="mudo">Começa a anotar a partir de agora (compras de token e vendas de drops pelo histórico do jogo, a cada 10–30 min; cada luta na hora).</p>';
         } catch (e) { $('#b-livro').textContent = 'livro do boss: ' + e.message; }
@@ -9033,10 +9380,10 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
         const vend = log2.reduce((t, x) => t + x.liqG, 0), custo = lv.dias.reduce((t, d) => t + d.custoUsados, 0), lutas = lv.dias.reduce((t, d) => t + d.lutas, 0);
         const ids = DROPS_BOSS(), naMao = (id) => Number(M.itens?.[id] || 0) + (M.meus || []).filter((a) => a.tipo === 'item' && Number(a.itemId) === id).reduce((t, a) => t + (Number(a.qtd) || 0), 0);
         const estoqueDrops = ids.reduce((t, id) => t + naMao(id) * (precoGemaItem(id) || 0) * (1 - COMISSAO), 0);
-        $('#bv-num').innerHTML = `<span>Desde</span><b>${new Date(L.desde || Date.now()).toLocaleDateString('pt-BR')}</b><span>Lutas</span><b>${fmt(lutas)}</b><span>Drops vendidos (líquido)</span><b class="bom">${g(vend)}</b><span>Custo real dos tokens usados</span><b>${g(custo)}${lutas ? ` <span class="mudo">(${(custo / lutas).toFixed(2)} por luta)</span>` : ''}</b><span>Ganho real (vendido − tokens)</span>${sg(vend - custo)}<span>Drops ainda à venda / no inventário</span><b>~${g(estoqueDrops)}</b><span>Ganho com o que falta vender</span>${sg(vend + estoqueDrops - custo)}<span>Tokens no estoque</span><b>${fmt(est.qtd)} a ${est.medio != null ? est.medio.toFixed(2) : '—'} 🔮 (próximo: ${est.proximo != null ? est.proximo.toFixed(2) : '—'} 🔮)</b>`;
+        $('#bv-num').innerHTML = `<span>Desde</span><b>${new Date(L.desde || Date.now()).toLocaleDateString('pt-BR')}</b><span>Já vendido (sem a comissão)</span><b class="bom">${g(vend)}</b><span>Ainda à venda ou na mochila</span><b>~${g(estoqueDrops)}</b>`;   // 6.96: o lucro mora na aba Resumo (vendas de dias sem custo anotado davam lucro falso aqui)
         const porItem = {}; for (const x of log2) { const p = (porItem[x.id] ||= { qtd: 0, liq: 0, bruto: 0 }); p.qtd += x.qtd; p.liq += x.liqG; p.bruto += x.moeda === 'orb' ? x.bruto : emGHist(x.bruto, x.moeda); }
         $('#bv-item').innerHTML = `<table><tr><th>Item</th><th class="num">Vendidos</th><th class="num">Preço médio</th><th class="num">Líquido</th><th class="num">Na mão</th><th class="num">Menor anúncio agora</th></tr>${ids.map((id) => { const p = porItem[id] || { qtd: 0, liq: 0, bruto: 0 }; return `<tr><td>${esc(E.nomesItens[id] || String(id))}</td><td class="num">${fmt(p.qtd)}</td><td class="num">${p.qtd ? (p.bruto / p.qtd).toFixed(0) + ' 🔮' : '—'}</td><td class="num">${g(p.liq)}</td><td class="num">${fmt(naMao(id))}</td><td class="num">${M.resumo?.[id]?.minOrb ? fmt(M.resumo[id].minOrb) + ' 🔮' : '—'}</td></tr>`; }).join('')}</table>`;
-        $('#bv-dia').innerHTML = lv.dias.length ? `<table><tr><th>Dia</th><th class="num">Lutas</th><th class="num">Custo dos tokens</th><th class="num">Drops</th><th class="num">Vendido</th><th class="num">Ganho real</th></tr>${lv.dias.map((d) => `<tr><td>${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</td><td class="num">${fmt(d.lutas)}</td><td class="num">${g(d.custoUsados)}</td><td class="num">${fmt(d.dropsGanhos || L.dias[d.dia]?.dropsN || 0)}</td><td class="num">${g(d.recebido)}</td><td class="num">${sg(d.recebido - d.custoUsados)}</td></tr>`).join('')}</table>` : '<p class="mudo">—</p>';
+        { const dv = lv.dias.filter((d) => d.vendidos > 0); $('#bv-dia').innerHTML = dv.length ? `<table><tr><th>Dia</th><th class="num">Drops vendidos</th><th class="num">Recebido</th></tr>${dv.map((d) => `<tr><td>${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</td><td class="num">${fmt(d.vendidos)}</td><td class="num">${g(d.recebido)}</td></tr>`).join('')}</table>` : '<p class="mudo">Nenhuma venda ainda.</p>'; }
         $('#bv-log').innerHTML = log2.length ? `<table><tr><th>Quando</th><th>Item</th><th class="num">Qtd</th><th class="num">Preço (cada)</th><th class="num">Líquido</th></tr>${log2.slice(0, 300).map((x) => `<tr><td>${new Date(x.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td><td>${esc(E.nomesItens[x.id] || String(x.id))}</td><td class="num">${fmt(x.qtd)}</td><td class="num">${x.moeda === 'orb' ? fmt(Math.round(x.bruto / x.qtd)) + ' 🔮' : curto(x.bruto / x.qtd)}</td><td class="num bom">${g(x.liqG)}</td></tr>`).join('')}</table>` : '<p class="mudo">Nenhuma venda de drop no histórico ainda.</p>';
       } catch (e) { $('#bv-num').textContent = 'vendas dos drops: ' + e.message; }
     }
@@ -9500,7 +9847,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     estudoEspecies: () => ({ total: Object.keys(E.estudoEsp || {}).length, itens: Object.values(E.estudoEsp || {}) }),
     relatorioBoss: () => { if (!M.relBossRodando) relatorioBoss().catch((e) => log('relatório do boss: ' + e.message, 'erro')); return { iniciado: true }; },
     patrimonio: () => { try { return patrimonio(); } catch (e) { return { erro: e.message }; } },
-    bossResumo: () => { try { const lv = resumoLivroBoss(60), L = livroBoss(), vend = (L.vendasLog || []).reduce((t, x) => t + x.liqG, 0), custo = lv.dias.reduce((t, d) => t + d.custoUsados, 0), lutas = lv.dias.reduce((t, d) => t + d.lutas, 0), ids = DROPS_BOSS(); const naMao = (id) => Number(M.itens?.[id] || 0) + (M.meus || []).filter((a) => a.tipo === 'item' && Number(a.itemId) === id).reduce((t, a) => t + (Number(a.qtd) || 0), 0); const estoqueDrops = ids.reduce((t, id) => t + naMao(id) * (precoGemaItem(id) || 0) * (1 - COMISSAO), 0); const vale = (id) => (precoGemaItem(id) || 0) * (1 - COMISSAO); const dropsInv = ids.reduce((t, id) => t + Number(M.itens?.[id] || 0) * vale(id), 0), dropsAnun = estoqueDrops - dropsInv, dropsQtd = { inv: ids.reduce((t, id) => t + Number(M.itens?.[id] || 0), 0), anun: (M.meus || []).filter((a) => a.tipo === 'item' && ids.includes(Number(a.itemId))).reduce((t, a) => t + (Number(a.qtd) || 0), 0) }; return JSON.parse(JSON.stringify({ dropsInv, dropsAnun, dropsQtd, nick: M.nick, nivel: M.nivel, desde: L.desde, lutas, vendido: vend, custo, estoqueDrops, tokens: estoqueBoss(L), dias: lv.dias.map((d) => ({ dia: d.dia, lutas: d.lutas, custo: d.custoUsados, vendido: d.recebido, dropsValor: d.dropsValor })), tokenPausaAte: E.tokenPausaAte || 0, tokenPausaMotivo: E.tokenPausaMotivo || '', boss: `${CFG.bossRegiao}/${CFG.bossKey}`, liberado: regiaoLiberada(CFG.bossRegiao) })); } catch (e) { return { erro: e.message }; } },
+    bossResumo: () => { try { const lv = resumoLivroBoss(60), L = livroBoss(), vend = (L.vendasLog || []).reduce((t, x) => t + x.liqG, 0), custo = lv.dias.reduce((t, d) => t + d.custoUsados, 0), lutas = lv.dias.reduce((t, d) => t + d.lutas, 0), ids = DROPS_BOSS(); const naMao = (id) => Number(M.itens?.[id] || 0) + (M.meus || []).filter((a) => a.tipo === 'item' && Number(a.itemId) === id).reduce((t, a) => t + (Number(a.qtd) || 0), 0); const estoqueDrops = ids.reduce((t, id) => t + naMao(id) * (precoGemaItem(id) || 0) * (1 - COMISSAO), 0); const vale = (id) => (precoGemaItem(id) || 0) * (1 - COMISSAO); const dropsInv = ids.reduce((t, id) => t + Number(M.itens?.[id] || 0) * vale(id), 0), dropsAnun = estoqueDrops - dropsInv, dropsQtd = { inv: ids.reduce((t, id) => t + Number(M.itens?.[id] || 0), 0), anun: (M.meus || []).filter((a) => a.tipo === 'item' && ids.includes(Number(a.itemId))).reduce((t, a) => t + (Number(a.qtd) || 0), 0) }; return JSON.parse(JSON.stringify({ situacao: situacaoBoss(), conta: contaBoss(lv.dias), tokensAgora: M.tokens ?? null, dropsInv, dropsAnun, dropsQtd, nick: M.nick, nivel: M.nivel, desde: L.desde, lutas, vendido: vend, custo, estoqueDrops, tokens: estoqueBoss(L), dias: lv.dias.map((d) => ({ dia: d.dia, lutas: d.lutas, custo: d.custoUsados, vendido: d.recebido, dropsValor: d.dropsValor })), tokenPausaAte: E.tokenPausaAte || 0, tokenPausaMotivo: E.tokenPausaMotivo || '', boss: `${CFG.bossRegiao}/${CFG.bossKey}`, liberado: regiaoLiberada(CFG.bossRegiao) })); } catch (e) { return { erro: e.message }; } },
     relatorioBossUltimo: () => ({ ultimo: E.relBoss || null, rodando: M.relBossRodando ? M.relBossProg : null }),
     painelEspelho: (aba) => painelEspelho(aba),
     painelEvento: (aba, pkx, tipo, valor, confirmado) => painelEvento(aba, pkx, tipo, valor, confirmado),
@@ -9519,7 +9866,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, _regras: () => ({ migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, _regras: () => ({ contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));

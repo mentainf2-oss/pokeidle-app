@@ -1,6 +1,6 @@
 // Idleterino — extensões do navegador que o usuário já usa no PokeIdle (sniper, /hunt e afins).
 // Duas vêm por padrão (BUILTINS): o app baixa da Chrome Web Store, a fonte oficial, no PC da pessoa
-// (nada de cópia nossa do código delas) e confere versão nova uma vez por dia. Quem remove uma
+// (nada de cópia nossa do código delas) e confere versão nova ao abrir e a cada 6 h. Quem remove uma
 // padrão não a recebe de volta sozinho. As outras, a pessoa escolhe e instala. Elas são carregadas só
 // nas sessões das contas do PokeIdle (nunca nas da Twitch/Kick, onde estão esses logins).
 // Instalar = copiar para <dados do app>/extensions/<id>. Aceita pasta, .zip ou .crx (o .crx é um
@@ -77,7 +77,7 @@ module.exports = function createExtensions(ctx) {
     try { builtinState = { dismissed: [], ...JSON.parse(fs.readFileSync(builtinPath(), 'utf8')) }; } catch {}
     for (const e of list) { if (!e.cws) { const id = storeIdOf(e.dir); if (BUILTINS.some((b) => b.cws === id)) e.cws = id; } delete e.update; }
     setTimeout(() => ensureBuiltins().catch(() => {}), 15 * 1000);
-    setInterval(() => ensureBuiltins().catch(() => {}), 24 * 60 * 60 * 1000);
+    setInterval(() => ensureBuiltins().catch(() => {}), 6 * 60 * 60 * 1000); // o Rotom trava as compras quando fica numa versão antiga
     setTimeout(() => checkUpdates().catch(() => {}), 3 * 60 * 1000);
     setInterval(() => checkUpdates().catch(() => {}), 24 * 60 * 60 * 1000);
     // Sobras de uma pasta de espera (o app fechou antes de confirmar).
@@ -167,6 +167,7 @@ module.exports = function createExtensions(ctx) {
 
   // Instala ou atualiza as extensões padrão direto da Chrome Web Store.
   let ensuring = false;
+  let semLoja = new Set(); // padrões que não deu para conferir na última vez
   async function ensureBuiltins(force = null) {
     if (ensuring) return false;
     ensuring = true;
@@ -176,7 +177,8 @@ module.exports = function createExtensions(ctx) {
         if (builtinState.dismissed.includes(b.cws) && force !== b.cws) continue;
         const cur = list.find((e) => e.cws === b.cws);
         const res = await net.fetch(crxUrl(b.cws)).catch(() => null);
-        if (!res || !res.ok) continue;
+        if (!res || !res.ok) { semLoja.add(b.cws); continue; }
+        semLoja.delete(b.cws);
         const file = path.join(app.getPath('temp'), `idleterino-${b.cws}-${Date.now()}.crx`);
         fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
         const id = Math.random().toString(36).slice(2, 10);
@@ -189,14 +191,14 @@ module.exports = function createExtensions(ctx) {
           if (cur && !newerVersion(info.version, cur.version)) { fs.rmSync(dest, { recursive: true, force: true }); continue; }
           if (cur) {
             // Mesma pasta = mesmo ID = as configurações da extensão continuam (ver replaceInPlace).
-            try { replaceInPlace(cur, dir); } catch { fs.rmSync(dest, { recursive: true, force: true }); continue; }
+            try { replaceInPlace(cur, dir); } catch { semLoja.add(b.cws); fs.rmSync(dest, { recursive: true, force: true }); continue; }
             fs.rmSync(dest, { recursive: true, force: true });
             Object.assign(cur, info, { error: null });
           } else {
             list.push({ id, ...info, dir, enabled: true, cws: b.cws });
           }
           changed = true;
-        } catch { fs.rmSync(dest, { recursive: true, force: true }); } finally { fs.rmSync(file, { force: true }); }
+        } catch { semLoja.add(b.cws); fs.rmSync(dest, { recursive: true, force: true }); } finally { fs.rmSync(file, { force: true }); }
       }
       if (changed) { save(); await applyAll(); ctx.send('poke:ext:changed', snapshot()); }
     } finally { ensuring = false; }
@@ -427,6 +429,17 @@ module.exports = function createExtensions(ctx) {
     await ensureBuiltins(cws);
     const ok = list.some((e) => e.cws === cws);
     return { ok, error: ok ? null : 'Não consegui baixar da Chrome Web Store agora. Tente de novo em instantes.', list: snapshot() };
+  });
+
+  // Botão "Procurar atualização" das padrões.
+  ipcMain.handle('poke:ext:builtin:check', async (_e, cws) => {
+    const versao = () => (list.find((e) => e.cws === cws) || {}).version || '';
+    if (!BUILTINS.some((b) => b.cws === cws)) return { ok: false, list: snapshot() };
+    if (ensuring) return { ok: false, error: 'O app já está conferindo as extensões. Tente de novo em instantes.', list: snapshot() };
+    const antes = versao();
+    await ensureBuiltins();
+    const falhou = semLoja.has(cws);
+    return { ok: !falhou, error: falhou ? 'Não consegui conferir na Chrome Web Store agora. Tente de novo em instantes.' : null, mudou: versao() !== antes, versao: versao(), list: snapshot() };
   });
 
   return { load, applyTo };

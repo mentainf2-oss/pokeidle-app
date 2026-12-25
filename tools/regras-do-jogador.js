@@ -70,6 +70,15 @@ window.__REGRAS_DO_JOGADOR = async function () {
         return (novo?.preco === 400 && ed?.preco === 400) || `anunciou a ${novo?.preco}, reajustou para ${ed?.preco} (menor: 400)`;
       } finally { M.meus = g.meus; M.meusEm = g.em; M.listaItem = g.li; M.medias = g.med; M.itens = g.itens; M.ws = g.ws; M._estRay = g.est; CFG.simulacao = g.sim; E.real = g.real; E.custosItens = g.cu; E.vendaItemEm = g.ve; E.dropTent = g.dt; M.reajTodosEm = g.rt; E.favs = g.fv; E.filaVenda = g.fila; }
     });
+    await regra('lucro do boss não conta venda de dia sem custo anotado (25/12 "deixe as informações mais claras")', () => { const c = R.contaBoss([{ dia: '2026-12-08', lutas: 0, custoUsados: 0, dropsValor: 0, recebido: 36268 }, { dia: '2026-12-24', lutas: 100, custoUsados: 700, dropsValor: 760, recebido: 900 }]); return (Math.round(c.tudo.lucro) === 60 && c.semCusto === 36268) || JSON.stringify(c); });
+    await regra('conta presa no boss sem lutar sai e entra de novo (25/12 HRNF com 71 tokens)', () => {
+      const g = [M.emBoss, M.bossAuto, M.tokens, M.ultLutaEm, M.vigiaBossDesde, M.vigiaBossN, M.ws, CFG.simulacao], env = []; try {
+        CFG.simulacao = false; M.ws = { readyState: 1, send: (x) => env.push(JSON.parse(x)) }; M.emBoss = true; M.bossAuto = true; M.tokens = 71; M.vigiaBossN = 0;
+        M.ultLutaEm = Date.now() - 60_000; M.vigiaBossDesde = Date.now() - 3600_000; const lutando = R.vigiaBoss();
+        M.ultLutaEm = 0; const preso = R.vigiaBoss();
+        return (!lutando && preso && M.emBoss === false && env.some((x) => x.t === 'boss.auto' && x.ativo === false)) || JSON.stringify({ lutando, preso, env });
+      } finally { [M.emBoss, M.bossAuto, M.tokens, M.ultLutaEm, M.vigiaBossDesde, M.vigiaBossN, M.ws, CFG.simulacao] = g; }
+    });
     await regra('Boss Token em Coins também (08/12 "comprar os boss tokens por coins tá valendo muito mais a pena")', () => CFG.bossTokenMoeda === 'ambas' || CFG.bossTokenMoeda === 'gold' || `bossTokenMoeda = ${CFG.bossTokenMoeda}`);
     await regra('sem nível mínimo de venda: Nv 500 não é mais base (08/12)', () => (CFG.nivelMinVenda || 0) === 0 || `nivelMinVenda = ${CFG.nivelMinVenda}`);
     await regra('casas sobem até o Nv 2.000 (08/12 "suba para 2 mil")', () => (CFG.nivelMaxCasa || 0) >= 2000 || `nivelMaxCasa = ${CFG.nivelMaxCasa}`);

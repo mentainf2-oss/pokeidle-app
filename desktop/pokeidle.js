@@ -36,7 +36,13 @@ const sessionsWithUA = new WeakSet();
 
 // Só o jogo e as páginas de login que ele usa abrem nas sessões das contas.
 // twitch.tv e kick.com: o jogo leva para o login delas ao vincular o Bônus Twitch/Kick da conta.
-const TRUSTED = ['pokeidle.io', 'challenges.cloudflare.com', 'google.com', 'accounts.google.com', 'discord.com', 'twitch.tv', 'kick.com'];
+// accounts.youtube.com (07/12/2026, vídeo do Francisco: Google aceitava a senha e o jogo voltava para o login): depois da
+// senha o Google passa por accounts.youtube.com/accounts/SetSID antes de voltar ao jogo; bloqueado, o "Avançar" não fazia
+// nada e atualizar a página repetia o mesmo bloqueio. (accounts.blogger.com: a mesma etapa, em algumas contas.)
+const TRUSTED = ['pokeidle.io', 'challenges.cloudflare.com', 'google.com', 'accounts.google.com', 'accounts.youtube.com', 'accounts.blogger.com', 'discord.com', 'twitch.tv', 'kick.com'];
+// Depois da senha, o Google passa pelo domínio do país (accounts.google.com.br): sem isso o login com Google travava
+// no "Avançar" (relato com vídeo na Twitch, 03/12/2026; a regra das contas do jogo tinha o mesmo buraco).
+const GOOGLE_CONTA = /(^|\.)google\.(com?\.)?[a-z]{2,3}$|(^|\.)(gstatic\.com|googleusercontent\.com)$/;
 function isTrustedUrl(url) {
   if (url === 'about:blank') return true;
   try {
@@ -44,7 +50,7 @@ function isTrustedUrl(url) {
     // 10/12/2026 (o jogador: "não consigo logar com o Google nas duas contas que estão fora, fica voltando para a tela de login"):
     // quando o Google pede a senha de novo, no fim ele passa por accounts.youtube.com e pelo google.com.br para gravar o login —
     // essas páginas eram bloqueadas aqui, o login do Google não gravava e voltava para o começo. Agora todo domínio do Google vale.
-    return protocol === 'https:' && (TRUSTED.some((d) => hostname === d || hostname.endsWith(`.${d}`)) || GOOGLE_LOGIN.test(hostname));
+    return protocol === 'https:' && (TRUSTED.some((d) => hostname === d || hostname.endsWith(`.${d}`)) || GOOGLE_LOGIN.test(hostname) || GOOGLE_CONTA.test(hostname));
   } catch { return false; }
 }
 
@@ -82,6 +88,7 @@ const READ_SCRIPT = `(() => {
     bonusXp: (() => { try { return window.__idleterinoMercado ? window.__idleterinoMercado.bonusXp() : null; } catch { return null; } })(),
     hunts: (() => { try { return window.__idleterinoMercado ? window.__idleterinoMercado.hunts() : null; } catch { return null; } })(),
     canais: (() => { try { return window.__idleterinoMercado ? window.__idleterinoMercado.canais() : null; } catch { return null; } })(),
+    quedas: (() => { try { return window.__idleterinoMercado && window.__idleterinoMercado.quedas ? window.__idleterinoMercado.quedas() : []; } catch { return []; } })(),
     shiny: (() => { try { return window.__idleterinoMercado && window.__idleterinoMercado.shinyInfo ? window.__idleterinoMercado.shinyInfo() : null; } catch { return null; } })(),
     mercado: (() => { try { const r = window.__idleterinoMercado && window.__idleterinoMercado.ler(); if (!r) return null;
       const out = {};
@@ -100,7 +107,7 @@ module.exports = function createPokeIdle(ctx) {
   const configPath = () => path.join(app.getPath('userData'), 'pokeidle.json');
   // optimizeMb (Otimizar ao pesar) DESLIGADO de fábrica (o dono, 29/11/2026: "isso tá trazendo comentários de desinformação,
   // 'tá dando reload toda hora'"): quem quiser liga nos Ajustes.
-  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: false, autoFreezeMin: 0, optimizeEvery: 0, optimizeMb: 0 };
+  const DEFAULT = { accounts: [], selected: null, autoBackgroundUltra: true, autoFreezeMin: 0, optimizeEvery: 0, optimizeMb: 0, otimizarAuto: true };
   let config = { ...DEFAULT };
   // Lê o arquivo DENTRO do mesmo objeto: quem recebeu `config` antes do start() (o Trader) continua apontando para ele.
   // (Antes trocava o objeto, e o Trader ficava gravando num objeto que nunca ia para o disco: tudo voltava ao abrir.)
@@ -110,6 +117,9 @@ module.exports = function createPokeIdle(ctx) {
       // Quem veio da 0.3.59–0.3.63 com o 900 MB que vinha de fábrica passa para desligado (uma vez só). Quem escolheu outro
       // limite de propósito (700, 1,2 GB, 1,5 GB) continua com ele.
       if (!novo.otimPesarV2) { if (Number(novo.optimizeMb) === 900) novo.optimizeMb = 0; novo.otimPesarV2 = true; }
+      // 0.3.91 (14/12/2026, o dono: "faça o que for melhor pro app"): uma vez para todo mundo, ULTRA automático no fundo e o
+      // Otimizar sozinho novo ligados; o Congelar ALTs sozinho sai (só congelava conta que já não era desenhada).
+      if (!novo.leveV3) novo.leveV3 = true;   // PokeIdle App: mantém os modos que o jogador escolheu (o Idleterino ligava o ULTRA no fundo de todas)
       for (const k of Object.keys(config)) delete config[k];
       Object.assign(config, novo);
     } catch {}
@@ -138,18 +148,52 @@ module.exports = function createPokeIdle(ctx) {
     // no fundo recarregava o jogo a cada troca de aba do app — e o "Ver no Market" do Trader perdia o anúncio
     // (vídeo de um usuário, 19/11/2026).
     let comTrader = false; try { comTrader = !!trader && a.id === mainAccId(); } catch {} // (o Trader carrega depois)
-    if (!inFront && config.autoBackgroundUltra && !comTrader) return 'ultra';
+    const falta = esperaUltra(a.id);
+    if (!inFront && config.autoBackgroundUltra && !comTrader && falta === 0) return 'ultra';
     return a.mode;
+  }
+  // ⏳ ESPERA DE 2 MIN ANTES DO ULTRA NO FUNDO (10/12/2026, ideia do estudo do Hubzy): ir ao ULTRA recarregava o jogo. Quem
+  // alterna entre contas rápido recarregava a cada troca. Agora a conta que SAI da tela espera 2 min no modo dela; se
+  // voltar antes, nada recarrega. Conta que nunca esteve na tela desde que o app abriu vai direto (como antes).
+  const ULTRA_ESPERA_MS = 2 * 60 * 1000;
+  const saiuDaFrente = new Map(); // id -> quando saiu da tela
+  const naFrente = new Set();
+  const ultraTimer = new Map();
+  function esperaUltra(id) {
+    if (isShown(id)) {
+      naFrente.add(id); saiuDaFrente.delete(id);
+      const t = ultraTimer.get(id); if (t) { clearTimeout(t); ultraTimer.delete(id); }
+      return 0;
+    }
+    if (naFrente.has(id)) { naFrente.delete(id); saiuDaFrente.set(id, Date.now()); }
+    const s0 = saiuDaFrente.get(id);
+    return s0 ? Math.max(0, s0 + ULTRA_ESPERA_MS - Date.now()) : 0;
   }
 
   // Grava as preferências do jogo e recarrega quando elas não batem com o modo pedido. SAIR do ULTRA não recarrega
   // mais: o jogo troca na hora pelo botão "Sair do ULTRA" dele (as outras chaves já gravadas valem na mesma hora).
+  // A conta está no meio de um login (Google, Discord ou a volta /auth do jogo): nada automático mexe nela.
+  // 04/12/2026 (vídeo do PaNaCa: "Avançar" do Google não respondia): os modos gravavam as configurações do jogo NA PÁGINA
+  // DO GOOGLE e a recarregavam, e o otimizar/limite de memória podiam reabrir a conta no jogo no meio do login.
+  function emLogin(id) {
+    const v = views.get(id);
+    if (!v || v.webContents.isDestroyed()) return false;
+    let u; try { u = new URL(v.webContents.getURL()); } catch { return false; }
+    if (!/^https?:$/.test(u.protocol)) return false;
+    return !isPokeIdle(u.href) || /^\/auth(\/|$)/i.test(u.pathname);
+  }
+
   async function applyMode(id) {
     const a = account(id); const v = views.get(id);
-    if (!a || !v || v.webContents.isDestroyed() || !isPokeIdle(urlOf(a))) return;
+    if (!a || !v || v.webContents.isDestroyed() || !isPokeIdle(urlOf(a)) || emLogin(id)) return;
     // 6.84: logo depois da volta do login (Google/Discord) o jogo está trocando o login por uma sessão — recarregar agora perde o login.
     if (Date.now() - (v.webContents.__authAt || 0) < 30_000) { setTimeout(() => applyMode(id), 31_000); return; }
     const want = MODES[effectiveMode(a)] || MODES.cena;
+    // Ainda na espera do ULTRA no fundo: volta aqui quando os 2 min acabarem.
+    if (config.autoBackgroundUltra && !isShown(id)) {
+      const falta = esperaUltra(id);
+      if (falta > 0 && !ultraTimer.has(id)) ultraTimer.set(id, setTimeout(() => { ultraTimer.delete(id); applyMode(id); }, falta + 500));
+    }
     const r = await v.webContents.executeJavaScript(`(() => { const p = ${JSON.stringify(want)}; let c = false;
       const eraUltra = localStorage.getItem('cfg-ultra') === '1';
       for (const k in p) if (localStorage.getItem(k) !== p[k]) { localStorage.setItem(k, p[k]); c = true; }
@@ -161,8 +205,23 @@ module.exports = function createPokeIdle(ctx) {
         sair.click();
         return 'aovivo';
       }
+      // 23/12/2026 (Fujin: "qualquer coisinha trava alguma conta e fica 1 min off"): ENTRAR no ULTRA também não recarrega mais.
+      // O interruptor do ULTRA nas Configurações do jogo troca na hora, sem derrubar a conexão. Se não der (conta ainda
+      // entrando, ou o jogo mudou a tela), recarrega como antes.
+      const app = document.getElementById('app'), abrir = document.getElementById('btn-config');
+      if (!eraUltra && p['cfg-ultra'] === '1' && abrir && app && !app.classList.contains('hidden')) {
+        try {
+          localStorage.setItem('cfg-ultra', '0'); // quem liga é o botão do jogo
+          document.documentElement.classList.remove('modo-economia');
+          abrir.click();
+          const bt = document.querySelector('#cfg-corpo #cfg-ultra');
+          if (bt) bt.click();
+        } catch {}
+        localStorage.setItem('cfg-ultra', '1');
+        if (document.documentElement.classList.contains('modo-ultra')) return 'aovivo';
+      }
       return 'recarregar'; })()`).catch(() => 'igual');
-    if (r === 'recarregar') v.webContents.reload();
+    if (r === 'recarregar') { if (ctx.log) ctx.log(`conta ${config.accounts.indexOf(a) + 1} recarregada para trocar de modo`); v.webContents.reload(); }
   }
 
   const navTrail = new Map();   // conta -> últimas páginas (diagnóstico do login)
@@ -280,6 +339,8 @@ module.exports = function createPokeIdle(ctx) {
         cb({ requestHeaders: h });
       });
     }
+    // Sem a janela "Segurança do Windows — chave de acesso" no login com Google (igual à Twitch e à Kick).
+    if (!ses.__semChave) { ses.__semChave = true; try { ses.registerPreloadScript({ type: 'frame', id: 'sem-chave-de-acesso', filePath: path.join(__dirname, 'platforms', 'sem-chave-de-acesso.js') }); } catch {} }
     const ALLOWED = new Set(['clipboard-sanitized-write', 'notifications', 'fullscreen']);
     ses.setPermissionRequestHandler((_wc, perm, cb) => cb(ALLOWED.has(perm)));
     ses.setPermissionCheckHandler((_wc, perm) => ALLOWED.has(perm));
@@ -303,7 +364,7 @@ module.exports = function createPokeIdle(ctx) {
     // Ctrl + rodinha do mouse dentro do jogo também muda o zoom (e fica salvo na conta).
     v.webContents.on('zoom-changed', (_e, dir) => { setZoom(a.id, (account(a.id) || {}).zoom + (dir === 'in' ? 0.1 : -0.1)); send('status', snapshot()); });
     // Caiu ou não carregou: tenta de novo sozinho (a conta precisa ficar conectada).
-    const retry = () => setTimeout(() => { if (views.get(a.id) === v && !v.webContents.isDestroyed()) v.webContents.loadURL(urlOf(a)); }, 20 * 1000);
+    const retry = () => setTimeout(() => { if (views.get(a.id) === v && !v.webContents.isDestroyed() && !emLogin(a.id)) v.webContents.loadURL(urlOf(a)); }, 20 * 1000);
     v.webContents.on('render-process-gone', retry);
     v.webContents.on('did-fail-load', (_e, code, _d, _u, main) => { if (main && code !== -3) retry(); });
     // Página travada (congelou): se em 15 s não voltar a responder, abre a conta de novo num processo
@@ -312,7 +373,7 @@ module.exports = function createPokeIdle(ctx) {
     v.webContents.on('unresponsive', () => {
       travadas.add(a.id);
       clearTimeout(travadaTimer);
-      travadaTimer = setTimeout(() => { if (views.get(a.id) === v && !v.webContents.isDestroyed()) reopen(a.id, 'travou'); }, 15 * 1000);
+      travadaTimer = setTimeout(() => { if (views.get(a.id) === v && !v.webContents.isDestroyed() && podeReabrirTravada(a.id)) reopen(a.id, 'travou'); }, 15 * 1000);
     });
     v.webContents.on('responsive', () => { travadas.delete(a.id); clearTimeout(travadaTimer); });
     // Quando a pessoa mexe na conta: o "Otimizar sozinho" espera ela parar.
@@ -357,12 +418,21 @@ module.exports = function createPokeIdle(ctx) {
     // que depende de clique). Sem resposta em 15 s, a conta é reaberta num processo novo.
     if (!v.webContents.isLoading()) {
       const vivo = await Promise.race([v.webContents.executeJavaScript('1').then(() => true, () => true), new Promise((res) => setTimeout(() => res(false), 15 * 1000))]);
-      if (!vivo) { if (views.get(id) === v) reopen(id, 'travou'); return; }
+      if (!vivo) {
+        const n = (semResposta.get(id) || 0) + 1;
+        semResposta.set(id, n);
+        if (n >= 4 && views.get(id) === v && podeReabrirTravada(id)) { semResposta.delete(id); reopen(id, 'travou'); }
+        return;
+      }
+      semResposta.delete(id);
     }
     const r = await v.webContents.executeJavaScript(READ_SCRIPT).catch(() => null);
     guardarPartidas(id, v).catch(() => {});
     if (r) {
       const canais = r.canais; delete r.canais;
+      // Quedas da conexão do jogo (código do WebSocket), para separar internet/servidor do que é do app.
+      for (const q of r.quedas || []) if (ctx.log) ctx.log(`conta ${config.accounts.indexOf(acc) + 1}: conexão com o jogo caiu às ${new Date(q.em).toLocaleTimeString('pt-BR')} (código ${q.codigo}, durou ${q.durou} s)`);
+      delete r.quedas;
       if (Array.isArray(r.hunts) && r.hunts.length) huntLevels = r.hunts;
       delete r.hunts;
       const prev = info.get(id);
@@ -371,9 +441,9 @@ module.exports = function createPokeIdle(ctx) {
       // fechando e abrindo o app". O app faz isso sozinho, só nesta conta.
       if (!r.logged && r.temSessao) {
         if (!stuckSince.has(id)) stuckSince.set(id, Date.now());
-        // 60 s (eram 20) e no máximo 1 vez a cada 5 min: com o servidor do jogo lento (o 0% demorando), recarregar no meio
+        // 150 s (eram 60; o próprio jogo espera até 120 s pela entrada) e no máximo 1 vez a cada 5 min: com o servidor do jogo lento (o 0% demorando), recarregar no meio
         // da conexão atrapalhava em vez de ajudar.
-        else if (Date.now() - stuckSince.get(id) > 60 * 1000 && Date.now() - (lastReopen.get(id) || 0) > 5 * 60 * 1000) { stuckSince.delete(id); reopen(id, 'login preso'); }
+        else if (Date.now() - stuckSince.get(id) > 150 * 1000 && Date.now() - (lastReopen.get(id) || 0) > 5 * 60 * 1000) { stuckSince.delete(id); reopen(id, 'login preso'); }
         setTimeout(() => readOne(id), 15 * 1000); // confere de novo logo
       } else stuckSince.delete(id);
       // Diário: horas logadas, histórico do dia e vigia (conta parada, caiu, shiny).
@@ -415,8 +485,25 @@ module.exports = function createPokeIdle(ctx) {
     try {
       const pid = v.webContents.getOSProcessId();
       const m = app.getAppMetrics().find((x) => x.pid === pid);
-      return m ? Math.round(m.memory.workingSetSize / 1024) : null;
+      // 15/12/2026: memória PRIVADA (a do Gerenciador de Tarefas). O working set somava ~300 MB compartilhados com os outros
+      // processos: as contas ULTRA apareciam com ~430 MB e ocupam ~140 MB de verdade (medido no PC do dono).
+      return m ? Math.round((m.memory.privateBytes || m.memory.workingSetSize || 0) / 1024) : null;
     } catch { return null; }
+  }
+  // 🔁 SEM REABRIR EM CICLO (14/12/2026, Fujin: "apertei Otimizar todas e parece que ficam recarregando infinito"): com as
+  // contas carregando juntas o PC fica a 100% e o jogo, ainda abrindo, demora mais de 15 s para responder — o app achava que
+  // a conta travou e reabria, ela carregava de novo e "travava" de novo. Agora: nada de "travou" nos primeiros 3 min depois
+  // de abrir/reabrir, o sinal de vida precisa falhar 4 vezes seguidas (2 min; a leitura é a cada 30 s) e cada conta reabre por "travou" no máximo
+  // 1 vez a cada 10 min.
+  const CARENCIA_MS = 3 * 60 * 1000, TRAVOU_INTERVALO_MS = 10 * 60 * 1000;
+  const semResposta = new Map(); // id -> quantas leituras seguidas sem resposta
+  const ultimaTravada = new Map(); // id -> quando reabriu por "travou"
+  function podeReabrirTravada(id) {
+    const agora = Date.now();
+    if (agora - Math.max(openedAt.get(id) || 0, lastReopen.get(id) || 0) < CARENCIA_MS) return false;
+    if (agora - (ultimaTravada.get(id) || 0) < TRAVOU_INTERVALO_MS) return false;
+    ultimaTravada.set(id, agora);
+    return true;
   }
   function reopen(id, motivo) {
     const a = account(id);
@@ -432,6 +519,7 @@ module.exports = function createPokeIdle(ctx) {
     createView(a);
     layout();
     lastReopen.set(id, Date.now());
+    if (ctx.log) ctx.log(`conta ${config.accounts.indexOf(a) + 1} reaberta pelo app: ${motivo} · ${mb || 0} MB`);
     if (ctx.onPokeEvent) { try { ctx.onPokeEvent(id, 'reaberta', motivo); } catch {} }
     const log = optLog.get(id) || [];
     log.unshift({ t: Date.now(), mb, motivo });
@@ -440,39 +528,38 @@ module.exports = function createPokeIdle(ctx) {
     return true;
   }
   const ocupada = (id) => isShown(id) && mainWin && !mainWin.isDestroyed() && mainWin.isFocused() && Date.now() - (lastInput.get(id) || 0) < 2 * 60 * 1000;
+  // 🧠 OTIMIZAR SOZINHO, UM SÓ (14/12/2026, o dono: "olha o tanto de coisa escrito otimizar… e não está otimizando").
+  // Antes eram três opções (Otimizar ao pesar, Otimizar sozinho a cada X h e Congelar ALTs) e quase ninguém ligava.
+  // Agora é uma, LIGADA de fábrica, que só reabre a conta quando NINGUÉM está olhando:
+  //  · conta fora da tela (ou o app minimizado / na bandeja há 10 min): reabre se passou de 700 MB, ou de 400 MB aberta há 6 h;
+  //  · conta na tela com você usando: só se passar de 2 GB e ficar 10 min sem ninguém mexer nela.
+  // 23/12/2026: cada conta no máximo 1 vez a cada 2 h (eram 30 min: com 4 contas dava uma queda a cada poucos minutos), e uma por minuto. Reabrir zera a memória (medido: a conta desenhada
+  // cresce ~13 MB/min no Economia e coleta de lixo não devolve) e não perde o login nem a sessão.
+  // Limites em memória privada no Windows (os antigos 900/2.000 eram em working set, ~300 MB a mais).
+  const privada = process.platform === 'win32';
+// PokeIdle App: o nosso script guarda o banco de vendas na página (a conta já abre com ~800 MB); com os 700 MB do Idleterino toda conta
+  // reabriria a cada 2 h ("a HRNF recarrega toda hora"). Aqui: 2,2 GB fora da tela, 3 GB na tela parada, e no máximo 1 vez a cada 6 h.
+  const OTIM = { fundoMb: 2200, velhaMb: Infinity, telaMb: 3000, fundoMs: 6 * 3600 * 1000, longeMs: 10 * 60 * 1000, intervaloMs: 6 * 3600 * 1000 };
+  let longeDesde = 0;
   function autoOptimize() {
-    // 🧠 POR MEMÓRIA (28/11/2026): a conta que fica NA TELA cresce ~13 MB/min no Economia (o painel, o chat e as capturas
-    // do jogo mudam o tempo todo e a memória do Chromium fragmenta; coleta de lixo não devolve, medido). Passou do limite
-    // e ninguém mexe nela há 2 min: reabre (zera). Uma por vez, e no máximo 1 vez a cada 10 min por conta.
-    // PokeIdle App (29/11/2026, "a HRNF recarrega toda hora"): o nosso script guarda o banco de vendas e o precificador na
-    // página, então a conta já abre com ~800 MB — com o limite fixo de 900 MB a HRNF reabria a cada 10 min. Agora o limite é
-    // o quanto a conta CRESCEU desde que abriu (medido 5 min depois de abrir), e no máximo 1 vez a cada 45 min por conta.
-    const lim = Number(config.optimizeMb) || 0;
-    if (lim) {
-      for (const a of config.accounts) {
-        if (!views.has(a.id)) continue;
-        const mb = memOf(a.id);
-        if (!mb) continue;
-        const desde = Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0);
-        if (Date.now() - desde < 5 * 60 * 1000) continue;
-        const b = memBase.get(a.id);
-        if (!b || b.desde !== desde) { memBase.set(a.id, { desde, mb }); continue; }
-        if (mb - b.mb < lim) continue;
-        if (Date.now() - (lastInput.get(a.id) || 0) < 2 * 60 * 1000) continue;
-        if (Date.now() - desde < 45 * 60 * 1000) continue;
-        reopen(a.id, `cresceu ${mb - b.mb} MB desde que abriu (${b.mb} → ${mb} MB)`);
-        return;
-      }
-    }
-    const every = (config.optimizeEvery || 0) * 60 * 1000;
-    if (!every) return;
-    // Uma conta por vez (por minuto), para não derrubar todas juntas.
+    if (config.otimizarAuto === false || !mainWin || mainWin.isDestroyed()) return;
+    const agora = Date.now();
+    // Sem foco NÃO conta como longe: com o app num 2º monitor a pessoa continua vendo o jogo.
+    const longe = !mainWin.isVisible() || mainWin.isMinimized();
+    if (!longe) longeDesde = 0; else if (!longeDesde) longeDesde = agora;
+    const appLonge = !!longeDesde && agora - longeDesde >= OTIM.longeMs;
     for (const a of config.accounts) {
-      if (!views.has(a.id)) continue;
+      if (!views.has(a.id) || emLogin(a.id)) continue;
       const desde = Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0);
-      if (Date.now() - desde < every) continue;
-      reopen(a.id, 'sozinho');
-      return;
+      if (agora - desde < OTIM.intervaloMs) continue;
+      const mb = memOf(a.id) || 0;
+      const vista = isShown(a.id) && !appLonge;
+      let motivo = null;
+      if (!vista) {
+        if (mb >= OTIM.fundoMb) motivo = `sozinho: ${mb} MB fora da tela`;
+        else if (mb >= OTIM.velhaMb && agora - desde >= OTIM.fundoMs) motivo = `sozinho: 6 h aberta, ${mb} MB`;
+      } else if (mb >= OTIM.telaMb && agora - (lastInput.get(a.id) || 0) >= OTIM.longeMs) motivo = `sozinho: ${mb} MB na tela, parada`;
+      if (motivo) { reopen(a.id, motivo); return; }
     }
   }
 
@@ -542,10 +629,10 @@ module.exports = function createPokeIdle(ctx) {
     } finally { radarRodando = false; }
   }
 
-  // ---------- PvP: meta do top 50, lida pela conta principal uma vez por dia ----------
+  // ---------- PvP: meta do top 100, lida pela conta principal uma vez por dia ----------
   // Só as consultas que o jogo faz na tela de PvP (a tabela) e no perfil público de um jogador, uma a
   // cada 5 s. O resultado fica salvo neste PC (pvp-meta.json) e a aba PvP mostra sem esperar.
-  const PVP_N = 50;
+  const PVP_N = 100; // top 100 (o dono, 01/12/2026: "aumentar o meta para leitura de top 100")
   const PVP_EVERY = 24 * 60 * 60 * 1000;
   const pvpPath = () => path.join(app.getPath('userData'), 'pvp-meta.json');
   let pvpMeta = null;
@@ -731,7 +818,12 @@ module.exports = function createPokeIdle(ctx) {
     const v = views.get(id);
     if (!v) return;
     let url = null;
-    try { url = (await v.webContents.capturePage()).toDataURL(); } catch {}
+    // O print vai em todo status: guarda pequeno (JPEG até 640 px), a tela mostra ele escurecido e borrado.
+    try {
+      let img = await v.webContents.capturePage();
+      if (img.getSize().width > 640) img = img.resize({ width: 640, quality: 'good' });
+      url = 'data:image/jpeg;base64,' + img.toJPEG(70).toString('base64');
+    } catch {}
     frozen.set(id, url || '');
     layout();
     send('status', snapshot());
@@ -751,7 +843,7 @@ module.exports = function createPokeIdle(ctx) {
       max: MAX_ACCOUNTS, selected: config.selected,
       mainId: account(config.mainId) ? config.mainId : (config.accounts[0] ? config.accounts[0].id : null), autoBackgroundUltra: config.autoBackgroundUltra, autoFreezeMin: config.autoFreezeMin,
       pokeCount: config.accounts.filter((a) => isPokeIdle(urlOf(a))).length, maxWindows: MAX_WINDOWS, defaultUrl: GAME,
-      optimizeEvery: config.optimizeEvery || 0, optimizeMb: Number(config.optimizeMb) || 0, painel: painelDe(), resumos: Object.fromEntries(resumos),
+      optimizeEvery: config.optimizeEvery || 0, optimizeMb: Number(config.optimizeMb) || 0, otimizarAuto: config.otimizarAuto !== false, painel: painelDe(), resumos: Object.fromEntries(resumos),
       voteMs: VOTE_MS, marketAt: lastMarket, hunts: huntLevels, pvpAt: pvpMeta ? pvpMeta.at : 0, pvpRunning,
       accounts: config.accounts.map((a) => ({ ...a, navs: navTrail.get(a.id) || [], horas: ctx.horasOf ? ctx.horasOf(a.id) : null, memMB: memOf(a.id), optLog: optLog.get(a.id) || [], optNext: config.optimizeEvery ? Math.max(openedAt.get(a.id) || 0, lastReopen.get(a.id) || 0) + config.optimizeEvery * 60000 : null, vote: (config.votes || {})[a.id] || null, url: urlOf(a), isPoke: isPokeIdle(urlOf(a)), host: hostOf(urlOf(a)), effectiveMode: effectiveMode(a), zoom: a.zoom || 1, info: info.get(a.id) || null, frozen: frozen.has(a.id), frozenImg: frozen.get(a.id) || null })),
     };
@@ -794,6 +886,7 @@ module.exports = function createPokeIdle(ctx) {
   });
   ipcMain.handle('poke:rename', (_e, id, name) => { const a = account(id); if (a) { a.name = String(name || a.name).slice(0, 24); saveConfig(); } return snapshot(); });
   ipcMain.handle('poke:select', (_e, id) => {
+    for (const a0 of config.accounts) esperaUltra(a0.id); // quem estava na tela antes da troca
     const prev = config.selected;
     config.selected = account(id) ? id : config.selected;
     saveConfig();
@@ -808,6 +901,17 @@ module.exports = function createPokeIdle(ctx) {
     return snapshot();
   });
   // Conta principal: a pessoa escolhe; sem escolha, é a primeira conta adicionada.
+  // Muda a ordem das contas na lista (0.3.83, pedido da Lexipedia): sobe (-1) ou desce (+1) uma posição.
+  // A Principal fica a mesma (sem escolha, ela era "a primeira": fixa antes de trocar).
+  ipcMain.handle('poke:move', (_e, id, dir) => {
+    const L = config.accounts, i = L.findIndex((x) => x.id === id), j = i + (Number(dir) < 0 ? -1 : 1);
+    if (i >= 0 && j >= 0 && j < L.length) {
+      if (!account(config.mainId)) config.mainId = mainAccId() || L[0].id;
+      [L[i], L[j]] = [L[j], L[i]];
+      saveConfig();
+    }
+    return snapshot();
+  });
   ipcMain.handle('poke:main', (_e, id) => { if (account(id)) { config.mainId = id; saveConfig(); } return snapshot(); });
   ipcMain.handle('poke:zoom', (_e, id, z) => { setZoom(id, z); return snapshot(); });
   ipcMain.handle('poke:mute', (_e, id, muted) => { const a = account(id); const v = views.get(id); if (a) { a.muted = !!muted; saveConfig(); if (v) v.webContents.setAudioMuted(a.muted); } return snapshot(); });
@@ -841,10 +945,21 @@ module.exports = function createPokeIdle(ctx) {
   });
   ipcMain.handle('poke:optimize', (_e, id) => { reopen(id, 'manual'); return snapshot(); });
   ipcMain.handle('poke:optimizeAll', async () => {
-    for (const a of config.accounts) { if (views.has(a.id)) { reopen(a.id, 'manual'); await new Promise((r) => setTimeout(r, 1500)); } }
+    // Uma de cada vez: a próxima só reabre quando a anterior terminou de carregar (no máximo 40 s) — juntas, elas disputavam
+    // o PC inteiro e demoravam muito mais.
+    for (const a of config.accounts) {
+      if (!views.has(a.id)) continue;
+      reopen(a.id, 'manual');
+      const v = views.get(a.id);
+      await new Promise((r) => {
+        const fim = setTimeout(r, 40 * 1000);
+        try { v.webContents.once('did-stop-loading', () => { clearTimeout(fim); setTimeout(r, 3000); }); } catch { clearTimeout(fim); r(); }
+      });
+    }
     return snapshot();
   });
   ipcMain.handle('poke:optimizeMb', (_e, mb) => { config.optimizeMb = [0, 700, 900, 1200, 1500].includes(Number(mb)) ? Number(mb) : 0; saveConfig(); return snapshot(); });
+  ipcMain.handle('poke:otimizarAuto', (_e, on) => { config.otimizarAuto = !!on; saveConfig(); return snapshot(); });
   ipcMain.handle('poke:optimizeEvery', (_e, min) => { config.optimizeEvery = [0, 30, 60, 120, 300].includes(Number(min)) ? Number(min) : 0; saveConfig(); return snapshot(); });
   ipcMain.handle('poke:pvp:get', (_e, accId) => pvpGet(accId));
   ipcMain.handle('poke:radar:get', () => radarGet());
@@ -854,7 +969,7 @@ module.exports = function createPokeIdle(ctx) {
   ipcMain.handle('poke:anuncio:abrir', async (_e, id) => { const r = await api.abrirAnuncio(id).catch(() => ({ erro: 'Não deu para abrir o anúncio.' })); return r; });
   // Aba PvE: as contas leem os dados do próprio jogo (próximas hunts, evoluções).
   ipcMain.handle('poke:pve', async (_e, accId, o, arg) => {
-    if (!['nivel', 'proximas', 'evolucoes', 'meus', 'buscar', 'mercado', 'casas', 'shiny', 'boss', 'outland', 'prey', 'bestiario', 'topxp', 'previsao'].includes(o)) return null;
+    if (!['nivel', 'proximas', 'evolucoes', 'meus', 'buscar', 'mercado', 'casas', 'shiny', 'boss', 'outland', 'prey', 'bestiario', 'topxp', 'previsao', 'torre'].includes(o)) return null;
     const v = views.get(accId) || views.get(mainAccId());
     if (!v || v.webContents.isDestroyed()) return { erro: 'Conta do PokeIdle fechada.' };
     return v.webContents.executeJavaScript(`window.__idleterinoMercado && window.__idleterinoMercado.pve ? window.__idleterinoMercado.pve(${JSON.stringify(o)}, ${JSON.stringify(arg == null ? null : arg)}) : null`).catch(() => null);
@@ -957,18 +1072,19 @@ module.exports = function createPokeIdle(ctx) {
   }
 
   // ---------- 📊 COMPS DO TOP (27/11/2026, o jeito dos sites de TFT: MetaTFT / TFT Academy) ----------
-  // Partidas REAIS do top 50 (Tracker público do jogo: ladder + partidas de cada um). Cada time vira uma "comp" (times que
+  // Partidas REAIS do top 100 (Tracker público do jogo: ladder + partidas de cada um). Cada time vira uma "comp" (times que
   // dividem 3+ pokémon); para cada comp: jogos, vitórias, taxa de vitória (corrigida pela amostra), quantos jogadores usam,
   // PR médio, tendência (últimas 48 h × antes), o pokémon que carrega (mais dano) e quem sobrevive. CONFRONTOS: quando os
-  // dois lados da partida são do top 50, a mesma partida aparece na lista dos dois (mesmo "em") — dá a comp contra comp sem
+  // dois lados da partida são do top 100, a mesma partida aparece na lista dos dois (mesmo "em") — dá a comp contra comp sem
   // nenhuma consulta a mais. Leitura gentil: 51 consultas, uma a cada 0,5 s, no máximo 1× a cada 6 h (ou no botão).
   const compsPath = () => path.join(app.getPath('userData'), 'pvp-comps.json');
   let compsCache = null, compsLendo = null;
   ipcMain.handle('poke:pvp:comps', (_e, forcar) => compsLer(!!forcar));
   async function compsLer(forcar) {
     if (!compsCache) compsCache = readJson(compsPath(), null);
-    // v2 (28/11/2026): a página do ladder começa em 0 — a 1 é do 51º ao 100º (a leitura antiga não era o top 50).
-    if (compsCache && compsCache.v !== 2) compsCache = null;
+    // v2 (28/11/2026): a página do ladder começa em 0 — a 1 é do 51º ao 100º (a leitura antiga não era o top 100).
+    // v3 (01/12/2026): top 100 — as páginas 0 (1º–50º) e 1 (51º–100º).
+    if (compsCache && compsCache.v !== 3) compsCache = null;
     // 2 h (29/11/2026): as passivas entraram e o meta do top está mudando rápido (antes 6 h).
     if (compsCache && !forcar && Date.now() - compsCache.em < 2 * 3600 * 1000) return compsCache;
     if (compsLendo) return compsLendo;
@@ -976,7 +1092,8 @@ module.exports = function createPokeIdle(ctx) {
       const api = async (rota, q) => { const u = new URL(`https://pokeidle.io/tracker/api/${rota}`); for (const [k, v] of Object.entries(q || {})) u.searchParams.set(k, String(v)); const r = await fetch(u, { headers: { accept: 'application/json' } }); if (!r.ok) throw new Error(`tracker ${rota} ${r.status}`); return r.json(); };
       const espera = (ms) => new Promise((res) => setTimeout(res, ms));
       const lad = await api('ladder', { pagina: 0, limite: 50 });
-      const top = (lad.linhas || []).slice(0, 50).map((l, i) => ({ nick: l.nick, pr: Number(l.pontos ?? l.pr) || 0, pos: Number(l.pos ?? l.posicao) || i + 1 }));
+      let lad2 = null; try { lad2 = await api('ladder', { pagina: 1, limite: 50 }); } catch {}
+      const top = [...(lad.linhas || []), ...((lad2 && lad2.linhas) || [])].slice(0, 100).map((l, i) => ({ nick: l.nick, pr: Number(l.pontos ?? l.pr) || 0, pos: Number(l.pos ?? l.posicao) || i + 1 }));
       const jogos = []; // { nick, em, venci, pr, pks:[{id,nome,nivel,dano,abates,caiu}], op }
       for (const t of top) {
         try {
@@ -1039,7 +1156,9 @@ module.exports = function createPokeIdle(ctx) {
       ord.forEach((c, i) => { const q = i / Math.max(1, ord.length); c.tier = q < 0.15 ? 'S' : q < 0.4 ? 'A' : q < 0.7 ? 'B' : 'C'; });
       for (const c of out) if (!c.tier) c.tier = c.jogadores.length === 1 && c.jogos >= 10 && c.wr >= 55 ? 'X' : 'N';
       out.sort((a, b) => ('SABCXN'.indexOf(a.tier) - 'SABCXN'.indexOf(b.tier)) || b.wrAjust - a.wrAjust);
-      const res = { v: 2, em: Date.now(), temporada: lad.temporada || null, jogadores: top.length, partidas: jogos.length, confrontos: [...mt.values()].reduce((s, m) => s + m.n, 0), comps: out.slice(0, 40) };
+      // Por pokémon, de TODAS as partidas (não só das comps): o meta real do Futuro meta no Trader.
+      const porPk = new Map(); for (const g of jogos) for (const k of g.pks) { const o = porPk.get(k.nome) || { nome: k.nome, jogos: 0, vit: 0 }; o.jogos++; if (g.venci) o.vit++; porPk.set(k.nome, o); }
+      const res = { v: 3, em: Date.now(), temporada: lad.temporada || null, jogadores: top.length, partidas: jogos.length, confrontos: [...mt.values()].reduce((s, m) => s + m.n, 0), comps: out.slice(0, 60), pokemons: [...porPk.values()].sort((a, b) => b.jogos - a.jogos).slice(0, 400) };
       compsCache = res;
       try { fs.writeFileSync(compsPath(), JSON.stringify(res)); } catch {}
       return res;
@@ -1049,8 +1168,8 @@ module.exports = function createPokeIdle(ctx) {
 
   // ---------- Tier list do Idleterino (PvP e PvE) ----------
   // Três fontes, cada uma com o seu peso, e a nota final vira S/A/B/C/D:
-  //  · NOSSOS dados: o duelo do jogo contra os times do top 50 (candidatos do meta), o Tracker oficial (winrate real
-  //    em partidas, com a amostra) e quantos times do top 50 usam a espécie;
+  //  · NOSSOS dados: o duelo do jogo contra os times do top 100 (candidatos do meta), o Tracker oficial (winrate real
+  //    em partidas, com a amostra) e quantos times do top 100 usam a espécie;
   //  · o JOGO: em quantas hunts a espécie tira ×5,5/×2,5 com os tipos dela e o ataque base (PvE);
   //  · a STAFF (pokeidleguide.io, listas públicas de PvP e de hunt): referência, com peso menor.
   const staffPath = () => path.join(app.getPath('userData'), 'tier-staff.json');
@@ -1098,7 +1217,7 @@ module.exports = function createPokeIdle(ctx) {
     const tracker = await trackerLer('todas').catch(() => null);
     const notaStaffPvp = staffNotas(staff.listas, ['pvp']);
     const notaStaffPve = staffNotas(staff.listas, ['hunt', 'megas']);
-    // Uso no top 50 (quantos times usam cada espécie): vai para o jogo calcular os counters.
+    // Uso no top 100 (quantos times usam cada espécie): vai para o jogo calcular os counters.
     const uso = {};
     if (pvpMeta && pvpMeta.perfis) for (const p of Object.values(pvpMeta.perfis)) { const vs = new Set(); for (const k of (p && p.time) || []) if (k.speciesId != null && !vs.has(k.speciesId)) { vs.add(k.speciesId); uso[k.speciesId] = (uso[k.speciesId] || 0) + 1; } }
     const nTimes = pvpMeta && pvpMeta.perfis ? Object.values(pvpMeta.perfis).filter((p) => p && Array.isArray(p.time) && p.time.length).length : 0;
@@ -1120,14 +1239,14 @@ module.exports = function createPokeIdle(ctx) {
       if (!f || !f.nome) continue;
       const partes = []; const motivos = [];
       const c = cand.get(id);
-      if (c && c.win != null) { partes.push([0.4, limitar((c.win - 0.3) / 0.5)]); motivos.push(`vence ${Math.round(c.win * 100)}% dos duelos contra o top 50`); }
+      if (c && c.win != null) { partes.push([0.4, limitar((c.win - 0.3) / 0.5)]); motivos.push(`vence ${Math.round(c.win * 100)}% dos duelos contra o top 100`); }
       const w = wrDe(id);
       if (w) {
         const wrAj = (w.wr * w.n + 0.5 * 50) / (w.n + 50); // amostra pequena puxa para 50%
         partes.push([0.25, limitar((wrAj - 0.4) / 0.25)]);
         motivos.push(`winrate ${Math.round(w.wr * 100)}% em ${w.n.toLocaleString('pt-BR')} partidas no Tracker`);
       }
-      if (uso[id]) { partes.push([0.15, uso[id] / maxUso]); motivos.push(`${uso[id]} time(s) do top 50 usam`); }
+      if (uso[id]) { partes.push([0.15, uso[id] / maxUso]); motivos.push(`${uso[id]} time(s) do top 100 usam`); }
       // A staff só SOMA (estar no D da lista deles não é pior do que não estar): ×0,90 fora da lista, até ×1,00 no topo.
       const st = notaStaffPvp[id];
       if (st != null) motivos.push(`na lista de PvP da staff (${st >= 0.8 ? 'no topo' : st >= 0.5 ? 'no meio' : 'embaixo'})`);
@@ -1139,7 +1258,7 @@ module.exports = function createPokeIdle(ctx) {
       pvp.push({ id, nome: f.nome, tipos: f.tipos || [], lend: !!f.lend, mega: /^Mega /.test(f.nome), nota: Math.round(nota * 1000) / 1000, fontes, motivos });
     }
     pvp.sort((a, b) => b.nota - a.nota);
-    // ---- PvP: os MAIS USADOS do top 50 ----
+    // ---- PvP: os MAIS USADOS do top 100 ----
     const maisUsados = Object.entries(uso).map(([id, n]) => {
       const f = fichaDe(id) || (cand.get(Number(id)) ? { nome: cand.get(Number(id)).nome, tipos: cand.get(Number(id)).tipos || [] } : null);
       if (!f || !f.nome) return null;
@@ -1231,6 +1350,7 @@ module.exports = function createPokeIdle(ctx) {
   });
 
   ipcMain.handle('poke:view', (_e, isVisible, rect, tileRects) => {
+    for (const a0 of config.accounts) esperaUltra(a0.id); // quem estava na tela antes da troca
     const before = config.accounts.map((a) => isShown(a.id)).join();
     visible = !!isVisible;
     bounds = rect ? toRect(rect) : bounds;
@@ -1318,6 +1438,7 @@ module.exports = function createPokeIdle(ctx) {
       const logada = (a) => a && isPokeIdle(urlOf(a)) && views.get(a.id) && (info.get(a.id) || {}).logged;
       const acc = [account(config.selected), account(mainAccId()), ...config.accounts].find(logada);
       if (!acc) return { erro: 'Entre numa conta do PokeIdle no Idleterino para ver o anúncio.' };
+      for (const a0 of config.accounts) esperaUltra(a0.id); // quem estava na tela antes da troca
       const prev = config.selected;
       config.selected = acc.id; saveConfig();
       frozen.delete(acc.id);

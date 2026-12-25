@@ -12,7 +12,9 @@ app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-background-media-suspend');
-app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,BackgroundVideoTrackOptimization,IntensiveWakeUpThrottling');
+// AudioServiceOutOfProcess (14/12/2026, medido): o som roda dentro do núcleo do app em vez de um processo só para ele —
+// as lives estão mudas e o jogo toca pouco; com a live da Twitch, 661 → 527 MB no total (um processo a menos).
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion,BackgroundVideoTrackOptimization,IntensiveWakeUpThrottling,AudioServiceOutOfProcess');
 app.commandLine.appendSwitch('js-flags', '--max-semi-space-size=1');
 // 🧹 (28/11/2026) Páginas do MESMO site na MESMA sessão dividem um processo só: as lives da Twitch (e a página leve da
 // Twitch) viram 1 processo, as da Kick outro. Cada processo a menos poupa ~40–60 MB. Medido com 7 janelas de live:
@@ -70,13 +72,14 @@ const ICON = path.join(__dirname, 'build', 'icon.png');
 
 // ---------- Configuração da casca ----------
 const configPath = () => path.join(app.getPath('userData'), 'pokeidle-app.json');
-const DEFAULT_CONFIG = { platforms: { twitch: true, kick: true }, trayHintShown: false, lastSeenVersion: null };
+const DEFAULT_CONFIG = { platforms: { twitch: true, kick: true }, contas: { twitch: 1, kick: 1 }, trayHintShown: false, lastSeenVersion: null };
 let config = { ...DEFAULT_CONFIG };
 let firstRun = false;
 function loadConfig() {
   firstRun = !fs.existsSync(configPath());
   try { config = { ...DEFAULT_CONFIG, ...JSON.parse(fs.readFileSync(configPath(), 'utf8')) }; } catch {}
   config.platforms = { ...DEFAULT_CONFIG.platforms, ...config.platforms };
+  config.contas = { ...DEFAULT_CONFIG.contas, ...config.contas };
   saveConfig();
 }
 function saveConfig() { fs.writeFileSync(configPath(), JSON.stringify(config, null, 2)); }
@@ -218,7 +221,19 @@ app.on('web-contents-created', (_e, wc) => {
     if (!details.isMainFrame) return;
     const t = trustFor(wc);
     const ok = t ? t.fn(details.url) : details.url.startsWith('file://');
-    if (!ok) details.preventDefault();
+    if (!ok) {
+      details.preventDefault();
+      // Contas do jogo: anota o que foi barrado (só site e caminho; a parte com ?código/token nunca é gravada), para o
+      // próximo "não consigo logar" mostrar em qual endereço o login parou. Até ~200 KB.
+      if (t && t.partition.startsWith('persist:poke-')) {
+        try {
+          const u = new URL(details.url);
+          const arq = path.join(app.getPath('userData'), 'navegacao-barrada.log');
+          let tam = 0; try { tam = fs.statSync(arq).size; } catch {}
+          if (tam < 200 * 1024) fs.appendFileSync(arq, `${new Date().toISOString()} ${t.partition} ${u.protocol}//${u.hostname}${u.pathname}\n`);
+        } catch {}
+      }
+    }
   };
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
@@ -270,12 +285,14 @@ function updateTray() {
   if (!tray) return;
   const now = Date.now();
   const lines = ['PokeIdle App'];
-  for (const m of Object.values(modules)) {
-    const i = m.trayInfo();
-    if (!i.started) continue;
-    const name = m.ns === 'twitch' ? 'Twitch' : 'Kick';
-    const active = i.bonuses.filter((b) => b.endsAt).map((b) => `${b.name.replace('+15% ', '')} ${clock(b.endsAt - now)}`);
-    lines.push(`${name}: ${i.watching} assistindo${i.gained ? ` · +${i.gained} pts` : ''}${active.length ? ` · ${active.join(', ')}` : ''}`);
+  // Várias contas na mesma plataforma: uma linha só, com a soma delas (o balão da bandeja tem 127 letras).
+  for (const plat of PLATS) {
+    const infos = contasDe(plat).map((m) => m.trayInfo()).filter((i) => i.started);
+    if (!infos.length) continue;
+    const name = plat === 'twitch' ? 'Twitch' : 'Kick';
+    const watching = infos.reduce((t, i) => t + i.watching, 0), gained = infos.reduce((t, i) => t + i.gained, 0);
+    const active = infos[0].bonuses.filter((b) => b.endsAt).map((b) => `${b.name.replace('+15% ', '')} ${clock(b.endsAt - now)}`);
+    lines.push(`${name}${infos.length > 1 ? ` (${infos.length} contas)` : ''}: ${watching} assistindo${gained ? ` · +${gained} pts` : ''}${active.length ? ` · ${active.join(', ')}` : ''}`);
   }
   tray.setToolTip(lines.join('\n').slice(0, 127));
   tray.setContextMenu(Menu.buildFromTemplate([
@@ -287,30 +304,63 @@ function updateTray() {
 }
 
 // ---------- Módulos ----------
+let filaPesada = Promise.resolve();
 const ctx = {
+  log: (m) => logApp(m),
   send, notify, showMain, quit: quitApp, updateTray, isOpenAtLogin,
   registerTrust: (partition, fn) => trusts.set(partition, fn),
   openOutside,
   originalUA: ORIGINAL_UA,
+  aoCelular: {}, // cada conta da Twitch/Kick se encadeia aqui (ver platforms/)
+  // Janelas temporárias pesadas (baú da Twitch, resgate de boost: ~150 MB cada por alguns segundos) uma por vez no app
+  // todo. Com várias contas, várias abriam juntas e a memória dava pico.
+  umPorVez: (fn) => { const r = filaPesada.then(fn, fn); filaPesada = r.catch(() => {}); return r; },
 };
-const modules = {
-  twitch: require('./platforms/twitch')(ctx),
-  kick: require('./platforms/kick')(ctx),
-};
-// Lista oficial de canais vinda do jogo: novos canais entram sozinhos na Twitch e na Kick.
+// Até 4 contas por plataforma, todas juntando pontos ao mesmo tempo. A conta 1 é a de sempre ("twitch", "kick");
+// as outras ("twitch2", "kick3"…) têm sessão, configuração e canais de IPC próprios. Cada conta usa a mesma fórmula
+// de pontos (vagas, rodízio, 160p) e só existe se a pessoa adicionar: sem conta extra, nada a mais na memória.
+// Conta removida só para (o IPC dela já está registrado): se voltar, a mesma instância liga de novo.
+const PLATS = ['twitch', 'kick'];
+const MAX_CONTAS = 4;
+const modules = {}; // ns ('twitch', 'twitch2', 'kick'…) -> módulo
+function criarConta(plat, n) {
+  const ns = n > 1 ? `${plat}${n}` : plat;
+  if (modules[ns]) return modules[ns];
+  const m = require(`./platforms/${plat}`)(n > 1 ? Object.assign(Object.create(ctx), { conta: n }) : ctx);
+  modules[ns] = m;
+  return m;
+}
+for (const plat of PLATS) criarConta(plat, 1);
+const contasDe = (plat) => Object.values(modules).filter((m) => m.plat === plat && m.conta <= qtdContas(plat)).sort((a, b) => a.conta - b.conta);
+const qtdContas = (plat) => Math.max(1, Math.min(MAX_CONTAS, Number((config.contas || {})[plat]) || 1));
+const contaLigada = (m) => !!config.platforms[m.plat] && m.conta <= qtdContas(m.plat);
+// Prepara a sessão de uma conta nova (as do início são preparadas no whenReady).
+function prepararConta(m) {
+  m.loadConfig();
+  m.setupSession();
+  if (m.plat === 'kick') session.fromPartition(m.partition).setUserAgent(ORIGINAL_UA);
+  if (mainWin) m.setMain(mainWin);
+}
+// Lista oficial de canais vinda do jogo: novos canais entram sozinhos na Twitch e na Kick (em todas as contas).
 ctx.onOfficial = (canais, accountId) => {
-  if (canais && canais.kick && modules.kick.setGameBonus) modules.kick.setGameBonus(accountId, canais.kick.bonus, canais.kick.at);
-  if (canais && canais.twitch && modules.twitch.setGameBonus) modules.twitch.setGameBonus(accountId, canais.twitch.bonus, canais.twitch.at);   // 🎟️ resgate automático
-  // Preço dos bônus na Kick muda junto com o jogo (estado.kick.recompensas).
-  if (canais && canais.kick && modules.kick.setGamePrices) {
-    const mud = modules.kick.setGamePrices(canais.kick.recompensas);
-    if (mud && mud.length) { send('twitch:toast', `💲 O PokeIdle mudou o preço na Kick: ${mud.join(' · ')}`); notify('Preço da Kick mudou no PokeIdle', mud.join(' · ')); }
-  }
-  for (const ns of ['twitch', 'kick']) {
-    const b = canais && canais[ns];
-    if (!b || !modules[ns]) continue;
-    const fresh = modules[ns].syncOfficial(b.oficiais);
-    const nome = ns === 'twitch' ? 'Twitch' : 'Kick';
+  for (const plat of PLATS) {
+    const b = canais && canais[plat];
+    if (!b) continue;
+    const mods = Object.values(modules).filter((m) => m.plat === plat);
+    // 21/12/2026: junto do fim dos bônus vai a conta da Twitch/Kick vinculada àquela conta do PokeIdle (login), se a
+    // conexão do jogo está viva, quando o jogo mandou esses bônus (at) e o desvio do relógio do servidor. Cada conta do
+    // app usa só a leitura das contas do PokeIdle vinculadas a ela (setGameBonus/minhasLeituras nos módulos).
+    const meta = { login: b.login || '', vinculado: b.vinculado, vivo: b.vivo !== false, at: Number(b.at) || 0, desvio: Number(b.desvio) || 0, contas: qtdContas(plat) };
+    for (const m of mods) if (m.setGameBonus) m.setGameBonus(accountId, b.bonus, meta);
+    // Preço dos bônus na Kick muda junto com o jogo (estado.kick.recompensas).
+    if (plat === 'kick') {
+      let mud = null;
+      for (const m of mods) if (m.setGamePrices) mud = m.setGamePrices(b.recompensas) || mud;
+      if (mud && mud.length) { send('twitch:toast', `💲 O PokeIdle mudou o preço na Kick: ${mud.join(' · ')}`); notify('Preço da Kick mudou no PokeIdle', mud.join(' · ')); }
+    }
+    let fresh = [];
+    if (Array.isArray(b.oficiais)) for (const m of mods) { const f = m.syncOfficial(b.oficiais); if (m.conta === 1) fresh = f; }
+    const nome = plat === 'twitch' ? 'Twitch' : 'Kick';
     if (fresh.length) send('twitch:toast', `${fresh.length === 1 ? 'Novo canal oficial' : 'Novos canais oficiais'} na ${nome}: ${fresh.join(', ')}`);
     if (fresh.saiu && fresh.saiu.length) send('twitch:toast', `${fresh.saiu.length === 1 ? 'Saiu do PokeIdle' : 'Saíram do PokeIdle'} (${nome}): ${fresh.saiu.join(', ')}. Tirei do app; se voltar, volta sozinho.`);
   }
@@ -340,15 +390,28 @@ const seg = require('./seguranca')();
 function setPlatform(ns, on) {
   config.platforms[ns] = !!on;
   saveConfig();
-  if (on) modules[ns].start(); else modules[ns].stop();
+  for (const m of Object.values(modules)) if (m.plat === ns) { if (contaLigada(m)) m.start(); else m.stop(); }
   updateTray();
   send('app:state', appState());
+}
+
+// Quantas contas da plataforma juntam pontos (1 a 4). As novas ligam na hora; as que saem param.
+function setContas(plat, n) {
+  const qtd = Math.max(1, Math.min(MAX_CONTAS, Number(n) || 1));
+  config.contas = { ...(config.contas || {}), [plat]: qtd };
+  saveConfig();
+  for (let i = 2; i <= qtd; i++) {
+    const novo = !modules[`${plat}${i}`];
+    const m = criarConta(plat, i);
+    if (novo) prepararConta(m);
+  }
+  setPlatform(plat, config.platforms[plat]);
 }
 
 function appState() {
   return {
     version: app.getVersion(), platform: process.platform, openAtLogin: isOpenAtLogin(),
-    platforms: config.platforms, firstRun,
+    platforms: config.platforms, contas: { twitch: qtdContas('twitch'), kick: qtdContas('kick') }, maxContas: MAX_CONTAS, firstRun,
     fullscreen: !!(mainWin && !mainWin.isDestroyed() && mainWin.isFullScreen()),
     news: config.lastSeenVersion && config.lastSeenVersion !== app.getVersion(),
     update,
@@ -363,6 +426,7 @@ function appState() {
 const SITE = 'https://github.com/mentainf2-oss/pokeidle-app/releases';
 let update = null; // { state: 'downloading' | 'ready' | 'manual', version, percent }
 let procurarAgora = null; // botão "Procurar atualização" (Ajustes e Início)
+let procurarAtualizacao = null; // "Procurar atualização" em Ajustes (sem esperar a checagem de hora em hora)
 function setUpdate(u) { update = u; send('app:state', appState()); updateTray(); }
 const newer = (a, b) => { const x = String(a).split('.').map(Number); const y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 function installUpdate() {
@@ -445,7 +509,8 @@ function setupAutoUpdate() {
 
 // ---------- IPC da casca ----------
 ipcMain.handle('app:state', () => appState());
-ipcMain.handle('app:platform', (_e, ns, on) => { if (modules[ns]) setPlatform(ns, on); return appState(); });
+ipcMain.handle('app:platform', (_e, ns, on) => { if (PLATS.includes(ns)) setPlatform(ns, on); return appState(); });
+ipcMain.handle('app:contas', (_e, plat, n) => { if (PLATS.includes(plat)) setContas(plat, n); return appState(); });
 ipcMain.handle('app:autostart', (_e, on) => { try { setOpenAtLogin(!!on); } catch {} return appState(); });
 // 🖥️ Modo seguro de vídeo: ver/religar a aceleração (reabre o app) e abrir a pasta do registro.
 ipcMain.handle('app:video', (_e, o) => {
@@ -459,7 +524,23 @@ ipcMain.handle('app:quit', quitApp);
 ipcMain.handle('app:checkUpdate', async () => (procurarAgora ? procurarAgora() : { status: 'dev' }));
 // ⏱️ DESEMPENHO (27/11/2026): quanto cada parte do app gasta agora — cada conta do PokeIdle, cada live da Twitch e da
 // Kick, a tela do app, o processo de vídeo (GPU) e o resto. Só lê (app.getAppMetrics); a CPU é desde a última leitura.
-ipcMain.handle('app:desempenho', () => {
+ipcMain.handle('app:desempenho', () => medirDesempenho());
+// 📈 Registro do desempenho (14/12/2026): a cada 5 min a mesma medição do painel vai para <dados>/desempenho.jsonl (as
+// últimas ~600 leituras, ~2 dias), para o suporte ver o que pesou e quando, sem precisar de print. Só números e nomes
+// das partes (conta do PokeIdle, live, tela) — nada de login nem de conteúdo das páginas.
+function gravarDesempenho() {
+  try {
+    const d = medirDesempenho();
+    if (!d || d.erro) return;
+    const arq = path.join(app.getPath('userData'), 'desempenho.jsonl');
+    const linha = JSON.stringify({ t: new Date().toISOString(), v: app.getVersion(), total: d.total, grupos: d.grupos, lista: d.lista.map((x) => [x.nome, x.mb, x.cpu]) }) + '\n';
+    let antigo = ''; try { antigo = fs.readFileSync(arq, 'utf8'); } catch {}
+    const linhas = (antigo + linha).split('\n').filter(Boolean).slice(-600);
+    fs.writeFileSync(arq, linhas.join('\n') + '\n');
+  } catch {}
+}
+setInterval(gravarDesempenho, 5 * 60 * 1000);
+function medirDesempenho() {
   try {
     const met = app.getAppMetrics();
     const porPid = new Map(met.map((m) => [m.pid, m]));
@@ -472,20 +553,20 @@ ipcMain.handle('app:desempenho', () => {
       if (!pid || rot.has(pid)) continue;
       const nPag = porProc.get(pid) || 1;
       const url = String(wc.getURL() || ''); let host = ''; try { host = new URL(url).hostname; } catch {}
-      if (mainWin && !mainWin.isDestroyed() && wc === mainWin.webContents) rot.set(pid, { grupo: 'app', nome: 'Tela do Idleterino' });
+      if (mainWin && !mainWin.isDestroyed() && wc === mainWin.webContents) rot.set(pid, { grupo: 'app', nome: 'Tela do app' });
       else if (/twitch\.tv$/.test(host)) rot.set(pid, { grupo: 'twitch', nome: nPag > 1 ? `Twitch · ${nPag} páginas juntas` : `Twitch · ${url.split('/')[3] || 'página'}` });
       else if (/kick\.com$/.test(host)) rot.set(pid, { grupo: 'kick', nome: nPag > 1 ? `Kick · ${nPag} páginas juntas` : `Kick · ${url.split('/')[3] || 'página'}` });
       else rot.set(pid, { grupo: 'outro', nome: host || wc.getTitle() || 'página' });
     }
     const lista = met.map((m) => {
       const r = rot.get(m.pid) || (m.type === 'GPU' ? { grupo: 'video', nome: 'Vídeo (GPU)' } : m.type === 'Browser' ? { grupo: 'app', nome: 'Núcleo do app' } : { grupo: 'outro', nome: m.serviceName || m.type });
-      return { ...r, pid: m.pid, mb: Math.round((m.memory.workingSetSize || 0) / 1024), cpu: Math.round((m.cpu.percentCPUUsage || 0) * 10) / 10 };
+      return { ...r, pid: m.pid, mb: Math.round((m.memory.privateBytes || m.memory.workingSetSize || 0) / 1024), cpu: Math.round((m.cpu.percentCPUUsage || 0) * 10) / 10 };
     }).sort((a, b) => b.mb - a.mb);
     const grupos = {};
     for (const x of lista) { const g = grupos[x.grupo] || (grupos[x.grupo] = { mb: 0, cpu: 0, n: 0 }); g.mb += x.mb; g.cpu += x.cpu; g.n++; }
     return { lista, grupos, total: { mb: lista.reduce((s, x) => s + x.mb, 0), cpu: Math.round(lista.reduce((s, x) => s + x.cpu, 0) * 10) / 10 }, nucleos: require('os').cpus().length, ramGb: Math.round((require('os').totalmem() / 1073741824) * 10) / 10 };
   } catch (e) { return { erro: String(e && e.message || e) }; }
-});
+}
 // 🧹 ALÍVIO DE MEMÓRIA (28/11/2026): de tempos em tempos cada página do app (contas do PokeIdle, lives, janelas
 // ocultas) recebe o mesmo aviso que o Windows manda quando a memória acaba — o Chromium joga fora o que dá para
 // refazer (imagens já decodificadas, caches de desenho, sobras do JavaScript). Medido numa conta do PokeIdle: a página
@@ -503,7 +584,7 @@ async function comDepurador(wc, fn) {
   if (!jaLigado) dbg.attach('1.3');
   try { await fn(dbg); } finally { if (!jaLigado) { try { dbg.detach(); } catch {} } }
 }
-// soTela: só a coleta de lixo no que está na tela. Sem soTela: aviso + coleta no que está no fundo.
+// soTela: o que está na tela; sem soTela: o que está no fundo. Os dois recebem aviso de memória + coleta de lixo.
 async function aliviarMemoria(soTela = false) {
   const naTela = new Set();
   if (mainWin && !mainWin.isDestroyed() && mainWin.isVisible() && !mainWin.isMinimized()) {
@@ -524,13 +605,15 @@ async function aliviarMemoria(soTela = false) {
       if (!pid || feitos.has(pid)) continue;
       feitos.add(pid);
       await comDepurador(wc, async (dbg) => {
-        if (!soTela) await dbg.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
+        // 15/12/2026, medido na conta principal do dono (na tela): aviso crítico + coleta = 830 → 716 MB em 0,3 s. Vale também
+        // para o que está na tela (antes, só a coleta — e só no botão).
+        await dbg.sendCommand('Memory.simulatePressureNotification', { level: 'critical' });
         await dbg.sendCommand('HeapProfiler.collectGarbage').catch(() => {});
       });
     } catch {}
   }
 }
-setInterval(() => { aliviarMemoria().catch(() => {}); }, Number(process.env.IDLETERINO_ALIVIO_MS) || 5 * 60 * 1000);
+setInterval(() => { aliviarMemoria().then(() => aliviarMemoria(true)).catch(() => {}); }, Number(process.env.IDLETERINO_ALIVIO_MS) || 5 * 60 * 1000);
 ipcMain.handle('app:aliviar', () => aliviarMemoria().then(() => aliviarMemoria(true)).then(() => true, () => false));
 // 📸 Imagem que a tela do app desenhou (o cartão do posicionamento do Planejador) → área de transferência, para colar
 // no Discord. Só PNG em data URL, até 12 MB.
@@ -562,6 +645,7 @@ app.on('web-contents-created', (_e, wc) => {
   wc.on('before-input-event', (ev, input) => { if (input.type === 'keyDown' && input.key === 'F11' && !input.alt && !input.control) { ev.preventDefault(); toggleFullscreen(); } });
 });
 ipcMain.handle('app:update:install', () => installUpdate());
+ipcMain.handle('app:update:check', async () => { if (procurarAtualizacao) await procurarAtualizacao(); return appState(); });
 // Segurança e versões
 ipcMain.handle('app:seg:state', () => ({ backups: seg.list(), falhas: seg.falhas(), canRollback: seg.canRollback(), version: app.getVersion(), minRollback: seg.MIN_ROLLBACK }));
 ipcMain.handle('app:seg:backup', () => { const id = seg.backupNow('feito por você'); return { ok: !!id, backups: seg.list() }; });
@@ -651,7 +735,7 @@ ipcMain.handle('app:wipeLogins', async () => {
     const ses = session.fromPartition(p);
     try { await ses.clearStorageData(); await ses.clearCache(); await ses.clearAuthCache(); } catch {}
   }
-  for (const [ns, m] of Object.entries(modules)) if (config.platforms[ns]) m.start();
+  for (const m of Object.values(modules)) if (contaLigada(m)) m.start();
   poke.reloadAll();
   return true;
 });
@@ -684,17 +768,50 @@ if (app.isPackaged && !process.env.IDLETERINO_DATA) {
   } catch {}
 }
 linkPendente = linkDe(process.argv);
-app.setAppUserModelId('com.mentainf2.pokeidleapp');
+app.setAppUserModelId(app.isPackaged ? 'com.mentainf2.pokeidleapp' : 'com.mentainf2.pokeidleapp.teste');
 
 app.whenReady().then(() => {
   // Antes de qualquer módulo ler ou gravar as configurações: backup e contagem de aberturas.
   const abertura = seg.beforeStart();
   setTimeout(() => seg.markOk(), 2 * 60 * 1000);
   loadConfig();
+  // 🖼️ ÍCONE NA BARRA DE TAREFAS (14/12/2026, o dono: "quando abro o app não aparece a logo"). A barra do Windows pega o
+  // ícone do atalho do Menu Iniciar que tem o mesmo ID do app — e o instalador cria esse atalho com o ícone VAZIO (",0"):
+  // daí o ícone genérico. Na abertura, se o atalho estiver sem ícone, o app preenche com o próprio .exe (só o ícone; alvo,
+  // ID e notificações ficam iguais). Testado no PC do dono. E, uma vez por versão, pede ao Windows para renovar o cache de
+  // ícones (o mesmo "ie4uinit -show" que se roda à mão).
+  let atalhoCorrigido = false;
+  if (process.platform === 'win32' && app.isPackaged) {
+    try {
+      const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', `${app.getName()}.lnk`);
+      if (fs.existsSync(lnk)) {
+        const l = shell.readShortcutLink(lnk);
+        if (!l.icon && l.target && path.resolve(l.target).toLowerCase() === path.resolve(process.execPath).toLowerCase()) {
+          atalhoCorrigido = shell.writeShortcutLink(lnk, 'update', { icon: process.execPath, iconIndex: 0 });
+        }
+      }
+    } catch {}
+  }
+  if (process.platform === 'win32' && app.isPackaged && (atalhoCorrigido || config.iconeCacheV !== app.getVersion())) {
+    try {
+      const ie4 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'ie4uinit.exe');
+      if (fs.existsSync(ie4)) require('child_process').spawn(ie4, ['-show'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    } catch {}
+    config.iconeCacheV = app.getVersion();
+    try { saveConfig(); } catch {}
+  }
+  // 15/12/2026: mesmo com o atalho certo, a barra do dono seguia genérica. O que resolveu (testado no PC dele): cada janela
+  // diz ao Windows o ícone dela (RelaunchIconResource). Vale para todas as janelas do app, inclusive lojas e entrar.
+  if (process.platform === 'win32' && app.isPackaged) {
+    const detalhes = { appId: 'com.mentainf2.pokeidleapp', appIconPath: process.execPath, appIconIndex: 0, relaunchCommand: `"${process.execPath}"`, relaunchDisplayName: 'PokeIdle App' };
+    app.on('browser-window-created', (_e, w) => { try { w.setAppDetails(detalhes); } catch {} });
+  }
+  // Contas extras da Twitch e da Kick (2 a 4) que a pessoa já tinha adicionado.
+  for (const plat of PLATS) for (let i = 2; i <= qtdContas(plat); i++) criarConta(plat, i);
   for (const m of Object.values(modules)) { m.loadConfig(); m.setupSession(); }
   // Kick com a identificação original do app, como no Kickterino: é assim que o login com Google
   // funciona (sem o "Electron" o Google recusa). A Twitch continua sem ele, como no Twitchterino.
-  session.fromPartition('persist:kick').setUserAgent(ORIGINAL_UA);
+  for (const m of Object.values(modules)) if (m.plat === 'kick') session.fromPartition(m.partition).setUserAgent(ORIGINAL_UA);
   const ji = janelaInicial();
   mainWin = new BrowserWindow({
     ...ji.bounds, minWidth: ji.min[0], minHeight: ji.min[1], backgroundColor: '#0a0b10', title: 'PokeIdle App',
@@ -748,7 +865,7 @@ app.whenReady().then(() => {
   powerMonitor.on('unlock-screen', () => diario.onWake());
   setupAutoUpdate();
   diario.start();
-  for (const [ns, m] of Object.entries(modules)) if (config.platforms[ns]) m.start();
+  for (const m of Object.values(modules)) if (contaLigada(m)) m.start();
   extensions.load();
   poke.start();
   appPronto = true;
