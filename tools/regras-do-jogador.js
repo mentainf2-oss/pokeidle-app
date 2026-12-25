@@ -159,6 +159,14 @@ window.__REGRAS_DO_JOGADOR = async function () {
         E.evoFalha = { Shelgon: Date.now() }; return R.linhasCaras(5e9).length === 0 || 'não tirou a linha que não evolui';
       } finally { [M.base, M.baseOrb, M.evo, E.evoFalha, M._linhasC] = g; }
     });
+    await regra('casas: o método com mais lucro garantido, inclusive shiny, sem o token gastar o limite do shiny (25/12)', async () => {
+      const g = [M.gemas, E.gemasHoje, E.shinyGasto, CFG.gemasAtivas, CFG.shinyCasaSempre, CFG.casaShiny, M.ws, E.gastosRecentes, E.disjuntorAte, E.pendentes, CFG.simulacao, CFG.claudeConfere], env = []; try {
+        Object.assign(CFG, { gemasAtivas: false, shinyCasaSempre: true, casaShiny: true, simulacao: false, claudeConfere: 'nenhuma', casaShinyPrecoMax: 5000, gemasMaxPorDia: 2000, reservaGemas: 1000 }); M.gemas = 20000; E.gemasHoje = 5000; E.shinyGasto = null; E.gastosRecentes = []; E.disjuntorAte = 0; E.pendentes = {}; M.ws = { readyState: 1, send: (x) => env.push(JSON.parse(x)) };
+        const c = (id, preco, shinyCasa) => R.comprar({ id, tipo: 'pokemon', moeda: 'orb', preco, qtd: 1, compravelEm: 0, ficha: { id: 1, nome: 'Numel', shiny: true, level: 100 } }, { tipo: 'pokemon', nome: 'Numel', shiny: true, shinyCasa });
+        const a = await c('zs1', 1500, true), b = await c('zs2', 1500, true), d = await c('zs3', 300, false);
+        if (!a || b || d) return JSON.stringify({ a, b, d }); return (R.lucroGarantido(3000, 1500) && !R.lucroGarantido(1800, 1500)) || 'garantia errada';
+      } finally { [M.gemas, E.gemasHoje, E.shinyGasto, CFG.gemasAtivas, CFG.shinyCasaSempre, CFG.casaShiny, M.ws, E.gastosRecentes, E.disjuntorAte, E.pendentes, CFG.simulacao, CFG.claudeConfere] = g; for (const x of ['zs1', 'zs2', 'zs3']) M.agendados.delete(x); }
+    });
     await regra('Fada: compara no mesmo nível e só avisa quando aparece melhor (25/12 "analise todo dia o mercado para ver se aparece alguma melhor")', () => {
       const ref = { at: 40394, nv: 7823 }, a = R.compararFada({ level: 3127 }, { spAtk: 20496 }, ref), b = R.compararFada({ level: 4011 }, { spAtk: 20413 }, ref); if (!a || Math.round(a.ganho * 100) !== 27 || b) return JSON.stringify({ a, b });
       const g = M.gemas; try { M.gemas = 14000; const x = (id, xp, preco) => ({ id, principal: true, xpFalta: xp, preco, moeda: 'orb' }); return (R.novidadeFada([x(1, 100, 9000)], {}).length === 1 && !R.novidadeFada([x(2, 95, 9000)], { p: x(1, 100) }).length && !R.novidadeFada([x(3, 50, 34000)], { p: x(1, 100) }).length && R.novidadeFada([x(4, 50, 9000)], { p: x(1, 100) }).length === 1) || 'novidade errada'; } finally { M.gemas = g; }

@@ -811,13 +811,13 @@ contextBridge.executeInMainWorld({
       const L = Number(jogo.eu.level) || 0;
       const porSlug = new Map(((rk && rk.todas) || []).map((h) => [h.slug, h]));
       const risco = new Map(((rk && rk.top) || []).map((h) => [h.slug, Number(h.riscoPct) || 0]));
-      const melhorXp = rk && rk.top && rk.top[0] ? Number(rk.top[0].xpH) || 0 : 0;
+      const melhorXp = Math.max(0, ...((rk && rk.todas) || []).map((h) => Number(h.semPrey ?? h.xpH) || 0)); // sem Prey: o bônus entra uma vez só
       const valor = (b, e) => (mp && mp.valorDoPrey ? mp.valorDoPrey(b, e) : ({ dano: [10, 20, 30, 40, 50], defesa: [10, 20, 30, 40, 50], captura: [2, 4, 6, 8, 10], spawn: [1, 2, 3, 4, 5] }[b] || [])[e - 1] || 0);
       const custo = (n) => (mp && mp.custoDaRoletada ? mp.custoDaRoletada(n) : 1e6 * 2 ** (Number(n) || 0));
       const dex = jogo.eu.pokedex || {};
       const capturado = (pid) => { const d = dex[String(pid)]; return !!(d && Number(d.c) > 0); };
       const huntsDe = (pid) => (jogo.hunts || []).filter((h) => Array.isArray(h.especies) && L >= (Number(h.nivel) || 0) && String(h.area || '').toLowerCase() !== 'outland' && h.especies.some((e) => Number(e.pokeId) === Number(pid)))
-        .map((h) => { const r = porSlug.get(h.slug); return { slug: h.slug, nome: h.nome, nivel: Number(h.nivel) || 0, xpH: r ? Number(r.xpH) || 0 : 0, kph: r ? Number(r.kph) || 0 : 0, risco: risco.get(h.slug) || 0, especies: h.especies.length }; })
+        .map((h) => { const r = porSlug.get(h.slug); return { slug: h.slug, nome: h.nome, nivel: Number(h.nivel) || 0, xpH: r ? Number(r.semPrey ?? r.xpH) || 0 : 0, kph: r ? Number(r.kph) || 0 : 0, risco: risco.get(h.slug) || 0, especies: h.especies.length, onda: Number(h.totalSpawns) || 15 }; })
         .sort((a, b) => b.xpH - a.xpH);
       const cartelas = [];
       for (let i = 0; i < liberadas; i++) {
@@ -831,8 +831,8 @@ contextBridge.executeInMainWorld({
           if (bonus === 'spawn' || bonus === 'dano') { nota = pct; porque = h ? `${h.nome} (Nv ${h.nivel}) rende ${Math.round(pct * 100)}% da sua melhor hunt` : 'não aparece numa hunt que você já libera'; }
           else if (bonus === 'captura') { nota = h ? (capturado(pid) ? 0 : 1) + pct * 0.2 : 0; porque = !h ? 'não aparece numa hunt que você já libera' : capturado(pid) ? 'você já capturou' : `você nunca capturou: caça em ${h.nome} (Nv ${h.nivel})`; }
           else if (bonus === 'defesa') { nota = pct * (1 + (h ? h.risco / 100 : 0)); porque = h ? `${h.nome}: risco de poção ${h.risco}%` : 'não aparece numa hunt que você já libera'; }
-          // Spawn: +N dele em cada onda. Numa hunt onde o tempo é a caminhada (o normal), N a mais por onda ≈ N/bando a mais de abates.
-          const ganho = bonus === 'spawn' && h ? Math.min(100, Math.round((v / Math.max(3, h.especies > 3 ? 5 : 4)) * 100)) : bonus === 'dano' && h ? Math.round(v * 0.3) : null;
+          // Spawn: +N dele em cada onda (a mesma conta do ranking de hunts: sobre o tamanho da onda, não do bando).
+          const ganho = bonus === 'spawn' && h ? Math.round(v / Math.max(5, h.onda) * 80) : bonus === 'dano' && h ? Math.round(v * 0.3) : null;
           // Comparado com a sua melhor hunt (o "+17%" / "−78%" da cartela): caçando onde ele está, já com o bônus da cartela.
           const comBonus = h ? pct * (1 + (bonus === 'spawn' || bonus === 'dano' ? (ganho || 0) / 100 : 0)) : 0;
           const vsMelhor = h && melhorXp ? Math.round((comBonus - 1) * 100) : null;
@@ -1066,8 +1066,7 @@ contextBridge.executeInMainWorld({
             if (!c || c.pk == null || (c.bonus !== 'spawn' && c.bonus !== 'dano')) continue;
             if (!huntAgora.especies.some((e) => Number(e.pokeId) === Number(c.pk))) continue;
             const v = Number(valor(c.bonus, Number(c.est) || 0)) || 0;
-            const n = huntAgora.especies.length;
-            const pct = c.bonus === 'spawn' ? Math.min(100, (v / Math.max(3, n > 3 ? 5 : 4)) * 100) : v * 0.3;
+            const pct = c.bonus === 'spawn' ? v / Math.max(5, Number(huntAgora.totalSpawns) || 15) * 80 : v * 0.3;
             if (pct > 0) prey.push({ nome: (esp.get(Number(c.pk)) || {}).name || `#${c.pk}`, bonus: c.bonus, est: Number(c.est) || 0, pct: Math.round(pct * 10) / 10 });
           }
         }
@@ -1940,6 +1939,37 @@ contextBridge.executeInMainWorld({
       }
       salvarMedido();
     }
+    /* 🧿 PREY NO RANKING (25/12/2026, o jogador: "por que a HRNF foi para Krokorok se a melhor pela Prey era a de Sandile"): a comparação de
+     * hunts não sabia da Prey. Agora: o placar medido COM a Prey de Spawn/Dano fica separado do medido sem ela; hunt com Prey e já medida com
+     * ela usa o placar real, e sem medida soma uma estimativa. Spawn: +N sobre o tamanho da onda × 0,8 (a caminhada come o resto);
+     * Dano: 30% do bônus, na parte da hunt que é aquele pokémon. O dia da Prey vira às 18:00 de Brasília. */
+    const VAL_PREY = { dano: [10, 20, 30, 40, 50], spawn: [1, 2, 3, 4, 5] };
+    const diaPreyJogo = (t) => new Date(t + 3 * 3600000).toISOString().slice(0, 10);   // vira às 21:00 UTC
+    function preyDaHunt(slug, agora = Date.now(), pr = jogo.eu.prey, hunts = jogo.hunts) {
+      if (!slug || !pr || !Array.isArray(pr.cartelas) || (pr.dia && pr.dia !== diaPreyJogo(agora))) return null;
+      const h = (hunts || []).find((x) => x && x.slug === slug); if (!h || !Array.isArray(h.especies)) return null;
+      const peso = (e) => Number(e.pontos) || 1, total = h.especies.reduce((a, e) => a + peso(e), 0) || 1;
+      let ganho = 0; const partes = [];
+      for (const c of pr.cartelas.slice(0, Number(jogo.eu.preyCartela2) > 0 ? 2 : 1)) {
+        if (!c || c.pk == null || !VAL_PREY[c.bonus]) continue;
+        const e = h.especies.find((x) => Number(x.pokeId ?? x.id) === Number(c.pk)); if (!e) continue;
+        const v = VAL_PREY[c.bonus][(Number(c.est) || 0) - 1] || 0; if (!v) continue;
+        ganho += c.bonus === 'spawn' ? v / Math.max(5, Number(h.totalSpawns) || 15) * 0.8 : v / 100 * 0.3 * (peso(e) / total);
+        partes.push(`${c.pk}${c.bonus[0]}${c.est}`);
+      }
+      return partes.length ? { chave: partes.sort().join('+'), ganho } : null;
+    }
+    const chaveMedida = (slug, pkId, comPrey = true) => { const p = comPrey ? preyDaHunt(slug) : null; return p ? `${pkId}|${p.chave}` : pkId; };
+    const temMedidaDaPrey = (slug, pkId) => !!preyDaHunt(slug) && !!medidaPor(slug, chaveMedida(slug, pkId));
+    // Soma a Prey ao ranking, depois das medidas. Guarda o número sem ela (semPrey) para a aba Prey comparar os 9.
+    function aplicarPrey(lista, pkId, bxAgora) {
+      for (const h of lista) {
+        h.semPrey = h.xpH; const p = preyDaHunt(h.slug); if (!p) continue;
+        const m = medidaPor(h.slug, chaveMedida(h.slug, pkId)), f = m && h.xpH > 0 ? m.xpBaseH * (bxAgora > 0 ? bxAgora : 1) / h.xpH : 1 + p.ganho;
+        for (const c of ['xpH', 'xpPkH', 'goldH', 'goldLiq', 'kph']) if (h[c] != null) h[c] = Math.round(h[c] * f);
+        h.xpHMedido = m ? h.xpH : null; h.prey = { pct: Math.round((f - 1) * 100), medido: !!m };
+      }
+    }
     // Soma ao placar da hunt o que a sessão do jogo andou desde a última leitura (mesma hunt e mesmo pokémon).
     let ultimaSessao = null;
     function medirSessao(slug, pkId) {
@@ -1947,11 +1977,11 @@ contextBridge.executeInMainWorld({
       let s = null;
       try { s = nick && JSON.parse(localStorage.getItem('sessao-hunt:' + nick) || 'null'); } catch {}
       if (!s || !(s.ms > 0) || !slug || pkId == null) { ultimaSessao = null; return; }
-      const agora = { slug, pk: pkId, ms: +s.ms, ab: +s.abates || 0, xp: +s.xpTreinador || 0, gold: +s.gold || 0, em: Date.now() };
+      const agora = { slug, pk: pkId, ms: +s.ms, ab: +s.abates || 0, xp: +s.xpTreinador || 0, gold: +s.gold || 0, em: Date.now(), km: chaveMedida(slug, pkId) };
       const p = ultimaSessao;
-      if (p && p.slug === slug && p.pk === pkId && agora.ms > p.ms && agora.ab >= p.ab && agora.em - p.em < 10 * 60 * 1000) {
+      if (p && p.slug === slug && p.pk === pkId && p.km === agora.km && agora.ms > p.ms && agora.ab >= p.ab && agora.em - p.em < 10 * 60 * 1000) {
         const pks = medidoDe(slug).pk;
-        const P = pks[pkId] || (pks[pkId] = { ms: 0, ab: 0, xp: 0, gold: 0 });
+        const P = pks[agora.km] || (pks[agora.km] = { ms: 0, ab: 0, xp: 0, gold: 0 });
         P.ms += agora.ms - p.ms; P.ab += agora.ab - p.ab;
         P.xp += Math.max(0, agora.xp - p.xp); P.gold += Math.max(0, agora.gold - p.gold);
         // 0.3.83: o XP medido SEM o bônus de XP daquela hora, para comparar hunts medidas com boosts diferentes.
@@ -1966,8 +1996,9 @@ contextBridge.executeInMainWorld({
     }
 
     // Placar real desta hunt com este pokémon, se já tem 10+ min: XP/h sem bônus, ouro/h e minutos medidos.
-    function medidaReal(slug, pkId) {
-      const P = slug && medido[slug] && medido[slug].pk && medido[slug].pk[pkId];
+    const medidaReal = (slug, pkId) => medidaPor(slug, pkId);
+    function medidaPor(slug, chave) {
+      const P = slug && medido[slug] && medido[slug].pk && medido[slug].pk[chave];
       if (!P || !(P.msN >= MEDIDO_MIN_MS) || !(P.xpN > 0)) return null;
       const h = P.msN / 3600000;
       return { xpBaseH: P.xpN / h, goldH: (P.goldN || 0) / h, min: Math.round(P.msN / 60000) };
@@ -1975,7 +2006,7 @@ contextBridge.executeInMainWorld({
     // Quantas hunts já têm medida real com o pokémon em campo (vai na chave: quando uma completa 10 min, recalcula).
     function qtdMedidas(pkId) {
       let n = 0;
-      for (const s of Object.keys(medido)) if (medidaReal(s, pkId)) n++;
+      for (const s of Object.keys(medido)) { if (medidaReal(s, pkId)) n++; if (temMedidaDaPrey(s, pkId)) n++; }
       return n;
     }
     // Troca a estimativa pelo placar real nas hunts já medidas (XP × o bônus de AGORA). Quem chama reordena.
@@ -2145,6 +2176,7 @@ contextBridge.executeInMainWorld({
       const medidas = {}; for (const [slug, M0] of Object.entries(medido)) if (M0 && M0.pk && M0.pk[pk.id]) medidas[slug] = M0.pk[pk.id];
       const cal = calibrarRitmo(out, medidas, vel);
       aplicarMedidas(out, pk.id, bonusXp ? bonusXp.tr : 1); // hunt já medida (10+ min com ele): vale o placar real
+      aplicarPrey(out, pk.id, bonusXp ? bonusXp.tr : 1);
       out.sort((a, b) => b.xpH - a.xpH);
       const atualEst = out.find((h) => h.slug && h.slug === atualSlug) || null;
       const tipos = [...new Set([...(pk.tipos || []), pk.tmElemental ? String(pk.tmElemental).toUpperCase() : null].filter(Boolean))];
@@ -2153,7 +2185,7 @@ contextBridge.executeInMainWorld({
         bonus: r.bonusXp && r.bonusXp.treinador ? r.bonusXp.treinador : 1, tipoDia, seuDoDia: !!(tipoDia && tipos.includes(tipoDia)),
         calibrado: cal.n, fator: cal.fator, tetoKph: cal.teto, reais: out.filter((h) => h.real).length, ritmo: 0, top: out.slice(0, 8), atual: atualSlug, atualEst,
         topOuro: [...out].sort((a, b) => b.goldLiq - a.goldLiq).slice(0, 8),
-        todas: opts && opts.todas ? out.map((h) => ({ slug: h.slug, nome: h.nome, nivel: h.nivel, kph: h.kph, xpH: h.xpH, goldH: h.goldLiq })) : undefined,
+        todas: opts && opts.todas ? out.map((h) => ({ slug: h.slug, nome: h.nome, nivel: h.nivel, kph: h.kph, xpH: h.xpH, semPrey: h.semPrey, goldH: h.goldLiq })) : undefined,
       };
     }
 
@@ -2172,7 +2204,8 @@ contextBridge.executeInMainWorld({
       const b = jogo.eu.bicicleta;
       return [jogo.eu.activeId, act ? Math.floor((Number(act.level) || 0) / 25) : 0, (act && act.el) || '', huntAtualSlug() || '', (b && b.equipadaRar) || '',
         bonusXp ? Math.round(bonusXp.tr * 100) : 100, JSON.stringify(jogo.eu.diaSazonal == null ? null : jogo.eu.diaSazonal), Math.floor((Number(jogo.eu.level) || 0) / 50),
-        (jogo.hunts || []).length, window.__pokeidleHunt ? 1 : 0, qtdMedidas(jogo.eu.activeId)].join('|');
+        (jogo.hunts || []).length, window.__pokeidleHunt ? 1 : 0, qtdMedidas(jogo.eu.activeId),
+        JSON.stringify(jogo.eu.prey && jogo.eu.prey.cartelas ? jogo.eu.prey.cartelas.map((c) => c && [c.pk, c.bonus, c.est]) : null), diaPreyJogo(Date.now())].join('|');
     }
     async function huntRank(opts) {
       if (opts) return huntRankCalc(opts); // pedidos especiais (todas as hunts, teste do AoE) não usam a guardada
@@ -2310,6 +2343,7 @@ contextBridge.executeInMainWorld({
         delete h.medido; delete h.tAbate; delete h.bandoSpawn; delete h.bandoMedido; delete h.porOnda; delete h.xp; delete h.gold;
       }
       aplicarMedidas(out, act.id, bx); // hunt já medida (10+ min com ele): vale o placar real, não a fórmula
+      aplicarPrey(out, act.id, bx);
       // Quase empate (até 3%): fica na frente a de mais dano (×5,5 antes de ×2,5) e depois a já medida.
       // (Só na ORDEM: os números mostrados não mudam.)
       const ordem = (h, k) => h[k] * (h.effH >= 4.5 ? 1.03 : 1) * (h.medidoMin ? 1.01 : 1);
@@ -2320,7 +2354,7 @@ contextBridge.executeInMainWorld({
         calibrado: out.filter((h) => h.medidoMin).length, reais: out.filter((h) => h.real).length, ritmo: Math.round(ritmo), fator: Math.round(fator * 100) / 100, hpExtra: Math.round(hpExtra * 100) / 100,
         top: out.slice(0, 8), atual: atualSlug, atualEst,
         topOuro: [...out].sort((a, b) => ordem(b, 'goldLiq') - ordem(a, 'goldLiq')).slice(0, 8),
-        todas: opts && opts.todas ? out.map((h) => ({ slug: h.slug, nome: h.nome, nivel: h.nivel, kph: h.kph, xpH: h.xpH, goldH: h.goldLiq })) : undefined,
+        todas: opts && opts.todas ? out.map((h) => ({ slug: h.slug, nome: h.nome, nivel: h.nivel, kph: h.kph, xpH: h.xpH, semPrey: h.semPrey, goldH: h.goldLiq })) : undefined,
       };
     }
 
