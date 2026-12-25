@@ -210,6 +210,9 @@ window.__REGRAS_DO_JOGADOR = async function () {
       const ok = p && p.t === 'auto.set' && p.autoBallSemParar === true && p.autoBallAteCapturar === false && p.ballIds.join() === '4' && p.potionIds.join() === '7' && p.hpLimiar === 0.3 && !('prey' in p);
       const m = F({ autoBallSemParar: true, ballIds: [] }, { 3: 5, 9: 2 }, true); return (ok && m.ballIds.join() === '3' && F({ ...a, autoBallSemParar: true, autoBallAteCapturar: false }, {}, true) === null && F(a, { 4: 1 }, false) === null && F({ ballIds: [] }, { 9: 3 }, true) === null) || JSON.stringify([p, m]);
     });
+    await regra('boss: junta 100 tokens antes de entrar; trocando de boss, segue com o que tem (25/12)', () => {
+      const g = [CFG.bossTokensMin, M.bossSeguirEm, M.nick]; try { M.nick = 'Fernan'; CFG.bossTokensMin = 100; M.bossSeguirEm = 0; const a = R.tokensParaEntrar(); M.bossSeguirEm = Date.now(); const b = R.tokensParaEntrar(); return (a >= 100 && b < 20) || `${a} ${b}`; } finally { [CFG.bossTokensMin, M.bossSeguirEm, M.nick] = g; }
+    });
     await regra('boss: Rayquaza em Tickets faz Groudon, nunca Kyogre; nos outros dias, Rayquaza (25/12)', () => {
       const g = [CFG.bossRegiao, CFG.bossKey]; try {
         CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; const t0 = Date.parse('2026-12-25T21:30:00Z'), L = [0, 1, 2, 3].map((d) => { const b = R.bossDoDia(t0 + d * 86400_000); return `${b.key}/${b.premio}`; }).join(' ');

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.13
+// @version      7.14
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.13';
+  const VERSAO_APP = '7.14';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4415,9 +4415,11 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (Date.now() - (M.resumoEm || 0) > 2 * 60_000) await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens');
     try { await estudoDiaRay(); } catch {}                                           // 📉 6.94: sem a tendência dos drops não há teto confiável
     // 📉 6.94: não enche o estoque — até 12 h de lutas; com algum drop caindo 5%+ ao dia, até 4 h (token parado perde junto com o drop)
-    const estMax = Math.max(CFG.bossTokensMin || 20, Math.round(lutasPorHora() * (mercadoCaindo() ? 4 : 12)));
+    // 7.14 (o jogador, 25/12: "tire trava de compra, já coloquei para comprar infinito enquanto der lucro nas alts"): no infinito não há teto de estoque nem
+    // parada por falta de luta — só o preço (tem de dar lucro) e o dinheiro da conta seguram
+    const inf = !!CFG.tokenInfinito, estMax = inf ? 1e9 : Math.max((CFG.bossTokensMin || 20) + 20, Math.round(lutasPorHora() * (mercadoCaindo() ? 4 : 12)));
     // 7.01: token só para quem está lutando — com 60+ no estoque e nenhuma luta em 1 h, para de comprar até a conta voltar ao boss
-    if (CFG.tokenAutoCompra && (M.tokens ?? 0) >= 60 && Date.now() - Math.max(E.boss.ultEm || 0, M.appIniEm) > 3600_000) return avisoRaro('tokSemLuta', `👑 ${fmt(M.tokens)} tokens e nenhuma luta há mais de 1 h: não compro mais até voltar ao boss`, 60, 'erro');
+    if (!inf && CFG.tokenAutoCompra && (M.tokens ?? 0) >= Math.max(60, Math.ceil((CFG.bossTokensMin || 20) * 1.3)) && Date.now() - Math.max(E.boss.ultEm || 0, M.appIniEm) > 3600_000) return avisoRaro('tokSemLuta', `👑 ${fmt(M.tokens)} tokens e nenhuma luta há mais de 1 h: não compro mais até voltar ao boss`, 60, 'erro');
     if (CFG.tokenAutoCompra && (M.tokens ?? 0) >= estMax) return avisoRaro('tokEst', `👑 ${fmt(M.tokens)} tokens no estoque (máx. ${fmt(estMax)} agora${mercadoCaindo() ? ', drops caindo' : ''}) — espero lutar antes de comprar mais`, 120);
     for (const tm of moedas) {
       if (tm === 'orb' && !CFG.gemasAtivas && !CFG.tokenGemasSempre) continue;
@@ -4566,7 +4568,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (CFG.simulacao) return true;
     enviar({ t: 'boss.auto', ativo: false, key: M.bossKeySerie || M.bossKeyAtual || CFG.bossKey });
     if (E.huntSlug) setTimeout(() => enviar({ t: 'hunt.select', slug: E.huntSlug }), 3000);
-    M.emBoss = false; M.bossAuto = false; M.bossPremioSerie = null; M.bossKeySerie = null;
+    M.emBoss = false; M.bossAuto = false; M.bossPremioSerie = null; M.bossKeySerie = null; M.bossSeguirEm = Date.now();
     return true;
   }
   /* 🧮 6.96: UMA conta de lucro em todo lugar — o que os drops do dia valem (preço de agora, sem a comissão) − o que os tokens usados
@@ -4694,7 +4696,11 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     log(`🗼 indo para a Torre Eterna até o andar ${alvo} (${custoTorre(alvo)} Boss Token${custoTorre(alvo) > 1 ? 's' : ''})`, 'ok');
     M.torreFase = { p: 'sair', ini: ag, alvo };
   }
+  /* 🎟️ 7.14 (o jogador, 25/12: "deixe também um mínimo de 100 tokens para fazer os boss, para não ficar indo e voltando pra hunt"): junta 100 caçando e só
+   * então entra; dentro do boss luta até acabar. Se a saída foi só para trocar de boss (virada das 18:00) ou destravar, volta com o que tiver. */
+  function tokensParaEntrar() { return (Date.now() - (M.bossSeguirEm || 0) < 15 * 60_000 ? 5 : CFG.bossTokensMin || 20) + (torrePendente() ? 10 : 0); }
   async function cicloBoss() {
+    if (!CFG.mig714 && M.nick) { CFG.mig714 = true; if (!/^hrnf$/i.test(M.nick)) { CFG.bossTokensMin = 100; log('🎟️ pedido seu: junta 100 Boss Tokens antes de entrar no boss', 'ok'); } salvarCfg(); }
     if (M.torre || M.torreFase) return;                                              // 🗼 6.97: a Torre vem antes
     if (!E.mig583 && M.nivel) {   // 5.83: desfaz a troca automática antiga (alts tinham ido para Johto sozinhas) — o boss delas é Hoenn depois do 3.100
       E.mig583 = true;
@@ -4738,7 +4744,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     }
     // a repetição está ligada, mas a conta não está no boss nem lutou há 2 min: ficou na hunt
     const presoFora = M.bossAuto && !M.emBoss && Date.now() - Math.max(M.ultLutaEm || 0, M.appIniEm) > 120_000;
-    if (vale && !M.emBoss && (!M.bossAuto || presoFora) && Date.now() >= (M.bossTentarEm || 0) && (M.tokens == null || M.tokens >= CFG.bossTokensMin + (torrePendente() ? 10 : 0))) {
+    if (vale && !M.emBoss && (!M.bossAuto || presoFora) && Date.now() >= (M.bossTentarEm || 0) && (M.tokens == null || M.tokens >= tokensParaEntrar())) {
       const msg = `👑 dia bom no ${keyHoje}${bd0.trocou ? ` (o ${CFG.bossKey} dá Tickets hoje)` : ''}: ${NOME_PREMIO[premioHoje]} (rende ~${lu.prev.toFixed(1)} 🔮 por token, que custou ~${lu.custo.toFixed(1)}: ~+${lu.lucro.toFixed(1)} 🔮 cada)`;
       if (CFG.bossModo === 'avisar') { if (!M._avisoBoss || Date.now() - M._avisoBoss > 3600_000) { M._avisoBoss = Date.now(); log(msg + ' — ligue a série no jogo', 'ok'); notificar(msg); } return; }
       if (CFG.simulacao) { if (M._simBoss && Date.now() - M._simBoss < 3600_000) return; M._simBoss = Date.now(); }
@@ -4750,7 +4756,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (vale && M.bossAuto && CFG.bossModo === 'auto' && M.bossKeySerie && M.bossKeySerie !== keyHoje) {
       log(`${sim()}👑 o boss de hoje é o ${keyHoje} (${NOME_PREMIO[premioHoje]}) — saindo do ${M.bossKeySerie}`);
       if (!CFG.simulacao) enviar({ t: 'boss.auto', ativo: false, key: M.bossKeySerie });
-      M.bossPremioSerie = null; M.bossKeySerie = null;
+      M.bossPremioSerie = null; M.bossKeySerie = null; M.bossSeguirEm = Date.now();
       return;
     }
     if (!vale && !segura && M.bossAuto && CFG.bossModo === 'auto') {
@@ -7459,7 +7465,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
