@@ -777,8 +777,8 @@ contextBridge.executeInMainWorld({
         const r = String(REGIOES[regiaoDe(h)][0]).toLowerCase();
         if (pool.has(r)) for (const e of h.especies) pool.get(r).add(Number(e.pokeId));
       }
-      const bons = new Set();
-      for (const s of new Set([...pool.values()].flatMap((x) => [...x]))) { const hh = huntsDe(s)[0]; if (hh && melhorXp && hh.xpH / melhorXp >= 0.9) bons.add(s); }
+      const bons = new Set(), pctDe = new Map();
+      for (const s of new Set([...pool.values()].flatMap((x) => [...x]))) { const hh = huntsDe(s)[0]; pctDe.set(s, hh && melhorXp ? hh.xpH / melhorXp : 0); if (hh && melhorXp && hh.xpH / melhorXp >= 0.9) bons.add(s); }
       const comb = (n, k) => { if (k < 0 || k > n) return 0; let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i; return r; };
       const chance = (regs) => {
         const ids = new Set(regs.flatMap((r) => [...pool.get(r)]));
@@ -797,6 +797,7 @@ contextBridge.executeInMainWorld({
       const porRegiao = NOMES.map((r) => ({ regiao: r, total: pool.get(r).size, bons: [...pool.get(r)].filter((x) => bons.has(x)).length }));
       const marcadas = (Array.isArray(jogo.eu.preyRegioes) ? jogo.eu.preyRegioes : []).map((x) => (Array.isArray(x) ? x.map(String) : null));
       return {
+        pcts: melhor ? [...new Set(melhor.regioes.flatMap((r) => [...pool.get(r)]))].map((x) => Math.round((pctDe.get(x) || 0) * 1000) / 1000).sort((a, b) => b - a) : [],   // 7.15: quanto cada pokémon do sorteio rende (1 = a melhor hunt)
         recomendadas: melhor ? melhor.regioes : [], chance: melhor ? Math.round(melhor.chance * 100) : 0, bons: melhor ? melhor.B : 0, total: melhor ? melhor.N : 0,
         todas: chance(usaveis.length ? usaveis : NOMES).chance ? Math.round(chance(usaveis).chance * 100) : 0,
         porRegiao, marcadas: marcadas.map((m) => (m ? { regioes: m, chance: Math.round(chance(m.filter((r) => pool.has(r))).chance * 100) } : null)),
@@ -3022,7 +3023,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 7.14 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 7.15 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -3051,7 +3052,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.14
+// @version      7.15
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -3081,7 +3082,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.14';
+  const VERSAO_APP = '7.15';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -8370,16 +8371,38 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
    * para achar, entre os 9, o que rende mais que a melhor hunt sem Prey. Ordem: roletada grátis → bônus que não dá XP (Captura/Defensivo) troca →
    * lista sem ninguém bom rola de novo → 1★ rola as estrelas (não tem como piorar) → escolhe. Tudo dentro do orçamento do dia (15M) e da reserva de
    * Coins. O que o jogador escolheu na mão fica. Uma ação por ciclo: espera o jogo responder. */
-  /* 7.13 (o jogador, 25/12: "pegou pokémon que não são melhores que a hunt, além de não ter roletado nenhuma vez as estrelas"): só escolhe quem rende
-   * 5%+ acima da melhor hunt de hoje — sem ninguém assim, deixa sem escolher (nunca mais o "menos pior"). Com 1★ rola as estrelas junto com a lista,
-   * sempre a rolagem mais barata primeiro; uma rolagem sozinha não passa de ~¼ do orçamento do dia. `meu` = quem está escolhido foi o app que escolheu. */
-  function decidirPrey(c, ops, saldo, maxRol = 4e6) {
-    const n = c.n || [0, 0, 0], cus = n.map(custoRoletada), dx = c.bonus === 'spawn' || c.bonus === 'dano', cabe = (k) => cus[k] <= saldo && cus[k] <= maxRol;
-    const m = [...ops].sort((a, z) => (z.vsMelhor ?? -999) - (a.vsMelhor ?? -999))[0], bom = !!(dx && m && m.hunt && m.vsMelhor >= 5), rol = (k, cat, por) => ({ cat, n: n[k] || 0, custo: cus[k], por });
-    if (!dx) return cabe(1) ? rol(1, 'bonus', `${NOME_BONUS[c.bonus] || 'bônus'} não dá XP`) : null;
-    const q = []; if (!bom && cabe(0)) q.push(rol(0, 'pokemon', `o melhor dos 9 rende ${m?.vsMelhor ?? '?'}% contra a melhor hunt`)); if (c.est === 1 && cabe(2)) q.push(rol(2, 'estrelas', 'só 1★'));
-    if (q.length) return q.sort((a, z) => a.custo - z.custo)[0];
-    return bom ? { pk: Number(m.pokeId), nome: m.nome, vs: m.vsMelhor, hunt: m.hunt.nome, bom } : null;
+  /* 7.15 (o jogador, 25/12: "pode gastar até uns 100mi em cada se valer a pena"): cada rolagem é uma conta de valor esperado, olhando até 6 rolagens à
+   * frente. O que se ganha: % de XP acima da melhor hunt (só conta 5%+). O que vale: 5M de Coins por 1% durante um dia inteiro caçando (100M = +20%),
+   * descontado o que já passou do dia e o tempo no boss. Se nenhuma sequência se paga, não gasta. Estrelas 55/30/10/4,5/0,5%; lista = o melhor de 9
+   * entre os pokémon das regiões marcadas. Nunca escolhe quem não rende 5%+ (7.13: "pegou pokémon que não são melhores que a hunt"). */
+  const PREY_EST = [0.55, 0.30, 0.10, 0.045, 0.005], preyGanho = (b, e, p) => { const g = (p * (1 + (b === 'spawn' ? e * 0.8 / 15 : b === 'dano' ? e * 0.03 : 0)) - 1) * 100; return (b === 'spawn' || b === 'dano') && g >= 5 ? g : 0; };
+  // o melhor dos 9 sorteados: [quanto rende, chance], em faixas de 4%
+  function preyDist(pcts) {
+    const N = pcts?.length || 0; if (N < 9) return null; const m = new Map(); let ac = 0;
+    for (let k = 1; k <= N; k++) { let nada = 1; for (let x = 0; x < 9; x++) nada *= Math.max(0, (N - k - x) / (N - x)); const pr = 1 - nada - ac; ac = 1 - nada; const f = pcts[k - 1] >= 0.8 ? Math.round(pcts[k - 1] * 25) / 25 : 0; m.set(f, (m.get(f) || 0) + pr); if (ac > 0.9999) break; }
+    return [...m.entries()];
+  }
+  function decidirPrey(c, ops, saldo, { dist = null, valorPct = 5e6, fundo = 6 } = {}) {
+    const n0 = (c.n || [0, 0, 0]).map(Number), pctDe = (o) => (o?.hunt ? (Number(o.pct) || 0) / 100 : 0);
+    const m = [...ops].filter((o) => o.hunt && o.vsMelhor >= 5).sort((a, z) => z.vsMelhor - a.vsMelhor)[0], p0 = Math.max(0, ...ops.map(pctDe)), memo = new Map();
+    const V = (b, e, p, n, sd, f) => {
+      const base = preyGanho(b, e, p) * valorPct; if (f <= 0) return [base, null];
+      const k = `${b}|${e}|${p}|${n}`; if (memo.has(k)) return memo.get(k);
+      let best = [base, null];
+      const testa = (i, cat, saidas) => { const cu = custoRoletada(n[i]); if (cu > sd) return; const nn = n.slice(); nn[i]++; let v = -cu; for (const [pr, b2, e2, p2] of saidas) v += pr * V(b2, e2, p2, nn, sd - cu, f - 1)[0]; if (v > best[0] + 1) best = [v, cat, i, cu]; };
+      testa(2, 'estrelas', PREY_EST.map((pr, i) => [pr, b, i + 1, p]));
+      if (preyGanho(b, 5, 1.1) === 0) testa(1, 'bonus', ['spawn', 'dano', 'defesa', 'captura'].map((x) => [0.25, x, e, p]));
+      if (dist) testa(0, 'pokemon', dist.map(([p2, pr]) => [pr, b, e, p2]));
+      memo.set(k, best); return best;
+    };
+    const r = V(c.bonus, Number(c.est) || 1, p0, n0, saldo, fundo);
+    if (r[1]) return { cat: r[1], n: n0[r[2]] || 0, custo: r[3], por: `ganho esperado paga: vale ~${curto(Math.max(0, r[0] + r[3]))}` };
+    return m && (c.bonus === 'spawn' || c.bonus === 'dano') ? { pk: Number(m.pokeId), nome: m.nome, vs: m.vsMelhor, hunt: m.hunt.nome, bom: true } : null;
+  }
+  // 1% de XP até a virada das 18:00, em Coins: só as horas que faltam e só o tempo fora do boss
+  function preyValorPct() {
+    const falta = 1 - ((Date.now() + 3 * 3600_000) % 86400_000) / 86400_000, bd = E.bossDia, ds = bd?.durs?.length ? [...bd.durs].sort((a, z) => a - z)[bd.durs.length >> 1] : 20;
+    const noBoss = CFG.mod.boss && bd?.dia === E.dia && bd.inicio ? Math.min(0.8, (bd.lutas || 0) * ds * 1000 / Math.max(3600_000, Date.now() - bd.inicio)) : 0; return 5e6 * falta * (1 - noBoss);
   }
   async function cicloPrey() {
     if (CFG.simulacao || !M.automation || !M.hunts) return;
@@ -8402,15 +8425,16 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       if (!c?.lista) { log(`🎯 Prey cartela ${i + 1}: roletada grátis`); manda({ t: 'prey.roletar', cartela: i, categoria: 'tudo', dia, n: 0 }); return; }
       const ops = r.cartelas?.[i]?.opcoes || [];
       if (!ops.length || !ops.every((o) => c.lista.map(Number).includes(Number(o.pokeId)))) { M._preyEsperaAte = ag + 30_000; return; }   // a tela ainda é da lista de antes
-      const atual = c.pk != null ? ops.find((o) => Number(o.pokeId) === Number(c.pk)) : null, dxA = c.bonus === 'spawn' || c.bonus === 'dano';
-      if (atual && dxA && atual.vsMelhor >= 0 && c.est > 1) { (E.prey.vistoEm ||= {})[i] = ag; continue; }                              // a escolha segue boa
-      const d = decidirPrey(c, atual && dxA && atual.vsMelhor >= 0 ? [{ ...atual, vsMelhor: Math.max(5, atual.vsMelhor) }] : ops, Math.min(CFG.preyGastoMaxDia - E.prey.gasto, (M.gold ?? 0) - CFG.reservaCoins), CFG.preyGastoMaxDia * 0.27);
-      if (!d || (d.pk && c.pk != null)) { (E.prey.vistoEm ||= {})[i] = ag; if (c.pk == null) avisoRaro(`preySem${dia}${i}`, `🎯 Prey cartela ${i + 1}: nenhum dos 9 rende mais que a sua melhor hunt e o orçamento do dia (${curto(CFG.preyGastoMaxDia)}) não dá outra rolagem — deixo sem escolher`, 720); continue; }
+      // já escolhido: o jogo só troca roletando a lista, então a conta é só com ele
+      const lista = c.pk != null ? ops.filter((o) => Number(o.pokeId) === Number(c.pk)) : ops, saldo = Math.min(CFG.preyGastoMaxDia - E.prey.gasto, (M.gold ?? 0) - 10e6), vp = preyValorPct();
+      const d = decidirPrey(c, lista, saldo, { dist: preyDist(r.regioes?.pcts), valorPct: vp });
+      if (!d || (d.pk && c.pk != null)) { (E.prey.vistoEm ||= {})[i] = ag; avisoRaro(`preySem${dia}${i}`, `🎯 Prey cartela ${i + 1}: ${d ? 'a escolha segue boa' : 'nenhum rende 5%+ acima da sua melhor hunt'} e outra rolagem não se paga (1% de XP até as 18:00 vale ~${curto(vp)}; gasto hoje ${curto(E.prey.gasto)} de ${curto(CFG.preyGastoMaxDia)})${d || c.pk != null ? '' : ' — deixo sem escolher'}`, 720); continue; }
       if (d.cat) { E.prey.gasto += d.custo; persistir(); log(`🎯 Prey cartela ${i + 1}: rolando ${({ bonus: 'o bônus', pokemon: 'a lista', estrelas: 'as estrelas' })[d.cat]} por ${curto(d.custo)} (${d.por})`); manda({ t: 'prey.roletar', cartela: i, categoria: d.cat, dia, n: d.n }); return; }
       log(`🎯 Prey cartela ${i + 1}: ${d.nome} — ${NOME_BONUS[c.bonus]} ${c.est}★ em ${d.hunt} (${d.vs >= 0 ? '+' : ''}${d.vs}% contra a melhor hunt)`, 'ok');
       (E.prey.meus ||= {})[i] = d.pk; persistir(); manda({ t: 'prey.escolher', cartela: i, dia, pk: d.pk }); if (d.bom) { M.huntEm = 0; M.huntTrocaEm = 0; } return;                 // a hunt automática reavalia já com a Prey
     }
   }
+  function migrar715() { if (CFG.mig715 || !M.nick) return; CFG.mig715 = true; if (!/^hrnf$/i.test(M.nick)) { CFG.preyGastoMaxDia = 100_000_000; E.prey.vistoEm = {}; persistir(); log('🎯 pedido seu: Prey pode gastar até 100M por dia nesta conta, só quando a rolagem se paga', 'ok'); } salvarCfg(); }
   function migrar707() {
     if (CFG.mig707 || !M.nick) return; CFG.mig707 = true;
     if (!/^hrnf$/i.test(M.nick)) { CFG.mod.prey = true; CFG.preyRegioesAuto = true; log(`🎯 pedido seu: Prey automática nesta conta (até ${curto(CFG.preyGastoMaxDia)} por dia em rolagens)`, 'ok'); }
@@ -8778,7 +8802,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
         if (CFG.tokenAutoCompra && CFG.mod.boss && (!M.nivel || regiaoLiberada(CFG.bossRegiao))) await comprarTokens();   // 5.89: conta que ainda não alcança a região do boss não compra token (a DragonLore seguia comprando)   // token só para quem faz boss (a Hrmfarm, sem boss, ficava tentando comprar)
         if (CFG.mod.boss) await cicloBoss();
         else if (CFG.bossVenderDrops && DROPS_BOSS().some((id) => Number(M.itens?.[id]) > 0) && Date.now() - (M._dropsEm || 0) > 120_000) { M._dropsEm = Date.now(); await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens'); await venderDropsBoss(); }   // 7.00: sem boss, o que cai na Torre continua indo à venda
-        if (CFG.mod.prey) await cicloPrey();
+        migrar715(); if (CFG.mod.prey) await cicloPrey();
         if (CFG.mod.claude) await cicloClaude();
         try { instalarFiltroPopups(); } catch {}
         try { aprenderRevendas(); } catch (err) { console.warn('[PKApp] aprender revendas', err); }
@@ -10515,7 +10539,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));

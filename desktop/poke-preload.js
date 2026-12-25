@@ -777,8 +777,8 @@ contextBridge.executeInMainWorld({
         const r = String(REGIOES[regiaoDe(h)][0]).toLowerCase();
         if (pool.has(r)) for (const e of h.especies) pool.get(r).add(Number(e.pokeId));
       }
-      const bons = new Set();
-      for (const s of new Set([...pool.values()].flatMap((x) => [...x]))) { const hh = huntsDe(s)[0]; if (hh && melhorXp && hh.xpH / melhorXp >= 0.9) bons.add(s); }
+      const bons = new Set(), pctDe = new Map();
+      for (const s of new Set([...pool.values()].flatMap((x) => [...x]))) { const hh = huntsDe(s)[0]; pctDe.set(s, hh && melhorXp ? hh.xpH / melhorXp : 0); if (hh && melhorXp && hh.xpH / melhorXp >= 0.9) bons.add(s); }
       const comb = (n, k) => { if (k < 0 || k > n) return 0; let r = 1; for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i; return r; };
       const chance = (regs) => {
         const ids = new Set(regs.flatMap((r) => [...pool.get(r)]));
@@ -797,6 +797,7 @@ contextBridge.executeInMainWorld({
       const porRegiao = NOMES.map((r) => ({ regiao: r, total: pool.get(r).size, bons: [...pool.get(r)].filter((x) => bons.has(x)).length }));
       const marcadas = (Array.isArray(jogo.eu.preyRegioes) ? jogo.eu.preyRegioes : []).map((x) => (Array.isArray(x) ? x.map(String) : null));
       return {
+        pcts: melhor ? [...new Set(melhor.regioes.flatMap((r) => [...pool.get(r)]))].map((x) => Math.round((pctDe.get(x) || 0) * 1000) / 1000).sort((a, b) => b - a) : [],   // 7.15: quanto cada pokémon do sorteio rende (1 = a melhor hunt)
         recomendadas: melhor ? melhor.regioes : [], chance: melhor ? Math.round(melhor.chance * 100) : 0, bons: melhor ? melhor.B : 0, total: melhor ? melhor.N : 0,
         todas: chance(usaveis.length ? usaveis : NOMES).chance ? Math.round(chance(usaveis).chance * 100) : 0,
         porRegiao, marcadas: marcadas.map((m) => (m ? { regioes: m, chance: Math.round(chance(m.filter((r) => pool.has(r))).chance * 100) } : null)),
