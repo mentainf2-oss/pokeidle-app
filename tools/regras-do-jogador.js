@@ -79,6 +79,34 @@ window.__REGRAS_DO_JOGADOR = async function () {
         return (!lutando && preso && M.emBoss === false && env.some((x) => x.t === 'boss.auto' && x.ativo === false)) || JSON.stringify({ lutando, preso, env });
       } finally { [M.emBoss, M.bossAuto, M.tokens, M.ultLutaEm, M.vigiaBossDesde, M.vigiaBossN, M.ws, CFG.simulacao] = g; }
     });
+    await regra('Torre Eterna todo dia só na HRNF, sem nada tirar a conta de lá (25/12)', () => {
+      const K = ['nick', 'ligado', 'torre', 'torreFase', 'torreInfo', 'torreInfoEm', 'torreInfoPed', 'emBoss', 'bossAuto', 'noCentro', 'tokens', 'ws', 'vidaPk', 'torreEsc', 'activeId', 'ultimoErroJogo'], g = K.map((k) => M[k]), eT = E.torre, hs = E.huntSlug, now = Date.now;
+      const env = [], tipos = () => env.map((x) => x.t); let ag = now(); { const d = new Date(ag - 3 * 3600_000); d.setUTCHours(19, 0, 0, 0); ag = d.getTime() + 3 * 3600_000; }   // 19:00 de Brasília
+      try {
+        Date.now = () => ag; const passa = (ms) => { ag += ms; R.cicloTorre(); };
+        CFG.simulacao = false; M.ligado = true; M.ws = { readyState: 1, send: (x) => env.push(JSON.parse(x)) }; E.torre = undefined; E.huntSlug = 'hunt_x'; M.torre = null; M.torreFase = null; M.torreInfo = null; M.torreInfoEm = 0; M.torreInfoPed = 0;
+        CFG.migTorre = false; CFG.torreDiaria = undefined; M.nick = 'Fernan'; R.cicloTorre(); if (CFG.torreDiaria) return 'ligou na Fernan';
+        CFG.migTorre = false; M.nick = 'HRNF'; M.tokens = 71; M.emBoss = true; M.bossAuto = true; M.noCentro = false; M.activeId = 1;
+        M.vidaPk = { 1: { hp: 900, maxHp: 1000, slot: 0, level: 7500, nome: 'A' }, 2: { hp: 800, maxHp: 1000, slot: 1, level: 7500, nome: 'B' } };
+        R.cicloTorre(); if (!CFG.torreDiaria) return 'não ligou na HRNF';
+        if (!tipos().includes('torre.info')) return 'não pediu info'; M.torreInfo = { ligada: true, usadaHoje: false, ativa: false }; M.torreInfoEm = ag;
+        passa(2500); passa(2500); if (!env.some((x) => x.t === 'boss.auto' && x.ativo === false)) return 'não parou o boss';
+        if (R.enviar({ t: 'hunt.select', slug: 'hunt_x' })) return 'deixou trocar de hunt no caminho';
+        M.emBoss = false; M.bossAuto = false; passa(5000); if (!tipos().includes('centro.ir')) return 'não foi ao Centro';
+        R.aplicarEstado({ noCentro: true }); passa(2500); passa(3000); const en = env.find((x) => x.t === 'torre.entrar'); if (!tipos().includes('centro.curar') || en?.alvo !== 60 || '_torre' in en) return 'entrada: ' + JSON.stringify(en);
+        R.aplicarEstado({ noCentro: false, torre: { andar: 1, alvo: 60 }, huntSlug: 'torre_001' }); R.eventoTorre({ k: 'torreEntrou', andar: 1, alvo: 60 });
+        if (E.huntSlug !== 'hunt_x') return 'esqueceu a hunt'; env.length = 0;
+        if (R.enviar({ t: 'hunt.select', slug: 'x' }) || R.enviar({ t: 'boss.entrar', key: 'rayquaza' })) return 'saiu da Torre';
+        R.aplicarEstado({ torre: { andar: 1, alvo: 60, escolha: { tipo: 'comum', ate: ag + 15000 } } }); passa(2500); passa(2500);
+        R.aplicarEstado({ torre: { andar: 10, alvo: 60, escolha: { tipo: 'chefe', ate: ag + 30000 } } }); passa(2500);
+        R.aplicarEstado({ pkParcial: [{ id: 1, hp: 300 }, { id: 2, hp: 100 }], torre: { andar: 20, alvo: 60, aoe: [1], escolha: { tipo: 'chefe', ate: ag + 30000 } } }); passa(2500);
+        const es = env.filter((x) => x.t === 'torre.escolher').map((x) => x.opcao + (x.pokemonId || '')).join(); if (es !== 'dano,aoe1,cura') return 'escolhas: ' + es;
+        R.eventoTorre({ k: 'torreFim', motivo: 'alvo', andarMax: 60, alvo: 60, resumo: { xp: 9e9, tempoMs: 30 * 60_000 } }); if (R.alvoTorre() !== 100) return 'bateu 60 e o próximo é ' + R.alvoTorre();
+        env.length = 0; M.torreInfoEm = ag; passa(2500); passa(2500); if (env.some((x) => /^torre/.test(x.t))) return 'tentou entrar duas vezes no dia';
+        E.torre.hist.unshift({ motivo: 'derrota', andarMax: 62, alvo: 100 }); if (R.alvoTorre() !== 60) return 'caiu no 62 e o próximo é ' + R.alvoTorre();
+        return R.nivelAndarTorre(60) === 7440 && R.nivelAndarTorre(99) === 19200 || 'nível do andar';
+      } finally { Date.now = now; K.forEach((k, i) => { M[k] = g[i]; }); E.torre = eT; E.huntSlug = hs; }
+    });
     await regra('Boss Token em Coins também (08/12 "comprar os boss tokens por coins tá valendo muito mais a pena")', () => CFG.bossTokenMoeda === 'ambas' || CFG.bossTokenMoeda === 'gold' || `bossTokenMoeda = ${CFG.bossTokenMoeda}`);
     await regra('sem nível mínimo de venda: Nv 500 não é mais base (08/12)', () => (CFG.nivelMinVenda || 0) === 0 || `nivelMinVenda = ${CFG.nivelMinVenda}`);
     await regra('casas sobem até o Nv 2.000 (08/12 "suba para 2 mil")', () => (CFG.nivelMaxCasa || 0) >= 2000 || `nivelMaxCasa = ${CFG.nivelMaxCasa}`);

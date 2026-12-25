@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.96
+// @version      6.97
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.96';
+  const VERSAO_APP = '6.97';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -408,6 +408,9 @@
   }
   const enviar = (o) => {
     if (!M.ws || M.ws.readyState !== 1) return false;
+    // 🗼 6.97: na Torre (ou a caminho dela), trocar de hunt/boss/área ENCERRA a subida e a entrada do dia se perde — só a própria Torre pode
+    if ((M.torre || M.torreFase) && !o._torre && /^(hunt\.|boss\.|centro\.|casa\.entrar|safari\.|mistico\.|ginasio\.|torre\.|team\.|pokemon\.(evoluir|mega))/.test(o.t || '')) return false;
+    if (o._torre) { o = { ...o }; delete o._torre; }
     if (/^(market|csv)\./.test(o.t || '')) { M.reqs.push(Date.now()); M.reqTotal++; }
     // 📗 trava final (5.66): editar preço de um pokémon anotado no livro nunca abaixo do que ele custou (com a comissão)
     if (o.t === 'market.editar' && o.preco > 0) { try { const a = (M.meus || []).find((x) => String(x.id) === String(o.id)); const t = travaDoLivro(a, o.preco, o.moeda);
@@ -461,7 +464,13 @@
     if (typeof s.gold === 'number') M.gold = s.gold;
     if (typeof s.orbs === 'number') M.gemas = s.orbs;
     if (s.items && typeof s.items === 'object') { Object.assign(M.itens, s.items); if (s.items[ITEM.TOKEN] != null) M.tokens = Number(s.items[ITEM.TOKEN]); }
-    if (typeof s.huntSlug === 'string' && s.huntSlug) { E.huntSlug = s.huntSlug; }
+    if ('torre' in s) { const antes = !!M.torre; M.torre = s.torre && typeof s.torre === 'object' ? s.torre : null; if (M.torre && !antes) M.torreFase = null; }
+    if (typeof s.noCentro === 'boolean') M.noCentro = s.noCentro;
+    if (typeof s.xp === 'number') M.xpTreinador = s.xp;
+    // vida da equipe (só para a Torre): o jogo manda em pedaços (pkMud = inteiro, pkParcial = só o que mudou)
+    for (const L of [s.pokemons, s.pkMud, s.pkParcial]) if (Array.isArray(L)) for (const k of L) if (k && k.id != null && ('hp' in k || 'maxHp' in k || 'slot' in k || 'level' in k)) { const o = ((M.vidaPk ||= {})[k.id] ||= {}); for (const c of ['hp', 'maxHp', 'slot', 'level', 'nome']) if (c in k) o[c] = k[c]; }
+    if (Array.isArray(s.pkFora) && M.vidaPk) for (const id of s.pkFora) delete M.vidaPk[id];
+    if (typeof s.huntSlug === 'string' && s.huntSlug && !M.torre && !/^torre/i.test(s.huntSlug)) { E.huntSlug = s.huntSlug; }
     if (s.automation && typeof s.automation === 'object') M.automation = Object.assign(M.automation || {}, s.automation);
     if (Array.isArray(s.pokemons)) {                               // chega inteiro no welcome e em pedaços depois
       const mapa = new Map((M.pokemons || []).map((p) => [p.id, p]));
@@ -497,7 +506,7 @@
     // 🎲 6.64: qualquer mensagem do jogo que fale de sorteio fica guardada (para saber quantos disputaram)
     if (txt.length < 4000 && /sorteio/i.test(txt) && !/"k":"mktSorteio"/.test(txt)) { try { (E.sorteiosRaw ||= []).unshift({ em: Date.now(), txt: txt.slice(0, 600) }); E.sorteiosRaw.length = Math.min(E.sorteiosRaw.length, 30); } catch {} }
     const c = txt.slice(0, 22);
-    if (!/"t":"(market|estado|batalha|erro|csv|welcome|comercio|passe)"/.test(c)) return;
+    if (!/"t":"(market|estado|batalha|erro|csv|welcome|comercio|passe|torre)"/.test(c)) return;
     let m; try { m = JSON.parse(txt); } catch { return; }
     if (m.t === 'welcome') {
       aplicarEstado(m.estado); if (Array.isArray(m.bossesCatalogo)) M.bossCatalogo = m.bossesCatalogo;
@@ -513,6 +522,7 @@
       }
     }
     if (m.t === 'estado') aplicarEstado(m.estado);
+    if (m.t === 'torre' && m.info && typeof m.info === 'object') { M.torreInfo = m.info; M.torreInfoEm = Date.now(); }
     if (m.t === 'passe' && Date.now() - (E.passeEm || 0) < 30_000) { try { const r = m.resgatados ?? m.recompensas ?? m.itens ?? m.resgatou; const n = Array.isArray(r) ? r.length : typeof r === 'number' ? r : null; log(`🎟️ passe: ${n != null ? `${n} recompensa(s) resgatada(s)` : 'resposta recebida'}${m.msg ? ' — ' + String(m.msg).slice(0, 80) : ''}`, 'ok'); } catch {} }
     if (m.t === 'comercio') { try { aoComercio(m); } catch (e) { log('🤝 ' + e.message, 'erro'); } }
     if (m.t === 'erro') {
@@ -614,6 +624,7 @@
       case 'bossAuto': M.bossAuto = e.ativo; if (e.ativo === false) aoFimDaSerieBoss(); break;
       case 'bossEntrou': M.emBoss = true; M.bossEntrouEm = Date.now(); break;
       case 'bossSaiu': M.emBoss = false; break;
+      case 'torreEntrou': case 'torreLimpo': case 'torreAndar': case 'torreFim': try { eventoTorre(e); } catch (x) { log('🗼 ' + x.message, 'erro'); } break;
     }
   }
 
@@ -4258,6 +4269,8 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
    * frase só, a mesma na aba Boss e na Boss (todas). */
   function situacaoBoss() {
     try {
+      if (M.torre) return { cls: 'bom', t: `Na Torre Eterna: andar ${fmt(M.torre.andar || 1)} de ${fmt(M.torre.alvo || 0)}` };
+      if (M.torreFase) return { cls: 'bom', t: 'Indo para a Torre Eterna' };
       const nome = (k) => String(k || '').replace(/^./, (c) => c.toUpperCase()), min = CFG.bossTokensMin || 20, tk = Number(M.tokens ?? 0);
       if (!CFG.mod.boss || CFG.bossModo === 'desligado') return { cls: 'mudo', t: 'Boss desligado nesta conta' };
       if (!regiaoLiberada(CFG.bossRegiao)) return { cls: 'mudo', t: `Caçando até o Nv ${fmt(nivelRegiao(REGIOES[CFG.bossRegiao] ?? 0))} liberar o boss (Nv ${fmt(M.nivel || 0)})` };
@@ -4278,6 +4291,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
    * entrava de novo. Uma luta leva ~20 s: 10 min no boss sem nenhuma, desliga a série e volta à hunt; o próximo ciclo entra de novo. Depois de
    * cada tentativa espera mais (10 min, 30 min, 2 h) e avisa na terceira. */
   function vigiaBoss() {
+    if (M.torre || M.torreFase) return false;
     if (!(M.emBoss || M.bossAuto) || !(Number(M.tokens) > 0)) { M.vigiaBossDesde = null; return false; }
     M.vigiaBossDesde ||= Date.now();
     const espera = [10, 30, 120][Math.min(2, M.vigiaBossN || 0)] * 60_000;
@@ -4300,7 +4314,100 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const com = (x) => ({ ...x, lucro: x.valor - x.custo });
     return { hoje: com(soma((d) => d.dia === hojeK)), ontem: com(soma((d) => d.dia === ontemK)), d7: com(soma((d) => d.dia >= lim)), tudo: com(soma(() => true)), semCusto: dias.filter((d) => !(d.lutas > 0)).reduce((t, d) => t + (d.recebido ?? d.vendido ?? 0), 0) };
   }
+  /* 🗼 6.97 TORRE ETERNA (o jogador, 25/12: "aprenda a fazer a torre eterna apenas na HRNF automaticamente todo dia, pois dá mais XP que o farm
+   * normal"). Regras do próprio jogo (/shared/torre.mjs): 1 entrada por dia (renova 18:00), paga em Boss Token (andar 10 = 1 … 60 = 6, 100 =
+   * 10), XP ×5 (chefe ×10), só entra pelo Centro, ninguém troca de equipe lá dentro, poção não cura; a cada andar limpo escolhe uma vantagem.
+   *  - quando: assim que a entrada do dia abre (ou o app liga), antes do boss e da caça; não começa a menos de 90 min da virada;
+   *  - alvo: o 1º dia pelo nível da equipe; depois pelo que aprendeu — bateu o alvo, tenta o próximo; caiu, paga só até onde costuma chegar;
+   *  - vantagem: andar comum = +10% de dano com a equipe bem, −10% de dano recebido com menos de 60% de vida; chefe = AoE 3×3 com a equipe
+   *    acima de 60% (acelera os 20–50 pokémon por andar), senão cura 15% de todos;
+   *  - no fim volta para a hunt (o boss entra no ciclo seguinte, se valer). */
+  const TORRE_ALVOS = [[10, 1], [20, 2], [30, 3], [40, 4], [50, 5], [60, 6], [100, 10]];
+  function nivelAndarTorre(a) { let n = 0; for (let i = 1; i <= Math.min(99, a); i++) { if (i <= 2) { n = i * 20; continue; } const st = i <= 10 ? 40 : i <= 30 ? 80 : i <= 60 ? 160 : i <= 90 ? 220 : 500; n += i % 10 === 0 ? st * 2 : st; } return a >= 100 ? 20000 : n; }
+  const equipeTorre = () => Object.entries(M.vidaPk || {}).filter(([, k]) => k.slot != null).map(([id, k]) => ({ id: Number(id), ...k }));
+  const vidaEquipe = () => { const L = equipeTorre().filter((k) => k.maxHp > 0); const m = L.reduce((t, k) => t + k.maxHp, 0); return m > 0 ? L.reduce((t, k) => t + Math.max(0, k.hp || 0), 0) / m : null; };
+  function alvoTorre() {
+    const H = (E.torre?.hist || []).filter((x) => ['alvo', 'topo', 'derrota'].includes(x.motivo)).slice(0, 3);
+    let andar;
+    if (H.length && H[0].motivo !== 'derrota') andar = H[0].alvo + 1;                              // bateu o alvo: tenta o próximo
+    else if (H.length) andar = Math.max(...H.map((x) => x.andarMax || 1)) - 3;                     // caiu: até onde costuma chegar (3 andares de folga não pagam o alvo de cima)
+    else { const nv = equipeTorre().map((k) => Number(k.level) || 0).sort((a, z) => z - a).slice(0, 3), med = nv.length ? nv.reduce((t, x) => t + x, 0) / nv.length : (M.nivel || 0); andar = 1; while (andar < 100 && nivelAndarTorre(andar + 1) <= med) andar++; andar -= 3; }
+    return (TORRE_ALVOS.find(([a]) => a >= andar) || TORRE_ALVOS[TORRE_ALVOS.length - 1])[0];
+  }
+  const custoTorre = (a) => (TORRE_ALVOS.find(([x]) => x === a) || [0, 10])[1];
+  function escolhaTorre(tipo, aoe = [], vida = vidaEquipe(), equipe = equipeTorre()) {
+    if (tipo === 'comum') return { opcao: vida != null && vida < 0.6 ? 'defesa' : 'dano' };
+    if (tipo !== 'chefe') return null;
+    const pode = equipe.filter((k) => k.hp > 0 && !aoe.includes(k.id)).sort((a, z) => (z.id === M.activeId) - (a.id === M.activeId) || (z.level || 0) - (a.level || 0))[0];
+    return vida != null && vida >= 0.6 && pode ? { opcao: 'aoe', pokemonId: pode.id } : { opcao: 'cura' };
+  }
+  function eventoTorre(e) {
+    const T = (E.torre ||= { hist: [] });
+    if (e.k === 'torreEntrou') {
+      M.torreFase = null; const dia = chaveDia(Date.now());
+      if (!e.retomada || !T.atual) T.atual = { dia, alvo: Number(e.alvo) || T.pedido || 0, inicio: Date.now(), andar: Number(e.andar) || 1 };
+      T.feitoDia = dia; persistir(); log(`🗼 Torre Eterna: ${e.retomada ? 'voltei ao' : 'entrei no'} andar ${fmt(e.andar || 1)}, até o ${fmt(e.alvo || T.atual.alvo)}`, 'ok'); return;
+    }
+    if (e.k === 'torreAndar' || e.k === 'torreLimpo') { if (T.atual && Number(e.andar) > 0) T.atual.andar = Number(e.andar); if (e.k === 'torreAndar' && Number(e.andar) % 10 === 0) log(`🗼 Torre: chefe do andar ${fmt(e.andar)}${vidaEquipe() != null ? ` (equipe com ${Math.round(vidaEquipe() * 100)}% da vida)` : ''}`); return; }
+    // fim: anota o que rendeu (é com isso que o app escolhe o alvo de amanhã)
+    const r = e.resumo || {}, a = T.atual || {}, min = Number(r.tempoMs) > 0 ? r.tempoMs / 60_000 : a.inicio ? (Date.now() - a.inicio) / 60_000 : null, xp = Number(r.xp) || null;
+    const reg = { dia: a.dia || chaveDia(Date.now()), em: Date.now(), alvo: Number(e.alvo) || a.alvo || 0, andarMax: Number(e.andarMax) || a.andar || 1, motivo: String(e.motivo || 'erro'), min: min != null ? Math.round(min) : null, xp, abates: Number(r.abates) || null, chefes: Number(r.chefes) || null };
+    T.hist = [reg, ...(T.hist || [])].slice(0, 60); T.feitoDia = reg.dia; T.atual = null; M.torre = null; M.torreFase = null; persistir();
+    const pq = { alvo: 'cheguei no alvo', topo: 'cheguei no topo', derrota: 'a equipe caiu', dia: 'o dia da Torre virou', area: 'a conta trocou de área', saiu: 'saída', desistiu: 'saída' }[reg.motivo] || reg.motivo;
+    const msg = `🗼 Torre Eterna: andar ${fmt(reg.andarMax)} (${pq})${xp ? `, +${curto(xp)} de XP` : ''}${reg.min ? ` em ${reg.min} min${xp ? ` (~${curto(xp / Math.max(1, reg.min) * 60)}/h)` : ''}` : ''} — amanhã tento até o ${fmt(alvoTorre())}`; log(msg, 'ok'); try { notificar(msg); } catch {}
+    voltarDaTorre(6000);
+  }
+  function voltarDaTorre(ms = 1000) { setTimeout(() => { if (!M.torre && !M.torreFase && !M.emBoss && E.huntSlug) enviar({ t: 'hunt.select', slug: E.huntSlug }); }, ms); }
+  function desistirDeEntrar(motivo) {
+    const T = E.torre; M.torreFase = null; T.falhas = T.falhaDia === chaveDia(Date.now()) ? (T.falhas || 0) + 1 : 1; T.falhaDia = chaveDia(Date.now()); T.proxima = Date.now() + (T.falhas >= 3 ? 3 * 3600_000 : 30 * 60_000); persistir();
+    const msg = `🗼 não consegui entrar na Torre: ${motivo} — volto à hunt e tento de novo às ${new Date(T.proxima).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`; log(msg, 'erro'); if (T.falhas === 3) try { notificar(msg); } catch {}
+    voltarDaTorre();
+  }
+  const torreLigada = () => CFG.torreDiaria === true;
+  // a entrada de hoje ainda espera tokens? (o boss guarda os da Torre)
+  const torrePendente = () => torreLigada() && E.torre?.feitoDia !== chaveDia(Date.now()) && proximaTroca(Date.now()) - Date.now() > 90 * 60_000;
+  function cicloTorre() {
+    if (!M.nick) return;
+    if (!CFG.migTorre) { CFG.migTorre = true; if (/^hrnf$/i.test(M.nick)) { CFG.torreDiaria = true; log('🗼 pedido seu: Torre Eterna todo dia, só nesta conta', 'ok'); } salvarCfg(); }   // só a HRNF
+    if (!M.ligado || CFG.simulacao || !torreLigada()) { if (M.torreFase) M.torreFase = null; return; }
+    const T = (E.torre ||= { hist: [] }), ag = Date.now(), dia = chaveDia(ag), env = (o) => enviar({ ...o, _torre: true });
+    if (M.torre) {                                                                   // lá dentro
+      M.torreFase = null; T.atual ||= { dia, alvo: Number(M.torre.alvo) || 0, inicio: ag, andar: Number(M.torre.andar) || 1 }; T.feitoDia = T.atual.dia;
+      const esc = M.torre.escolha, ch = esc && `${M.torre.andar}:${esc.ate}`;
+      if (esc && M.torreEsc !== ch) { const x = escolhaTorre(esc.tipo, M.torre.aoe || []); M.torreEsc = ch; if (x) { env({ t: 'torre.escolher', ...x }); if (esc.tipo === 'chefe') log(`🗼 depois do chefe do andar ${fmt(M.torre.andar)}: ${x.opcao === 'aoe' ? `AoE 3×3 para ${M.vidaPk?.[x.pokemonId]?.nome || 'o mais forte'}` : 'cura da equipe'}`); } }
+      return;
+    }
+    const F = M.torreFase;
+    if (F) {                                                                         // a caminho
+      if (ag - F.ini > 8 * 60_000) return desistirDeEntrar(F.p === 'sair' ? 'a luta do boss não terminou' : F.p === 'centro' ? 'a conta não chegou ao Centro' : 'o jogo não respondeu');
+      if (F.p === 'sair') {
+        if (!M.emBoss) { F.p = 'centro'; F.em = 0; }
+        else if (!F.pediu) { F.pediu = true; env({ t: 'boss.auto', ativo: false, key: M.bossKeySerie || M.bossKeyAtual || CFG.bossKey }); return; }   // termina a luta que já pagou o token
+        else if (ag - F.ini > 3 * 60_000 && !F.saiu) { F.saiu = true; env({ t: 'boss.sair' }); return; }
+        else return;
+      }
+      if (F.p === 'centro') { if (!M.noCentro) { if (ag - (F.em || 0) > 4000) { F.em = ag; env({ t: 'centro.ir' }); } return; } F.p = 'curar'; env({ t: 'centro.curar' }); F.em = ag; return; }
+      if (F.p === 'curar') { if (ag - F.em < 2500) return; F.p = 'entrar'; F.em = ag; T.pedido = F.alvo; env({ t: 'torre.entrar', alvo: F.alvo }); return; }
+      if (F.p === 'entrar' && ag - F.em > 15_000) { const er = M.ultimoErroJogo && M.ultimoErroJogo.em >= F.em ? M.ultimoErroJogo.txt : ''; if (/jaEntrouHoje/i.test(er)) { T.feitoDia = dia; M.torreFase = null; persistir(); voltarDaTorre(); return; } return desistirDeEntrar(er ? `o jogo disse "${er}"` : 'o jogo não respondeu'); }
+      return;
+    }
+    if (!torrePendente() || ag < (T.proxima || 0)) return;
+    if (!(ag - (M.torreInfoEm || 0) < 60_000)) { if (ag - (M.torreInfoPed || 0) > 60_000) { M.torreInfoPed = ag; env({ t: 'torre.info' }); } return; }
+    const I = M.torreInfo;
+    if (I.usadaHoje && !I.ativa) { T.feitoDia = dia; persistir(); log(`🗼 Torre: a entrada de hoje já foi usada${I.hoje?.andarMax ? ` (andar ${fmt(I.hoje.andarMax)})` : ''} — a próxima abre às 18:00`); return; }
+    if (I.ativa) return;                                                             // subida em curso: o estado do jogo traz
+    if (!I.ligada) { T.proxima = ag + 30 * 60_000; return avisoRaro('torreFech', '🗼 a Torre está fechada agora', 180); }
+    const tk = Number(M.tokens ?? I.tokens) || 0; let alvo = alvoTorre();
+    if (tk < custoTorre(alvo)) {
+      // espera a compra de tokens por 6 h depois das 18:00; aí sobe até onde os tokens pagam (melhor que perder a entrada do dia)
+      if (ag - (proximaTroca(ag) - 86400_000) < 6 * 3600_000) return avisoRaro('torreTok', `🗼 Torre: esperando ${custoTorre(alvo)} tokens para subir até o ${alvo} (tenho ${tk})`, 60);
+      const x = [...TORRE_ALVOS].reverse().find(([, c]) => c <= tk); if (!x) return avisoRaro('torreTok', '🗼 Torre: sem Boss Token para entrar hoje', 60); alvo = x[0];
+    }
+    log(`🗼 indo para a Torre Eterna até o andar ${alvo} (${custoTorre(alvo)} Boss Token${custoTorre(alvo) > 1 ? 's' : ''})`, 'ok');
+    M.torreFase = { p: 'sair', ini: ag, alvo };
+  }
   async function cicloBoss() {
+    if (M.torre || M.torreFase) return;                                              // 🗼 6.97: a Torre vem antes
     if (!E.mig583 && M.nivel) {   // 5.83: desfaz a troca automática antiga (alts tinham ido para Johto sozinhas) — o boss delas é Hoenn depois do 3.100
       E.mig583 = true;
       if (M.nivel < nivelRegiao(REGIOES.hoenn) && (REGIOES[CFG.bossRegiao] ?? 2) < REGIOES.hoenn) {
@@ -4340,7 +4447,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
       M._avisoEvento = Date.now();
       log(`👑 rotação boa, mas a caça rende mais agora (~${curto(cacaAgora)}/h vs boss ~${curto(bH)}/h)${evx ? ` — evento de XP ×${evx.mult} até ${new Date(evx.ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}`);
     }
-    if (vale && !M.emBoss && !M.bossAuto && (M.tokens == null || M.tokens >= CFG.bossTokensMin)) {
+    if (vale && !M.emBoss && !M.bossAuto && (M.tokens == null || M.tokens >= CFG.bossTokensMin + (torrePendente() ? 10 : 0))) {
       const msg = `👑 dia bom no ${keyHoje}${bd0.trocou ? ` (o ${CFG.bossKey} dá Tickets hoje)` : ''}: ${NOME_PREMIO[premioHoje]} (rende ~${lu.prev.toFixed(1)} 🔮 por token, que custou ~${lu.custo.toFixed(1)}: ~+${lu.lucro.toFixed(1)} 🔮 cada)`;
       if (CFG.bossModo === 'avisar') { if (!M._avisoBoss || Date.now() - M._avisoBoss > 3600_000) { M._avisoBoss = Date.now(); log(msg + ' — ligue a série no jogo', 'ok'); notificar(msg); } return; }
       if (CFG.simulacao) { if (M._simBoss && Date.now() - M._simBoss < 3600_000) return; M._simBoss = Date.now(); }
@@ -5450,7 +5557,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     if (Date.now() - (M.huntEm || 0) < CFG.huntCadaMin * 60_000) return;
     M.huntEm = Date.now();
     const I = PAGINA.__idleterinoMercado; if (!I || typeof I.huntRank !== 'function') return;   // só no app de PC
-    if (M.emBoss || M.bossAuto || CFG.mod.prey) return;
+    if (M.torre || M.torreFase || M.emBoss || M.bossAuto || CFG.mod.prey) return;
     if (Date.now() - (M.huntTrocaEm || 0) < 60 * 60_000) return;                               // dá tempo de medir a hunt nova
     const r = await I.huntRank().catch(() => null);
     if (!r || !r.pronto || r.semPokemon || !Array.isArray(r.top) || !r.top.length) return;
@@ -5856,6 +5963,10 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       return `<tr><td>${rot[d]}${d === 0 ? ` <span class="mudo">até ${new Date(troca).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>` : ''}</td><td>${nome(b.key)}${b.trocou ? ` <span class="mudo">(no lugar do ${nome(CFG.bossKey)})</span>` : ''}</td><td>${NOME_PREMIO[b.premio]}</td><td class="num">${r.toFixed(1).replace('.', ',')} 🔮</td><td class="num ${l > 0 && !tick ? 'bom' : 'ruim'}">${tick ? 'não luta' : `${l >= 0 ? '+' : '−'}${Math.abs(l).toFixed(1).replace('.', ',')} 🔮`}</td></tr>`; }).join('')}</table><p class="mudo" style="margin:4px 0 0">Média esperada por luta, já sem a comissão e descontando a queda recente dos drops. Os drops dependem de sorte: um dia sozinho pode variar bastante.</p>` : '<span class="mudo">Lendo os preços…</span>';
     $('#b-drops').innerHTML = `<table><tr><th>Drop</th><th class="num">Preço agora</th><th class="num">Tendência</th><th class="num">À venda</th><th class="num">Na mochila</th></tr>${DROPS_BOSS().map((id) => { const td = M._estRay?.itens?.[id]?.tend?.pctDia, an = (M.meus || []).filter((a) => a.tipo === 'item' && Number(a.itemId) === id).reduce((x, a) => x + (Number(a.qtd) || 1), 0);
       return `<tr><td>${esc(String(E.nomesItens?.[id] || id))}</td><td class="num">${g(precoGemaItem(id))}</td><td class="num ${td == null ? 'mudo' : td >= 0.03 ? 'bom' : td <= -0.03 ? 'ruim' : 'mudo'}">${td == null ? '—' : Math.abs(td) < 0.03 ? 'estável' : `${td > 0 ? 'subindo' : 'caindo'} ${Math.round(Math.abs(td) * 100)}% ao dia`}</td><td class="num">${fmt(an)}</td><td class="num">${fmt(Number(M.itens?.[id] || 0))}</td></tr>`; }).join('')}</table><p class="mudo" style="margin:4px 0 0">${CFG.bossVenderDrops ? 'Cada drop vai à venda assim que cai, pelo menor anúncio.' : 'A venda automática dos drops está desligada.'}</p>`;
+    { const T = E.torre || {}, H = (T.hist || []).slice(0, 7), dia = chaveDia(t), al = alvoTorre(); $('#b-torre').value = torreLigada() ? '1' : '0';
+      const pq = { alvo: 'chegou no alvo', topo: 'chegou no topo', derrota: 'a equipe caiu', dia: 'virou o dia' };
+      $('#b-torre-out').innerHTML = (!torreLigada() ? '<span class="mudo">Desligada nesta conta.</span>' : `<b>${M.torre ? `Subindo agora: andar ${fmt(M.torre.andar || 1)} de ${fmt(M.torre.alvo || 0)}` : M.torreFase ? 'Indo para a Torre…' : T.feitoDia === dia ? 'Feita hoje. A próxima entrada abre às 18:00.' : T.proxima > t ? `Tenta de novo às ${new Date(T.proxima).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : 'Vai subir assim que der.'}</b> <span class="mudo">Próximo alvo: andar ${al} (${custoTorre(al)} Boss Token${custoTorre(al) > 1 ? 's' : ''}).</span>`)
+        + (H.length ? `<table><tr><th>Dia</th><th class="num">Andar</th><th>Como acabou</th><th class="num">Tempo</th><th class="num">XP</th><th class="num">XP por hora</th></tr>${H.map((x) => `<tr><td>${x.dia.slice(8, 10)}/${x.dia.slice(5, 7)}</td><td class="num">${fmt(x.andarMax)} de ${fmt(x.alvo)}</td><td>${esc(pq[x.motivo] || x.motivo)}</td><td class="num">${x.min != null ? `${x.min} min` : '—'}</td><td class="num">${x.xp ? curto(x.xp) : '—'}</td><td class="num">${x.xp && x.min ? curto(x.xp / x.min * 60) : '—'}</td></tr>`).join('')}</table>` : ''); }
     const L = lv.dias.filter((d) => d.lutas > 0).slice(0, 10);
     $('#b-dias').innerHTML = (L.length ? `<table><tr><th>Dia</th><th class="num">Lutas</th><th class="num">Tokens custaram</th><th class="num">Drops valem</th><th class="num">Lucro</th></tr>${L.map((d) => `<tr><td>${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</td><td class="num">${fmt(d.lutas)}</td><td class="num">${g(d.custoUsados)}</td><td class="num">${g(d.dropsValor)}</td><td class="num">${sg(d.lucroDosDrops)}</td></tr>`).join('')}</table>` : '<span class="mudo">Nenhuma luta anotada ainda.</span>')
       + `<p class="mudo" style="margin:4px 0 0">Lucro = o que os drops do dia valem hoje, sem a comissão − o que os tokens usados custaram.${C.semCusto > 0 ? ` Fora da conta: ${g(C.semCusto)} de vendas em dias sem luta anotada (o custo daqueles tokens se perdeu, então não dá para dizer o lucro).` : ''}</p>`;
@@ -5868,6 +5979,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       <div class="cart"><h4>Próximos 3 dias</h4><div id="b-prox"></div></div>
       <div class="cart"><h4>Drops: preço e estoque</h4><div id="b-drops"></div></div>
       <div class="cart"><h4>Lucro por dia</h4><div id="b-dias"></div></div>
+      <div class="cart"><h4>🗼 Torre Eterna</h4><div class="form"><label>Subir sozinho todo dia nesta conta<select id="b-torre"><option value="1">Sim</option><option value="0">Não</option></select></label></div><div id="b-torre-out"></div></div>
       <details class="cart" id="bd-aj"><summary>⚙️ Ajustes do boss</summary>
       <div class="form">
         <label>Boss que você farma<select id="b-key"></select></label>
@@ -5891,6 +6003,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
       <h4>Os 3 bosses, por token</h4><div id="b-quadro"></div>
       <h4>Livro do boss (dia a dia, pelo histórico do jogo)</h4><div id="b-livro"></div>
       <h4>Desde que o app foi instalado</h4><div id="b-res"></div></details>`;
+    $('#b-torre').onchange = (e) => { CFG.torreDiaria = e.target.value === '1'; CFG.migTorre = true; salvarCfg(); log(`🗼 Torre Eterna todo dia: ${CFG.torreDiaria ? 'ligada' : 'desligada'} nesta conta`, 'ok'); pintar(); };
     const pintaKeys = () => { $('#b-key').innerHTML = BOSSES[CFG.bossRegiao].map((k) => `<option value="${k}">${k}</option>`).join(''); $('#b-key').value = CFG.bossKey; };
     $('#b-reg').value = CFG.bossRegiao; pintaKeys();
     $('#b-reg').onchange = (e) => { CFG.bossRegiao = e.target.value; CFG.bossKey = BOSSES[CFG.bossRegiao][0]; salvarCfg(); pintaKeys(); pintar(); };
@@ -6738,6 +6851,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     persistir(); return true;
   }
   setInterval(() => { try { cicloPedidos(); } catch {} }, 30_000);
+  setInterval(() => { try { cicloTorre(); } catch (e) { console.warn('[PKApp] torre', e); } }, 2500);
 
   // ---- ponte com o app de PC (várias contas): resumo da conta, contas irmãs e papel de cada conta ----
   const PAPEIS = {
@@ -6847,7 +6961,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     importarAjustes(txt) {
       let j; try { j = JSON.parse(String(txt || '')); } catch { return { ok: false, erro: 'ajustes inválidos' }; }
       if (!j || !j.cfg) return { ok: false, erro: 'ajustes inválidos' };
-      for (const k of ['casas', 'papel', 'meuAtaque', 'nivelTreinador', 'simulacao', 'bossRegiao', 'bossKey', 'bossSegPorLuta']) delete j.cfg[k];   // boss: cada conta usa o que tem liberado
+      for (const k of ['casas', 'papel', 'meuAtaque', 'nivelTreinador', 'simulacao', 'bossRegiao', 'bossKey', 'bossSegPorLuta', 'torreDiaria', 'migTorre']) delete j.cfg[k];   // boss: cada conta usa o que tem liberado
       const r = importarCfg(JSON.stringify(j)); if (r.ok) { log(`⚙️ ajustes copiados de outra conta no app de PC (${r.n}); a conta fica em simulação até você ligar o modo real`, 'ok'); pintar(); }
       return r;
     },
@@ -6882,7 +6996,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, _regras: () => ({ contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, _regras: () => ({ cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
