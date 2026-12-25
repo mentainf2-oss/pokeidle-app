@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.06
+// @version      7.07
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.06';
+  const VERSAO_APP = '7.07';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -59,7 +59,7 @@
     // compra para casa: só o que dá muito lucro, uma busca por casa a cada X min, poucas compras por dia
     casaLucroMin: 40_000_000, casaMargemMin: 0.6, casaLucroHMin: 1_000_000, casaBuscaMin: 15, casaComprasDia: 0, casaVendasMinAlvo: 4,
     // vitrine: até 10 pokémon anunciados; anúncio parado baixa um pouco de preço (nunca abaixo do custo)
-    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, soNotaBoaColecao: true, bossTrocaNoTickets: true, vagasDropsBoss: 3, concorrentes: 'mikaias', gemasParaToken: 2000, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
+    dropSegurarDiaRay: true, dropTendencia: true, precoJustoGiro: true, soNotaBoaColecao: true, bossTrocaNoTickets: true, bossNoTickets: 'groudon', vagasDropsBoss: 3, concorrentes: 'mikaias', gemasParaToken: 2000, vagasPk: 10, limiteAnuncios: 10, snipeExtremo: true, snipeExtremoDesc: 0.45, snipeExtremoLucroX: 3,   // 6.29: compra extremamente vantajosa entra no sorteio mesmo sem vaga / sem sniper pkReajusteH: 8,   // 6.27: o jogo aceita 10 anúncios no total (pokémon + itens) — não 20 pkReajustePct: 0.04, pkReajusteCadaMin: 120,
     // ritmo de pedidos ao servidor (ele segura rajadas por conta)
     pedidoMinMs: 1500, pedidosPorMin: 24,
     vendaFatorMediana: 0.95, vendaDias: 7, especiesPreferidas: [],
@@ -2624,7 +2624,7 @@
     // Salamence/Swampert/Snorlax que ela nunca recebeu (compra que não aconteceu): o jogo recusava e a casa ficava vazia, em loop
     E.filaCasa = (E.filaCasa || []).filter((x) => { const p = pkDe(x.pokemonId); return !ocupados.has(String(x.pokemonId)) && !(p && p.slot != null) && (p ? Date.now() - (x.em || 0) < 48 * 3600_000 : !!livroAberto(x.pokemonId) && Date.now() - (x.em || 0) < 15 * 60_000); });
     const nvMin = Math.max(alvo, CFG.nivelMinVenda || 0);
-    const espera = E.filaCasa.map((x) => ({ x, p: pkDe(x.pokemonId) })).filter(({ x, p }) => ((p?.level ?? x.nv) || 0) < nvMin);
+    const espera = E.filaCasa.map((x) => ({ x, p: pkDe(x.pokemonId) })).filter(({ x, p }) => ((p?.level ?? x.nv) || 0) < nvMin && Number(p?.heldItemId) !== 70050);   // 7.07: quem segura o XP Share não entra em casa (regra do jogo) e já está subindo
     if (espera.length) {
       const { x: fx, p } = espera.sort((a2, z) => ((z.p?.level ?? z.x.nv) || 0) - ((a2.p?.level ?? a2.x.nv) || 0))[0];
       const nv = (p?.level ?? fx.nv) || 1, ivp = p ? Object.values(p.ivs || {}).reduce((x, y) => x + y, 0) : fx.iv;
@@ -3953,7 +3953,9 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (premio !== 'tickets' || CFG.bossTrocaNoTickets === false || pos < 0) return { key: CFG.bossKey, pos, premio, trocou: false };
     const outros = L.map((k, i) => ({ key: k, pos: i, premio: premioDe(i, t) })).filter((b) => b.premio !== 'tickets');
     for (const b of outros) { try { b.liq = evBoss(b.premio, par).liquidoG || 0; } catch { b.liq = 0; } }
-    const m = outros.sort((a, z) => z.liq - a.liq)[0];
+    // 🧊 7.07 (o jogador, 25/12: "nos dias que rayquaza for tickets coloque fazer groudon, que ainda os pokemons de gelo tem efetividade"): Gelo bate
+    // ×2 no Groudon (Terra) e só ×0,5 no Kyogre (Água). Antes ganhava o prêmio mais caro do dia, e hoje isso dava Kyogre.
+    const m = outros.find((b) => b.key === CFG.bossNoTickets) || outros.sort((a, z) => z.liq - a.liq)[0];
     return m ? { ...m, trocou: true } : { key: CFG.bossKey, pos, premio, trocou: false };
   }
   /* 📉 6.94 (o jogador, 23/12: "se der lucro pode ir comprando tokens e fazendo os boss, analisando o mercado para ver se não vai cair o
@@ -4640,7 +4642,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     }
     // a série está no boss de ontem (virou 18:00 e o boss do dia mudou): desliga; no próximo ciclo entra no boss certo
     if (vale && M.bossAuto && CFG.bossModo === 'auto' && M.bossKeySerie && M.bossKeySerie !== keyHoje) {
-      log(`${sim()}👑 18:00: o boss do dia agora é o ${keyHoje} (${NOME_PREMIO[premioHoje]}) — saindo do ${M.bossKeySerie}`);
+      log(`${sim()}👑 o boss de hoje é o ${keyHoje} (${NOME_PREMIO[premioHoje]}) — saindo do ${M.bossKeySerie}`);
       if (!CFG.simulacao) enviar({ t: 'boss.auto', ativo: false, key: M.bossKeySerie });
       M.bossPremioSerie = null; M.bossKeySerie = null;
       return;
@@ -5202,57 +5204,48 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   }
   function evRerolarBonus(est) { return Object.keys(VALOR_PREY).reduce((s2, b) => s2 + 0.25 * valorBonusH(b, est), 0); }
   function evRerolarEstrelas(bonus) { return CHANCE_EST.reduce((s2, c, i) => s2 + c * valorBonusH(bonus, i + 1), 0); }
+  /* 🎯 7.07 (o jogador, 25/12: "faça as prey das alts automaticamente"): usa o ranking de hunts do app de PC (o pokémon em campo e o XP/h de cada hunt)
+   * para achar, entre os 9, o que rende mais que a melhor hunt sem Prey. Ordem: roletada grátis → bônus que não dá XP (Captura/Defensivo) troca →
+   * lista sem ninguém bom rola de novo → 1★ rola as estrelas (não tem como piorar) → escolhe. Tudo dentro do orçamento do dia (15M) e da reserva de
+   * Coins. O que o jogador escolheu na mão fica. Uma ação por ciclo: espera o jogo responder. */
+  function decidirPrey(c, ops, saldo) {
+    const n = c.n || [0, 0, 0], cus = n.map(custoRoletada), dx = c.bonus === 'spawn' || c.bonus === 'dano', cabe = (k) => cus[k] <= saldo;
+    const m = [...ops].sort((a, z) => (z.vsMelhor ?? -999) - (a.vsMelhor ?? -999))[0], bom = dx && m && m.vsMelhor >= 3;
+    if (!dx && cabe(1) && cus[1] <= 4e6) return { cat: 'bonus', n: n[1] || 0, custo: cus[1], por: `${NOME_BONUS[c.bonus] || 'bônus'} não dá XP` };
+    if (dx && !bom && cabe(0) && cus[0] <= 8e6) return { cat: 'pokemon', n: n[0] || 0, custo: cus[0], por: 'nenhum dos 9 rende mais que a melhor hunt' };
+    if (bom && c.est === 1 && cabe(2) && cus[2] <= 4e6) return { cat: 'estrelas', n: n[2] || 0, custo: cus[2], por: 'só 1★' };
+    return m && m.hunt ? { pk: Number(m.pokeId), nome: m.nome, vs: m.vsMelhor, hunt: m.hunt.nome, bom } : null;
+  }
   async function cicloPrey() {
-    if (CFG.simulacao) { if (M._preySim && Date.now() - M._preySim < 15 * 60_000) return; M._preySim = Date.now(); }
-    const P = preyHoje(), dia = P.dia;
-    if (E.prey.dia !== dia) { if (E.prey.dia) E.prey.hist.unshift({ dia: E.prey.dia, gasto: E.prey.gasto, cartelas: E.prey.ultimas || [] }); E.prey.hist = E.prey.hist.slice(0, 14); E.prey.dia = dia; E.prey.gasto = 0; persistir(); }
-    const horasRestantes = (proximaTroca(Date.now()) - Date.now()) / 3600_000;
-    const hunt = minhaHunt(), idsHunt = new Set((hunt?.especies || []).map((e) => Number(e.pokeId ?? e.id)));
-    for (let i = 0; i < cartelasLiberadas(); i++) {
-      const c = P.cartelas?.[i];
-      // 1) regiões: a da sua hunt + a menor, para a sua espécie aparecer mais
-      const regJa = Array.isArray(M.automation?.preyRegioes) ? M.automation.preyRegioes[i] : null;
-      if (CFG.preyRegioesAuto && hunt?.regiao && !regJa && !M._preyReg?.[i]) {
-        const regs = [hunt.regiao, hunt.regiao === 'kanto' ? 'johto' : 'kanto'];
-        (M._preyReg ??= {})[i] = 1;
-        log(`${sim()}🎯 Prey cartela ${i + 1}: regiões ${regs.join(' + ')}`);
-        if (!CFG.simulacao) { enviar({ t: 'prey.regioes', cartela: i, regioes: regs }); await dormir(800); }
-      }
-      // 2) roletada grátis do dia
-      if (!c || !c.lista) {
-        log(`${sim()}🎯 Prey cartela ${i + 1}: roletada grátis`);
-        if (!CFG.simulacao) { enviar({ t: 'prey.roletar', cartela: i, categoria: 'tudo', dia, n: 0 }); await dormir(2500); }
-        continue;
-      }
-      // 3) escolher a espécie: a que está na sua hunt; senão, rolar a lista enquanto couber no orçamento
-      if (c.pk == null) {
-        const daHunt = c.lista.find((id) => idsHunt.has(Number(id)));
-        if (daHunt) { log(`${sim()}🎯 Prey: escolhendo ${nomeEspecie(daHunt)} (está na sua hunt)`); if (!CFG.simulacao) { enviar({ t: 'prey.escolher', cartela: i, dia, pk: daHunt }); await dormir(1500); } continue; }
-        const custo = custoRoletada(c.n?.[0] || 0);
-        if (idsHunt.size && E.prey.gasto + custo <= CFG.preyGastoMaxDia) {
-          log(`${sim()}🎯 Prey: nenhuma das 9 é da sua hunt — rolando a lista (${curto(custo)})`);
-          if (!CFG.simulacao) { E.prey.gasto += custo; persistir(); enviar({ t: 'prey.roletar', cartela: i, categoria: 'pokemon', dia, n: c.n?.[0] || 0 }); await dormir(2500); }
-          continue;
-        }
-        if (!M._preyAvisoSem?.[dia + i]) { (M._preyAvisoSem ??= {})[dia + i] = 1; log(`🎯 Prey cartela ${i + 1}: nenhuma espécie da sua hunt e o orçamento do Prey acabou — escolha na mão se quiser`); }
-        continue;
-      }
-      // 4) bônus e estrelas: rerola se o ganho esperado até a virada pagar o custo
-      if (!CFG.preyRerolarBonus || !idsHunt.has(Number(c.pk))) continue;
-      const atual = valorBonusH(c.bonus, c.est);
-      const cB = custoRoletada(c.n?.[1] || 0), ganhoB = (evRerolarBonus(c.est) - atual) * horasRestantes;
-      if (ganhoB > cB && E.prey.gasto + cB <= CFG.preyGastoMaxDia) {
-        log(`${sim()}🎯 Prey: rerolando o bônus (${NOME_BONUS[c.bonus]}) — ganho esperado ${curto(ganhoB)} > ${curto(cB)}`);
-        if (!CFG.simulacao) { E.prey.gasto += cB; persistir(); enviar({ t: 'prey.roletar', cartela: i, categoria: 'bonus', dia, n: c.n?.[1] || 0 }); await dormir(2500); }
-        continue;
-      }
-      const cE = custoRoletada(c.n?.[2] || 0), ganhoE = (evRerolarEstrelas(c.bonus) - atual) * horasRestantes;
-      if (ganhoE > cE && E.prey.gasto + cE <= CFG.preyGastoMaxDia) {
-        log(`${sim()}🎯 Prey: rerolando as estrelas (${c.est}★) — ganho esperado ${curto(ganhoE)} > ${curto(cE)}`);
-        if (!CFG.simulacao) { E.prey.gasto += cE; persistir(); enviar({ t: 'prey.roletar', cartela: i, categoria: 'estrelas', dia, n: c.n?.[2] || 0 }); await dormir(2500); }
-      }
-    }
+    if (CFG.simulacao || !M.automation || !M.hunts) return;
+    const ag = Date.now(), P = preyHoje(), dia = P.dia;
+    if (E.prey.dia !== dia) { if (E.prey.dia) E.prey.hist.unshift({ dia: E.prey.dia, gasto: E.prey.gasto, cartelas: E.prey.ultimas || [] }); E.prey.hist = E.prey.hist.slice(0, 14); E.prey.dia = dia; E.prey.gasto = 0; E.prey.ultimas = null; persistir(); }
     E.prey.ultimas = (P.cartelas || []).map((c) => c && { pk: c.pk, nome: c.pk ? nomeEspecie(c.pk) : null, bonus: c.bonus, est: c.est });
+    if (ag < (M._preyEsperaAte || 0)) return;
+    const pend = []; for (let i = 0; i < cartelasLiberadas(); i++) if (P.cartelas?.[i]?.pk == null) pend.push(i);
+    if (!pend.length) return;
+    const I = PAGINA.__idleterinoMercado; if (!I || typeof I.pve !== 'function') return;
+    const r = await I.pve('prey').catch(() => null);
+    if (!r?.pronto || !(r.melhor?.xpH > 0)) { M._preyEsperaAte = ag + 5 * 60_000; return; }             // sem o ranking não gasta nada
+    for (const i of pend) {
+      const c = P.cartelas?.[i], chave = `${dia}|${i}|${JSON.stringify(c || null)}`, T = M._preyTent ||= {};
+      if ((T[chave] || 0) >= 3) { avisoRaro('preyNao' + i, `🎯 Prey cartela ${i + 1}: o jogo não aceitou${M.ultimoErroJogo?.txt ? ` ("${M.ultimoErroJogo.txt}")` : ''} — tento amanhã`, 720); continue; }
+      const manda = (o) => { T[chave] = (T[chave] || 0) + 1; M._preyEsperaAte = Date.now() + 8000; return enviar(o); };
+      const regs = r.regioes?.recomendadas, jaR = M.automation?.preyRegioes?.[i];
+      if (CFG.preyRegioesAuto && regs?.length >= 2 && !(Array.isArray(jaR) && jaR.join() === regs.join()) && !M._preyReg?.[dia + i]) { (M._preyReg ??= {})[dia + i] = 1; log(`🎯 Prey cartela ${i + 1}: regiões ${regs.join(' + ')} (mais chance de vir um bom)`); enviar({ t: 'prey.regioes', cartela: i, regioes: regs }); await dormir(1500); }
+      if (!c?.lista) { log(`🎯 Prey cartela ${i + 1}: roletada grátis`); manda({ t: 'prey.roletar', cartela: i, categoria: 'tudo', dia, n: 0 }); return; }
+      const ops = r.cartelas?.[i]?.opcoes || [];
+      if (!ops.length || !ops.every((o) => c.lista.map(Number).includes(Number(o.pokeId)))) { M._preyEsperaAte = ag + 30_000; return; }   // a tela ainda é da lista de antes
+      const d = decidirPrey(c, ops, Math.min(CFG.preyGastoMaxDia - E.prey.gasto, (M.gold ?? 0) - CFG.reservaCoins)); if (!d) continue;
+      if (d.cat) { E.prey.gasto += d.custo; persistir(); log(`🎯 Prey cartela ${i + 1}: rolando ${({ bonus: 'o bônus', pokemon: 'a lista', estrelas: 'as estrelas' })[d.cat]} por ${curto(d.custo)} (${d.por})`); manda({ t: 'prey.roletar', cartela: i, categoria: d.cat, dia, n: d.n }); return; }
+      log(`🎯 Prey cartela ${i + 1}: ${d.nome} — ${NOME_BONUS[c.bonus]} ${c.est}★ em ${d.hunt} (${d.vs >= 0 ? '+' : ''}${d.vs}% contra a melhor hunt)`, 'ok');
+      manda({ t: 'prey.escolher', cartela: i, dia, pk: d.pk }); if (d.bom) { M.huntEm = 0; M.huntTrocaEm = 0; } return;                 // a hunt automática reavalia já com a Prey
+    }
+  }
+  function migrar707() {
+    if (CFG.mig707 || !M.nick) return; CFG.mig707 = true;
+    if (!/^hrnf$/i.test(M.nick)) { CFG.mod.prey = true; CFG.preyRegioesAuto = true; log(`🎯 pedido seu: Prey automática nesta conta (até ${curto(CFG.preyGastoMaxDia)} por dia em rolagens)`, 'ok'); }
+    CFG.xpShareAuto = true; salvarCfg();
   }
 
   /* ============================== 🧠 CLAUDE ============================== */
@@ -5599,7 +5592,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     while (M.ligado) {
       try {
         try { migracoesApp(); } catch (e) { console.warn('[PKApp] migrações', e); }
-        try { migrar700(); vigiarMeta(); vigiarCasasMelhores(); } catch (e) { console.warn('[PKApp] meta', e); }
+        try { migrar700(); migrar707(); vigiarMeta(); vigiarCasasMelhores(); } catch (e) { console.warn('[PKApp] meta', e); }
         novoDia();
         try { bossDaConta(); } catch {}                                                // boss e teto do token pelo nível desta conta
         if (CFG.mod.analise) { pedirPlanilhaSeHora(); await retratoItens(); }
@@ -5630,7 +5623,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
   /* ============================== 🗺️ HUNT AUTOMÁTICA ============================== */
   // A cada 30 min pergunta ao "Melhor hunt" do app de PC (o motor do /hunt: pokémon em campo, bônus, Dia Sazonal, AoE,
   // bicicleta e o ritmo medido) qual hunt rende mais XP agora. Troca só se ganhar 15%+ de XP/h, com risco de poção
-  // aceitável, fora do boss e sem Prey ligado (o Prey escolhe o pokémon da hunt atual).
+  // aceitável e fora do boss. 7.07: a Prey já entra no ranking, então as duas andam juntas.
   // 🙈 popups que o app causa: o sorteio das compras dele e o resultado de cada luta do boss automático não viram janela no jogo
   // (o app continua vendo tudo; quem compra ou luta à mão vê normalmente). No app de PC, pelo filtro do Idleterino; e a
   // mensagem do sorteio, se ainda aparecer, some da tela.
@@ -5672,21 +5665,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
   /* 🎒 XP SHARE (5.72, aprendido com o jogador): o item 70050 dá +5% de XP a quem o segura. O app deixa o item no pokémon que
    * vai subir para vender e NÃO está numa casa (o jogo não deixa); quando ele chega ao nível de venda, passa para o próximo.
    * O jogo trava 1 min depois de tirar antes de recolocar — por isso tira, espera e depois coloca. */
-  // aprende o "tirar" do XP Share com o próprio jogador: um envio de xpshare sem pokémon, ou com o id de quem já segura o item
-  function aprenderXpShare(d) {
-    if (!/xpshare/i.test(d)) return;
-    let m; try { m = JSON.parse(d); } catch { return; }
-    // 5.82: no jogo as CASAS também são "xpshare" (xpshare.escolher, com casaId). Só o ITEM XP Share (xpshareheld) ensina a tirar —
-    // aprender um clique numa casa fazia o app repetir esse clique (tirar/trocar o pokémon de uma casa) achando que tirava o item.
-    if (!/xpshareheld/i.test(String(m.t || '')) || m.casaId != null) return;
-    const dono = (M.pokemons || []).find((p) => Number(p.heldItemId) === 70050);
-    const pid = m.pokemonId ?? m.id ?? null;
-    if (pid == null || (dono && String(pid) === String(dono.id)) || !/equip/i.test(m.t)) {
-      const usaDono = !!(dono && pid != null && String(pid) === String(dono.id));
-      E.xpShRemover = { modelo: m, usaDono, em: Date.now() }; persistir();
-      log(`🎒 aprendi a tirar o XP Share: ${JSON.stringify(m).replace(/\d{5,}/g, '…')}${usaDono ? ' (com o id de quem segura)' : ''}`, 'ok');
-    }
-  }
+  function aprenderXpShare() {}   // 7.07: tirar é xpshareheld.remover {pokemonId} (lido no jogo); não precisa mais aprender com o jogador
   // 5.73 (o jogador avisou: o jogo NÃO deixa pôr o XP Share em quem está numa casa): vai para quem está na coleção esperando
   // subir — primeiro os da fila de casa (comprados para upar), depois os da coleção que o app sobe para vender (nota ≥ 3,5)
   // 5.86: pré-evolução que vale subir — ainda não tem o nível de evoluir, mas a forma evoluída (por nível) dá nota ≥ 3,5.
@@ -5721,35 +5700,34 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     if (!out.length) for (const p of M.pokemons || []) { if (!ok(p) || (CFG.evitarOutland && ehOutland(p))) continue; const pe = preEvoBoa(p); if (pe) out.push({ pid: p.id, nome: p.nome, nv: p.level || 1, alvo: pe.nivel, falta: -(pe.nivel - (p.level || 0)), evo: pe }); }
     return out.sort((a, z) => z.falta - a.falta);
   }
+  /* 🎒 7.07 (o jogador, 25/12: "aprenda a utilizar os xp share que tem nas contas"): todos os Exp. Share da conta (mochila + equipados) trabalhando. Cada um
+   * dá a um pokémon da equipe ou da Coleção 5% do XP de cada abate do pokémon em campo. Vai para quem sobe para vender; sem ninguém, para a equipe
+   * (nas alts, quem falta menos para o nível do boss; na HRNF, o mais baixo). Quem chegou no nível solta o item, senão não pode ser vendido. O jogo
+   * pede 1 min entre uma mexida e outra. */
+  function planoXpShare(pks, bolsa, cands, equipe) {
+    const donos = pks.filter((p) => Number(p.heldItemId) === 70050), total = donos.length + Math.max(0, bolsa); if (!total) return null;
+    const ids = new Set(cands.map((c) => String(c.pid))), quer = [...donos.filter((p) => ids.has(String(p.id))).map((p) => String(p.id))];   // quem já está subindo continua até o fim
+    for (const c of [...cands.map((x) => x.pid), ...equipe.map((p) => p.id)]) { if (quer.length >= total) break; if (!quer.includes(String(c))) quer.push(String(c)); }
+    const sai = donos.find((p) => !quer.includes(String(p.id)) && (!equipe.some((e) => String(e.id) === String(p.id)) || quer.some((q) => !donos.some((d) => String(d.id) === q)) && !(bolsa > 0)))
+    if (sai) return { t: 'xpshareheld.remover', p: sai };
+    const entra = bolsa > 0 && quer.find((q) => !donos.some((d) => String(d.id) === q)), pe = entra && pks.find((p) => String(p.id) === entra);
+    return pe ? { t: 'xpshareheld.equipar', p: pe } : null;
+  }
   function cicloXpShare() {
-    if (CFG.simulacao || !CFG.mod.casas) return;
-    const ag = Date.now(); if (ag - (M.xpShEm || 0) < 60_000) return; M.xpShEm = ag;
-    const Rm = E.xpShRemover?.modelo;
-    if (Rm && (!/xpshareheld/i.test(String(Rm.t || '')) || Rm.casaId != null)) {   // 5.82: o "tirar" aprendido era um clique numa casa — esquece
-      log(`🎒 XP Share: o jeito de tirar que eu tinha aprendido era um clique numa CASA (${String(Rm.t || '?')}) — esqueci; tire o item uma vez pelo jogo para eu aprender de novo`, 'erro');
-      delete E.xpShRemover; E.xpSh = {}; persistir();
+    if (CFG.simulacao || !Array.isArray(M.pokemons) || !M.pokemons.length) return;
+    const ag = Date.now(), st = (E.xpSh7 ||= {}); if (ag - (st.em || 0) < 70_000 || ag < (st.pausaAte || 0)) return;
+    if (st.ac) {   // a última mexida pegou?
+      const p = M.pokemons.find((x) => String(x.id) === String(st.ac.pid)), tem = Number(p?.heldItemId) === 70050;
+      if (p && tem !== (st.ac.t === 'xpshareheld.equipar')) { st.falhas = (st.falhas || 0) + 1; if (st.falhas >= 3) { st.falhas = 0; st.ac = null; st.pausaAte = ag + 2 * 3600_000; persistir(); return avisoRaro('xpsh7', `🎒 XP Share: o jogo não aceitou${M.ultimoErroJogo?.txt ? ` ("${M.ultimoErroJogo.txt}")` : ''} — tento de novo em 2 h`, 120); } } else st.falhas = 0;
+      st.ac = null;
     }
-    const st = E.xpSh || {};
-    if (st.pausaAte && ag < st.pausaAte) return;
-    const dono = (M.pokemons || []).find((p) => Number(p.heldItemId) === 70050);
-    const cands = candidatosXpShare(); if (!cands.length) return;
-    if (dono && cands.some((c) => String(c.pid) === String(dono.id))) { if (st.tentEquip) { E.xpSh = {}; persistir(); } return; }   // já está num que sobe
-    const alvo = cands[0];
-    if (dono) {
-      if (ag - (st.tirouEm || 0) < 3 * 60_000) return;
-      const R = E.xpShRemover;
-      if (!R) return avisoRaro('xpshTirar', `🎒 XP Share: está no ${dono.nome} Nv ${fmt(dono.level || 0)}, que já não precisa — tire uma vez pelo jogo (botão Remover) e eu aprendo a mover sozinho para o ${alvo.nome}`, 240);
-      if ((st.tentTirar || 0) >= 3) { E.xpSh = { pausaAte: ag + 6 * 3600_000 }; persistir(); return avisoRaro('xpshTirar2', `🎒 XP Share: o jogo não aceitou tirar do ${dono.nome} — tento de novo em 6 h`, 360); }
-      log(`🎒 XP Share: tirando do ${dono.nome} Nv ${fmt(dono.level || 0)} (já passou do nível de venda, foi para casa ou vitrine) — em 1 min vai para o ${alvo.nome} Nv ${fmt(alvo.nv)}`);
-      const kPid = 'pokemonId' in R.modelo ? 'pokemonId' : 'id' in R.modelo ? 'id' : null;
-      enviar({ ...R.modelo, ...(kPid && R.usaDono ? { [kPid]: dono.id } : {}) });
-      E.xpSh = { tirouEm: ag, tentTirar: (st.tentTirar || 0) + 1 }; persistir(); return;
-    }
-    if (ag - (st.tirouEm || 0) < 70_000 || ag - (st.equipouEm || 0) < 3 * 60_000) return;   // o jogo trava 1 min depois de tirar
-    if ((st.tentEquip || 0) >= 3) { E.xpSh = { pausaAte: ag + 6 * 3600_000 }; persistir(); return avisoRaro('xpshEq', '🎒 XP Share: o jogo não aceitou colocar (o item está na conta?) — tento de novo em 6 h', 360); }
-    log(`🎒 XP Share: colocando no ${alvo.nome} Nv ${fmt(alvo.nv)} (${alvo.fila ? 'esperando vaga numa casa' : 'na coleção'} — sobe até o Nv ${fmt(alvo.alvo)} para vender) — +5% de XP`, 'ok');
-    enviar({ t: 'xpshareheld.equipar', pokemonId: Number(alvo.pid) });
-    E.xpSh = { ...st, equipouEm: ag, tentEquip: (st.tentEquip || 0) + 1 }; persistir();
+    const fora = new Set([...Object.values(E.postos || {}).filter(Boolean).map((p) => String(p.pokemonId)), String(M.activeId)]), nvBoss = nivelRegiao(REGIOES[CFG.bossRegiao] ?? 2);
+    const eq = M.pokemons.filter((p) => p.slot != null && !fora.has(String(p.id))), abaixo = CFG.mod.boss ? eq.filter((p) => (p.level || 0) < nvBoss).sort((a, z) => (z.level || 0) - (a.level || 0)) : [];
+    const equipe = [...abaixo, ...eq.filter((p) => !abaixo.includes(p)).sort((a, z) => (a.level || 0) - (z.level || 0))];
+    const a = planoXpShare(M.pokemons, Number(M.itens?.[70050]) || 0, candidatosXpShare(), equipe); if (!a) return;
+    st.em = ag; st.ac = { t: a.t, pid: a.p.id }; persistir();
+    log(a.t === 'xpshareheld.remover' ? `🎒 XP Share: tirando do ${a.p.nome} Nv ${fmt(a.p.level || 0)} para passar a quem precisa` : `🎒 XP Share: colocando no ${a.p.nome} Nv ${fmt(a.p.level || 0)} (${a.p.slot != null ? 'equipe' : 'sobe para vender'})`, 'ok');
+    enviar({ t: a.t, pokemonId: a.p.id });
   }
   function cicloPasse() {
     if (!CFG.passeAuto || CFG.simulacao || Date.now() - (E.passeEm || 0) < 2 * 3600_000) return;
@@ -5760,7 +5738,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     if (Date.now() - (M.huntEm || 0) < CFG.huntCadaMin * 60_000) return;
     M.huntEm = Date.now();
     const I = PAGINA.__idleterinoMercado; if (!I || typeof I.huntRank !== 'function') return;   // só no app de PC
-    if (M.torre || M.torreFase || M.emBoss || M.bossAuto || CFG.mod.prey) return;
+    if (M.torre || M.torreFase || M.emBoss || M.bossAuto) return;
     if (Date.now() - (M.huntTrocaEm || 0) < 60 * 60_000) return;                               // dá tempo de medir a hunt nova
     const r = await I.huntRank().catch(() => null);
     if (!r || !r.pronto || r.semPokemon || !Array.isArray(r.top) || !r.top.length) return;
@@ -6358,11 +6336,10 @@ $('#b-evmin').value = CFG.tokenLucroMinGemas ?? 0.5; $('#b-evmin').onchange = (e
       <div class="cart"><h4>Quem mais vende drops do boss (7 dias)</h4><div id="bm-conc"></div></div>
       <div class="cart"><h4>Por dia de rotação</h4><div id="bm-dia"></div></div>`;
     $('#sec-prey').innerHTML = `
-      <div class="aviso">Todo dia, depois das 18:00, o app faz a roletada grátis, escolhe a espécie da sua hunt (rolando a lista se precisar, dentro do orçamento) e só rerola bônus ou estrelas quando o ganho esperado até a virada paga o custo.</div>
+      <div class="aviso">Todo dia, depois das 18:00, o app faz a roletada grátis, troca bônus que não dá XP, rola a lista ou 1★ dentro do orçamento e escolhe o pokémon que mais aumenta o XP/h. O que você escolher na mão fica.</div>
       <div class="form">
         <label>Orçamento de rolagens por dia<input id="p-orc"></label>
-        <label>Regiões automáticas<select id="p-reg"><option value="1">Sim (região da hunt + 1)</option><option value="0">Não</option></select></label>
-        <label>Rerolar bônus/estrelas<select id="p-rer"><option value="1">Quando compensa</option><option value="0">Nunca</option></select></label>
+        <label>Regiões automáticas<select id="p-reg"><option value="1">Sim (as com mais chance)</option><option value="0">Não</option></select></label>
       </div>
       <div class="kv" id="p-num"></div>
       <div class="cart"><h4>Cartelas de hoje</h4><div id="p-cart"></div></div>
@@ -6370,7 +6347,6 @@ $('#b-evmin').value = CFG.tokenLucroMinGemas ?? 0.5; $('#b-evmin').onchange = (e
       <div class="cart"><h4>Dias anteriores</h4><div id="p-hist"></div></div>`;
     $('#p-orc').value = curto(CFG.preyGastoMaxDia); $('#p-orc').onchange = (e) => { const v = lerPreco(e.target.value); if (v != null) { CFG.preyGastoMaxDia = v; salvarCfg(); } };
     $('#p-reg').value = CFG.preyRegioesAuto ? '1' : '0'; $('#p-reg').onchange = (e) => { CFG.preyRegioesAuto = e.target.value === '1'; salvarCfg(); };
-    $('#p-rer').value = CFG.preyRerolarBonus ? '1' : '0'; $('#p-rer').onchange = (e) => { CFG.preyRerolarBonus = e.target.value === '1'; salvarCfg(); };
   }
   function montarInvestir() {
     $('#sec-investir').innerHTML = `
@@ -7326,7 +7302,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));

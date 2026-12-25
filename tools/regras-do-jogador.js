@@ -167,6 +167,22 @@ window.__REGRAS_DO_JOGADOR = async function () {
         if (!a || b || d) return JSON.stringify({ a, b, d }); return (R.lucroGarantido(3000, 1500) && !R.lucroGarantido(1800, 1500)) || 'garantia errada';
       } finally { [M.gemas, E.gemasHoje, E.shinyGasto, CFG.gemasAtivas, CFG.shinyCasaSempre, CFG.casaShiny, M.ws, E.gastosRecentes, E.disjuntorAte, E.pendentes, CFG.simulacao, CFG.claudeConfere] = g; for (const x of ['zs1', 'zs2', 'zs3']) M.agendados.delete(x); }
     });
+    await regra('Prey das alts: troca bônus sem XP, rola lista ruim e 1★, escolhe a melhor e respeita o orçamento (25/12)', () => {
+      const D = R.decidirPrey, o = [{ pokeId: 1, nome: 'A', vsMelhor: -20, hunt: { nome: 'a' } }, { pokeId: 2, nome: 'B', vsMelhor: 21, hunt: { nome: 'b' } }], ruim = [o[0]];
+      const r = [D({ bonus: 'captura', est: 3, n: [0, 0, 0] }, o, 15e6).cat, D({ bonus: 'spawn', est: 3, n: [1, 0, 0] }, ruim, 15e6).cat, D({ bonus: 'spawn', est: 1, n: [0, 0, 0] }, o, 15e6).cat, D({ bonus: 'spawn', est: 4, n: [0, 0, 0] }, o, 15e6).pk, D({ bonus: 'captura', est: 1, n: [0, 0, 0] }, o, 0).pk].join();
+      return r === 'bonus,pokemon,estrelas,2,2' || r;
+    });
+    await regra('XP Share: solta de quem terminou, põe em quem sobe, usa todos e deixa quem está subindo (25/12)', () => {
+      const F = R.planoXpShare, pk = (id, h, slot = null) => ({ id, nome: 'p' + id, level: 100, slot, heldItemId: h ? 70050 : null }), t = (x) => (x ? x.t.split('.')[1] + x.p.id : '-');
+      const r = [t(F([pk(1, 1), pk(2, 0)], 0, [{ pid: 2 }], [])), t(F([pk(1, 0), pk(2, 0)], 1, [{ pid: 2 }], [])), t(F([pk(2, 1), pk(3, 0)], 0, [{ pid: 3 }, { pid: 2 }], [])), t(F([pk(1, 1)], 0, [], [])), t(F([pk(5, 0, 1)], 1, [], [pk(5, 0, 1)])), t(F([pk(5, 1, 1), pk(3, 0)], 0, [{ pid: 3 }], [pk(5, 1, 1)])), t(F([pk(5, 1, 1)], 0, [], [pk(5, 1, 1)])), t(F([pk(2, 1), pk(3, 0)], 1, [{ pid: 2 }, { pid: 3 }], [])), t(F([pk(1, 0)], 0, [{ pid: 1 }], []))].join();
+      return r === 'remover1,equipar2,-,remover1,equipar5,remover5,-,equipar3,-' || r;
+    });
+    await regra('boss: Rayquaza em Tickets faz Groudon, nunca Kyogre; nos outros dias, Rayquaza (25/12)', () => {
+      const g = [CFG.bossRegiao, CFG.bossKey]; try {
+        CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; const t0 = Date.parse('2026-12-25T21:30:00Z'), L = [0, 1, 2, 3].map((d) => { const b = R.bossDoDia(t0 + d * 86400_000); return `${b.key}/${b.premio}`; }).join(' ');
+        return L === 'groudon/tm rayquaza/mega rayquaza/tm groudon/tm' || L;
+      } finally { [CFG.bossRegiao, CFG.bossKey] = g; }
+    });
     await regra('boss: depois de reiniciar, sabe qual boss o jogo está repetindo (25/12 "mesmo no dia de ticket ele continuou no Rayquaza")', () => {
       const g = [M.emBoss, M.bossAuto, M.bossKeyAtual, M.bossAutoKey]; try {
         M.bossKeyAtual = null; M.bossAutoKey = null;
