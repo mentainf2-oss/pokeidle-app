@@ -172,10 +172,20 @@ window.__REGRAS_DO_JOGADOR = async function () {
       const r = [D({ bonus: 'captura', est: 3, n: [0, 0, 0] }, o, 15e6).cat, D({ bonus: 'spawn', est: 3, n: [1, 0, 0] }, ruim, 15e6).cat, D({ bonus: 'spawn', est: 1, n: [0, 0, 0] }, o, 15e6).cat, D({ bonus: 'spawn', est: 4, n: [0, 0, 0] }, o, 15e6).pk, D({ bonus: 'captura', est: 1, n: [0, 0, 0] }, o, 0).pk].join();
       return r === 'bonus,pokemon,estrelas,2,2' || r;
     });
-    await regra('XP Share: solta de quem terminou, põe em quem sobe, usa todos e deixa quem está subindo (25/12)', () => {
-      const F = R.planoXpShare, pk = (id, h, slot = null) => ({ id, nome: 'p' + id, level: 100, slot, heldItemId: h ? 70050 : null }), t = (x) => (x ? x.t.split('.')[1] + x.p.id : '-');
-      const r = [t(F([pk(1, 1), pk(2, 0)], 0, [{ pid: 2 }], [])), t(F([pk(1, 0), pk(2, 0)], 1, [{ pid: 2 }], [])), t(F([pk(2, 1), pk(3, 0)], 0, [{ pid: 3 }, { pid: 2 }], [])), t(F([pk(1, 1)], 0, [], [])), t(F([pk(5, 0, 1)], 1, [], [pk(5, 0, 1)])), t(F([pk(5, 1, 1), pk(3, 0)], 0, [{ pid: 3 }], [pk(5, 1, 1)])), t(F([pk(5, 1, 1)], 0, [], [pk(5, 1, 1)])), t(F([pk(2, 1), pk(3, 0)], 1, [{ pid: 2 }, { pid: 3 }], [])), t(F([pk(1, 0)], 0, [{ pid: 1 }], []))].join();
-      return r === 'remover1,equipar2,-,remover1,equipar5,remover5,-,equipar3,-' || r;
+    await regra('XP Share: só para revenda — solta de quem terminou ou é da equipe, põe em quem sobe, deixa quem está subindo (25/12)', () => {
+      const F = R.planoXpShare, pk = (id, h, slot = null) => ({ id, nome: 'p' + id, level: 100, slot, heldItemId: h ? 70050 : null }), t = (x) => (!x ? '-' : x.livre ? 'livre' : x.nada ? 'nada' : x.t.split('.')[1] + x.p.id);
+      const r = [t(F([pk(1, 1), pk(2, 0)], 0, [{ pid: 2 }])), t(F([pk(1, 0), pk(2, 0)], 1, [{ pid: 2 }])), t(F([pk(2, 1), pk(3, 0)], 0, [{ pid: 3 }, { pid: 2 }])), t(F([pk(5, 1, 1)], 0, [])), t(F([pk(5, 0, 1)], 1, [])), t(F([pk(2, 1), pk(3, 0)], 1, [{ pid: 2 }, { pid: 3 }])), t(F([pk(1, 0)], 0, [{ pid: 1 }]))].join();
+      return r === 'remover1,equipar2,-,remover5,livre,equipar3,nada' || r;
+    });
+    await regra('XP Share: nunca escolhe a equipe, a casa, o pokémon do jogador nem shiny solto que o app não comprou (25/12)', () => {
+      const g = [M.pokemons, E.pkDoJogador, E.postos, E.filaCasa, E.xpsAlvo, M.nivel]; try {
+        const b = { nota: 4, level: 100, slot: null, nome: 'Numel', ivs: {}, potencia: 1 }; M.nivel = 7800; E.pkDoJogador = { 902: 1 }; E.postos = { 'x:0': { pokemonId: 903 } }; E.filaCasa = []; E.xpsAlvo = { 906: { nv: 1000, em: Date.now() } };
+        M.pokemons = [{ ...b, id: 901, slot: 1 }, { ...b, id: 902 }, { ...b, id: 903 }, { ...b, id: 904, shiny: true }, { ...b, id: 905 }, { ...b, id: 906, shiny: true }];
+        const r = R.candidatosXpShare().map((c) => c.pid).join(); return r === '906,905' || r;
+      } finally { [M.pokemons, E.pkDoJogador, E.postos, E.filaCasa, E.xpsAlvo, M.nivel] = g; }
+    });
+    await regra('HRNF: shiny alto do jogador não vai à venda sozinho; nas alts e nos normais, segue vendendo (25/12)', () => {
+      const n = M.nick; try { M.nick = 'HRNF'; const a = R.shinyDoPvp({ id: 'zz1', shiny: true, level: 5000 }), b = R.shinyDoPvp({ id: 'zz1', shiny: false, level: 5000 }), c = R.shinyDoPvp({ id: 'zz1', shiny: true, level: 90 }); M.nick = 'Fernan'; const d = R.shinyDoPvp({ id: 'zz1', shiny: true, level: 5000 }); return (a && !b && !c && !d) || JSON.stringify([a, b, c, d]); } finally { M.nick = n; }
     });
     await regra('boss: Rayquaza em Tickets faz Groudon, nunca Kyogre; nos outros dias, Rayquaza (25/12)', () => {
       const g = [CFG.bossRegiao, CFG.bossKey]; try {

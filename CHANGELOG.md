@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.08 | 25/12/2026 | 🎒 **XP Share só para revender** ("use os xp share para revender pokemon"): sobe pokémon da Coleção até o nível que rende mais, evolui, solta e vende; nunca vai para a equipe. Na HRNF, sem ninguém para subir, compra um com lucro garantido. 🧹 Registros de anúncios que já saíram são limpos: pokémon presos na Coleção voltam à venda. |
 | 7.07 | 25/12/2026 | 🎯 **Prey automática nas alts** ("faça as prey das alts automaticamente"): roletada grátis, troca bônus sem XP, rola lista ruim e 1★ (até 15M por dia) e escolhe o que mais aumenta o XP/h; a hunt automática segue junto. 🎒 **XP Share sozinho** ("aprenda a utilizar os xp share que tem nas contas"): usa todos os da conta e troca de pokémon sem precisar ensinar. |
 | 7.07 | 25/12/2026 | 🧊 **Rayquaza em Tickets: faz Groudon** (o jogador: "nos dias que rayquaza for tickets coloque fazer groudon, que ainda os pokemons de gelo tem efetividade"). Antes escolhia o prêmio mais caro entre Groudon e Kyogre. |
 | 7.06 | 25/12/2026 | 👑 **No dia de Tickets sai do Rayquaza mesmo se o app reiniciar** (o jogador: "porque mesmo no dia de ticket ele continuou no Rayquaza"): o app não lia qual boss o jogo estava repetindo e, depois de reiniciar às 18:00, supunha que já era o do dia. Agora lê do jogo e troca. O registro também só mostra o resultado final de cada sorteio. |
