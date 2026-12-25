@@ -117,6 +117,19 @@ window.__REGRAS_DO_JOGADOR = async function () {
         M.torreTroca = 0; M.vidaPk = eq(100, 0); R.trocarNaTorre(); return (a === 2 && b === 0 && c === 2 && !env.length) || JSON.stringify({ a, b, c, env });
       } finally { [M.torre, M.torreTipos, M.vidaPk, M.activeId, M.ws, M.torreTroca] = g; }
     });
+    await regra('Abastecer: repõe só o marcado, quando está acabando, sem passar da reserva (25/12 "compra automática de poções, pokébola e revives nas 4 contas")', async () => {
+      const K = ['automation', 'bolas', 'itens', 'catBolas', 'itensLoja', 'itensNossos', 'gold', 'ws', 'ligado', 'nick', 'torre', 'torreFase'], g = K.map((k) => M[k]), eA = E.abast, gh = E.gastoHoje, env = []; try {
+        Object.assign(M, { torre: null, torreFase: null, nick: 'Fernan', ligado: true, automation: { autoBallSemParar: true, autoPotion: true, autoRevive: false, ballIds: [1, 4], potionIds: [204], reviveIds: [205] }, bolas: { 1: 50, 4: 400 }, itens: { 204: 9000, 205: 0 }, catBolas: [{ id: 1, nome: 'Poke Ball', priceGold: 10, compravel: true }, { id: 4, nome: 'Ultra Ball', priceGold: 100, compravel: true }], itensLoja: [{ id: 204, name: 'Ultimate Potion', category: 'heal', npcPrice: 1500 }, { id: 205, name: 'Revive', category: 'revive', npcPrice: 600 }], itensNossos: [] });
+        E.abast = undefined; E.gastoHoje = 0; CFG.simulacao = false; CFG.reservaCoins = 1000; M.gold = 1e9; CFG.mig699 = false; CFG.abastecer = undefined;
+        M.ws = { readyState: 1, send: (x) => { const m = JSON.parse(x); env.push(m); if (m.t === 'shop.buy' && m.kind === 'ball') M.bolas[m.id] += m.qty; } };
+        await R.cicloAbastecer(); const c = env.filter((x) => x.t === 'shop.buy'); if (c.length !== 1 || c[0].id !== 4 || c[0].qty !== 4550) return JSON.stringify(c);
+        env.length = 0; M.bolas = { 1: 0, 4: 0 }; E.abast.espera = {}; M.gold = 1050; await R.cicloAbastecer(); return !env.length || 'comprou com os Coins na reserva: ' + JSON.stringify(env);
+      } finally { K.forEach((k, i) => { M[k] = g[i]; }); E.abast = eA; E.gastoHoje = gh; }
+    });
+    await regra('Fada: compara no mesmo nível e só avisa quando aparece melhor (25/12 "analise todo dia o mercado para ver se aparece alguma melhor")', () => {
+      const ref = { at: 40394, nv: 7823 }, a = R.compararFada({ level: 3127 }, { spAtk: 20496 }, ref), b = R.compararFada({ level: 4011 }, { spAtk: 20413 }, ref); if (!a || Math.round(a.ganho * 100) !== 27 || b) return JSON.stringify({ a, b });
+      const g = M.gemas; try { M.gemas = 14000; const x = (id, xp, preco) => ({ id, principal: true, xpFalta: xp, preco, moeda: 'orb' }); return (R.novidadeFada([x(1, 100, 9000)], {}).length === 1 && !R.novidadeFada([x(2, 95, 9000)], { p: x(1, 100) }).length && !R.novidadeFada([x(3, 50, 34000)], { p: x(1, 100) }).length && R.novidadeFada([x(4, 50, 9000)], { p: x(1, 100) }).length === 1) || 'novidade errada'; } finally { M.gemas = g; }
+    });
     await regra('Boss Token em Coins também (08/12 "comprar os boss tokens por coins tá valendo muito mais a pena")', () => CFG.bossTokenMoeda === 'ambas' || CFG.bossTokenMoeda === 'gold' || `bossTokenMoeda = ${CFG.bossTokenMoeda}`);
     await regra('sem nível mínimo de venda: Nv 500 não é mais base (08/12)', () => (CFG.nivelMinVenda || 0) === 0 || `nivelMinVenda = ${CFG.nivelMinVenda}`);
     await regra('casas sobem até o Nv 2.000 (08/12 "suba para 2 mil")', () => (CFG.nivelMaxCasa || 0) >= 2000 || `nivelMaxCasa = ${CFG.nivelMaxCasa}`);
