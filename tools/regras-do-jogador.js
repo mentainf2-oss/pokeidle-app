@@ -151,6 +151,14 @@ window.__REGRAS_DO_JOGADOR = async function () {
       } finally { K.forEach((k, i) => { M[k] = g[i]; }); CFG.casas = c; E.postos = ps; CFG.simulacao = sim; }
     });
     await regra('chave de casa: a conta desconta a comissão e não conta Mítica (25/12 "se valer a pena comprar fragmentos de chave")', () => { const k = R.contaChave({ comum: 449, incomum: 1869, rara: 9400 }, 129); return (k && k.custo === 1290 && Math.round(k.vale) === 1062 && k.pct < -0.15) || JSON.stringify(k); });
+    await regra('upar caros: compra o 1º estágio e compara com a última forma no nível alto (25/12 "comprando no primeiro estágio e revendendo level mais alto")', () => {
+      const g = [M.base, M.baseOrb, M.evo, E.evoFalha, M._linhasC], em = Date.now() - 86400_000, v = (nome, nv, preco, n) => Array.from({ length: n }, () => ({ nome, nv, preco, em, moeda: 'gold' })); try {
+        M._linhasC = null; E.evoFalha = {}; M.baseOrb = []; M.evo = { Bagon: { para: 'Shelgon', nivel: 30, paraId: 372 }, Shelgon: { para: 'Salamence', nivel: 50, paraId: 373 }, Rattata: { para: 'Raticate', nivel: 20, paraId: 20 } };
+        M.base = [...v('Bagon', 100, 30e6, 20), ...v('Salamence', 1000, 500e6, 20), ...v('Rattata', 100, 25e6, 20), ...v('Raticate', 1000, 26e6, 20), ...v('Lixo', 100, 1e6, 300)];
+        const L = R.linhasCaras(5e9); if (L.length !== 1 || L[0].passos.join('>') !== 'Bagon>Shelgon>Salamence' || !(L[0].lucro > 350e6)) return JSON.stringify(L);
+        E.evoFalha = { Shelgon: Date.now() }; return R.linhasCaras(5e9).length === 0 || 'não tirou a linha que não evolui';
+      } finally { [M.base, M.baseOrb, M.evo, E.evoFalha, M._linhasC] = g; }
+    });
     await regra('Fada: compara no mesmo nível e só avisa quando aparece melhor (25/12 "analise todo dia o mercado para ver se aparece alguma melhor")', () => {
       const ref = { at: 40394, nv: 7823 }, a = R.compararFada({ level: 3127 }, { spAtk: 20496 }, ref), b = R.compararFada({ level: 4011 }, { spAtk: 20413 }, ref); if (!a || Math.round(a.ganho * 100) !== 27 || b) return JSON.stringify({ a, b });
       const g = M.gemas; try { M.gemas = 14000; const x = (id, xp, preco) => ({ id, principal: true, xpFalta: xp, preco, moeda: 'orb' }); return (R.novidadeFada([x(1, 100, 9000)], {}).length === 1 && !R.novidadeFada([x(2, 95, 9000)], { p: x(1, 100) }).length && !R.novidadeFada([x(3, 50, 34000)], { p: x(1, 100) }).length && R.novidadeFada([x(4, 50, 9000)], { p: x(1, 100) }).length === 1) || 'novidade errada'; } finally { M.gemas = g; }
