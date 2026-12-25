@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.03
+// @version      7.04
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.03';
+  const VERSAO_APP = '7.04';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -2669,7 +2669,7 @@
   // procura à venda o 1º estágio das melhores linhas e devolve o melhor anúncio, com as mesmas exigências de lucro da compra para as casas
   async function acharLinhaCara(xpH, gf) {
     if (CFG.linhasCaras === false) return null;
-    const L = linhasCaras(xpH).filter((x) => x.lucro >= CFG.casaLucroMin && !especieRuim(x.fim, false) && !(CFG.maxPorEspecie > 0 && x.passos.reduce((t, n) => t + emAndamento(n), 0) >= CFG.maxPorEspecie)).slice(0, 5); let melhor = null;
+    const L = linhasCaras(xpH).filter((x) => x.lucro >= CFG.casaLucroMin && !especieRuim(x.fim, false) && !estudoEvita(x.fim) && !(CFG.maxPorEspecie > 0 && x.passos.reduce((t, n) => t + emAndamento(n), 0) >= CFG.maxPorEspecie)).slice(0, 5); let melhor = null;
     const saldo = (M.gold ?? 0) - (CFG.reservaCoins || 0), maxP = Math.min(CFG.compraPrecoMax, saldo);
     for (const x of L) {
       const resp = await pedirM(listarPokemon({ busca: x.ini, ordem: 'baratos', semOutland: true, nivelMax: String(Math.min(x.L - 150, CFG.compraNivelMax)), precoMax: String(Math.max(1, Math.floor(maxP))) }), 'vitrine');
