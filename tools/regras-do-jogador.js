@@ -201,6 +201,15 @@ window.__REGRAS_DO_JOGADOR = async function () {
         const L = R.planoColecao(5e9), x = L[0]; return (L.length === 1 && x.p.id === 81 && x.fim === 'Zx2' && x.ganho > 200e6 && x.L >= 800 && x.L <= 1250) || JSON.stringify(L.map((y) => [y.p.id, y.fim, y.L, y.ganho]));
       } finally { [M.pokemons, M.evo, M.base, M.baseOrb, M.automation, E.postos, E.filaVenda, M._valCol, E.pkDoJogador, M._ixRef] = g; M._valCol = null; M._ixRef = null; }
     });
+    await regra('parado: aceita prejuízo só se a vaga pagar de volta em 3 dias (25/12 "se o prejuízo fizer a curto prazo o dinheiro voltar")', () => {
+      const n = M.nick; try { M.nick = 'HRNF'; const F = R.perdaDaVaga, V = { livres: 0, fila: 10, lucro: 60e6, giroDia: 0.5 }, r2 = (x) => Math.round(x * 1000) / 1000;
+        const r = [r2(F(100e6, 60, V)), r2(F(1000e6, 60, V)), r2(F(100e6, 200, V)), F(100e6, 30, V), F(100e6, 60, { ...V, livres: 1 }), F(100e6, 60, { ...V, fila: 1 }), F(100e6, 60, { ...V, lucro: -5e6 })]; M.nick = 'Fernan'; r.push(F(100e6, 60, V)); return r.join() === '0.15,0.045,0.3,0,0,0,0,0' || r.join(); } finally { M.nick = n; }
+    });
+    await regra('Lançar sem Parar sempre ligado, sem mexer no resto da automação (25/12)', () => {
+      const F = R.pacoteLancar, a = { autoBallSemParar: false, autoBallAteCapturar: true, ballIds: [4], potionIds: [7], autoPotion: true, hpLimiar: 0.3, prey: { x: 1 } }, p = F(a, { 4: 10 }, true);
+      const ok = p && p.t === 'auto.set' && p.autoBallSemParar === true && p.autoBallAteCapturar === false && p.ballIds.join() === '4' && p.potionIds.join() === '7' && p.hpLimiar === 0.3 && !('prey' in p);
+      const m = F({ autoBallSemParar: true, ballIds: [] }, { 3: 5, 9: 2 }, true); return (ok && m.ballIds.join() === '3' && F({ ...a, autoBallSemParar: true, autoBallAteCapturar: false }, {}, true) === null && F(a, { 4: 1 }, false) === null && F({ ballIds: [] }, { 9: 3 }, true) === null) || JSON.stringify([p, m]);
+    });
     await regra('boss: Rayquaza em Tickets faz Groudon, nunca Kyogre; nos outros dias, Rayquaza (25/12)', () => {
       const g = [CFG.bossRegiao, CFG.bossKey]; try {
         CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; const t0 = Date.parse('2026-12-25T21:30:00Z'), L = [0, 1, 2, 3].map((d) => { const b = R.bossDoDia(t0 + d * 86400_000); return `${b.key}/${b.premio}`; }).join(' ');
