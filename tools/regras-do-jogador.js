@@ -167,6 +167,13 @@ window.__REGRAS_DO_JOGADOR = async function () {
         if (!a || b || d) return JSON.stringify({ a, b, d }); return (R.lucroGarantido(3000, 1500) && !R.lucroGarantido(1800, 1500)) || 'garantia errada';
       } finally { [M.gemas, E.gemasHoje, E.shinyGasto, CFG.gemasAtivas, CFG.shinyCasaSempre, CFG.casaShiny, M.ws, E.gastosRecentes, E.disjuntorAte, E.pendentes, CFG.simulacao, CFG.claudeConfere] = g; for (const x of ['zs1', 'zs2', 'zs3']) M.agendados.delete(x); }
     });
+    await regra('boss: depois de reiniciar, sabe qual boss o jogo está repetindo (25/12 "mesmo no dia de ticket ele continuou no Rayquaza")', () => {
+      const g = [M.emBoss, M.bossAuto, M.bossKeyAtual, M.bossAutoKey]; try {
+        M.bossKeyAtual = null; M.bossAutoKey = null;
+        R.aplicarEstado({ boss: { auto: true, autoKey: 'rayquaza', arena: { key: 'rayquaza' } } }); const a = M.bossAutoKey === 'rayquaza' && M.bossKeyAtual === 'rayquaza' && M.emBoss;
+        R.aplicarEstado({ boss: { auto: false, autoKey: null, arena: null } }); return (a && M.bossAutoKey === null && !M.emBoss) || JSON.stringify([a, M.bossAutoKey, M.emBoss]);
+      } finally { [M.emBoss, M.bossAuto, M.bossKeyAtual, M.bossAutoKey] = g; }
+    });
     await regra('Fada: compara no mesmo nível e só avisa quando aparece melhor (25/12 "analise todo dia o mercado para ver se aparece alguma melhor")', () => {
       const ref = { at: 40394, nv: 7823 }, a = R.compararFada({ level: 3127 }, { spAtk: 20496 }, ref), b = R.compararFada({ level: 4011 }, { spAtk: 20413 }, ref); if (!a || Math.round(a.ganho * 100) !== 27 || b) return JSON.stringify({ a, b });
       const g = M.gemas; try { M.gemas = 14000; const x = (id, xp, preco) => ({ id, principal: true, xpFalta: xp, preco, moeda: 'orb' }); return (R.novidadeFada([x(1, 100, 9000)], {}).length === 1 && !R.novidadeFada([x(2, 95, 9000)], { p: x(1, 100) }).length && !R.novidadeFada([x(3, 50, 34000)], { p: x(1, 100) }).length && R.novidadeFada([x(4, 50, 9000)], { p: x(1, 100) }).length === 1) || 'novidade errada'; } finally { M.gemas = g; }
