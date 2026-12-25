@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.10 | 25/12/2026 | 🌱 **Estágios iniciais da Coleção vão primeiro** ("tenho muitos pokemons em estagio inicial que upando eles venderiam bem"): cada um vale pelo que a última forma vende de verdade; entram nas casas e no XP Share pelo lucro por hora, os 30 melhores não são vendidos crus, e a aba Casas mostra a lista. |
 | 7.09 | 25/12/2026 | 💐 Lilligant shiny da HRNF liberada para a venda ("pode vender a lilli"). Os outros shiny altos da HRNF seguem protegidos. |
 | 7.08 | 25/12/2026 | 🎒 **XP Share só para revender** ("use os xp share para revender pokemon"): sobe pokémon da Coleção até o nível que rende mais, evolui, solta e vende; nunca vai para a equipe. Na HRNF, sem ninguém para subir, compra um com lucro garantido. 🧹 Registros de anúncios que já saíram são limpos: pokémon presos na Coleção voltam à venda. |
 | 7.07 | 25/12/2026 | 🎯 **Prey automática nas alts** ("faça as prey das alts automaticamente"): roletada grátis, troca bônus sem XP, rola lista ruim e 1★ (até 15M por dia) e escolhe o que mais aumenta o XP/h; a hunt automática segue junto. 🎒 **XP Share sozinho** ("aprenda a utilizar os xp share que tem nas contas"): usa todos os da conta e troca de pokémon sem precisar ensinar. |

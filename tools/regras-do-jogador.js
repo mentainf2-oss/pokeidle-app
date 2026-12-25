@@ -193,6 +193,14 @@ window.__REGRAS_DO_JOGADOR = async function () {
         R.liberarLilli(); const r = Object.keys(E.liberadoVenda).join() + M.pokemons.map((p) => (R.shinyDoPvp(p) ? 1 : 0)).join(''); return r === '71011' || r;
       } finally { [M.nick, M.pokemons, E.liberadoVenda, M.activeId] = g; }
     });
+    await regra('Coleção: estágio inicial vale pelo que a última forma vende; Depot, equipe e shiny ficam fora (25/12 "tenho muitos pokémons em estágio inicial…")', () => {
+      const g = [M.pokemons, M.evo, M.base, M.baseOrb, M.automation, E.postos, E.filaVenda, M._valCol, E.pkDoJogador, M._ixRef]; try {
+        const ag = Date.now(), v = (nome, nv, preco) => ({ nome, nv, preco, nota: 3.6, pot: 1, iv: 100, em: ag - 3600e3, shiny: false });
+        M.evo = { Zx1: { para: 'Zx2', paraId: 2, nivel: 40 } }; M.base = [...Array.from({ length: 300 }, (_, i) => v('Outro', 100 + i, 30e6)), ...Array.from({ length: 12 }, () => v('Zx1', 100, 20e6)), ...Array.from({ length: 12 }, () => v('Zx2', 1000, 500e6))]; M.baseOrb = [];
+        const b = { nome: 'Zx1', level: 60, xp: 0, slot: null, nota: 3.6, quality: 1, potencia: 1, ivs: { a: 50, b: 50 } }; M.pokemons = [{ ...b, id: 81 }, { ...b, id: 82, slot: 1 }, { ...b, id: 83, shiny: true }, { ...b, id: 84 }]; M.automation = { pokemonTravado: [81, 82, 83] }; E.postos = {}; E.filaVenda = []; E.pkDoJogador = {}; M._valCol = null;
+        const L = R.planoColecao(5e9), x = L[0]; return (L.length === 1 && x.p.id === 81 && x.fim === 'Zx2' && x.ganho > 200e6 && x.L >= 800 && x.L <= 1250) || JSON.stringify(L.map((y) => [y.p.id, y.fim, y.L, y.ganho]));
+      } finally { [M.pokemons, M.evo, M.base, M.baseOrb, M.automation, E.postos, E.filaVenda, M._valCol, E.pkDoJogador, M._ixRef] = g; M._valCol = null; M._ixRef = null; }
+    });
     await regra('boss: Rayquaza em Tickets faz Groudon, nunca Kyogre; nos outros dias, Rayquaza (25/12)', () => {
       const g = [CFG.bossRegiao, CFG.bossKey]; try {
         CFG.bossRegiao = 'hoenn'; CFG.bossKey = 'rayquaza'; const t0 = Date.parse('2026-12-25T21:30:00Z'), L = [0, 1, 2, 3].map((d) => { const b = R.bossDoDia(t0 + d * 86400_000); return `${b.key}/${b.premio}`; }).join(' ');
