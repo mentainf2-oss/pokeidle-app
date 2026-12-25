@@ -1848,6 +1848,27 @@ contextBridge.executeInMainWorld({
       };
       return { ok: true, dia, hoje, rotacao: rotN, nome: T.nomeDaRotacao(rotN), dias, andares, times, nivelTime, ultimo, alvo, custoAlvo: alvo ? T.custoDaTorre(alvo) : null, tokens, drops, itens, regras, viradaEm: T.proximaViradaTorre(agora) };
     }
+    // 🗼 PokeIdle App (6.98): para cada andar de hoje, quanto cada pokémon da equipe bate (of) e apanha (df) pelo tipo — o app escolhe
+    // com isso quem entra em campo em cada andar da subida automática.
+    async function pveTorreTime(arg) {
+      const [T, Dd] = await torreMods(); const { map } = await catalogoNota();
+      if (!jogo.tabelaTipos) return { ok: false };
+      const rotN = T.rotacaoDaChave(T.chaveDoDiaTorre(Date.now())), R = (Dd.ROTACOES_TORRE || [])[rotN - 1], topo = Dd.ANDAR_100_TORRE || {};
+      if (!R) return { ok: false };
+      const nomeDe = (id) => ((map.get(Number(id)) || {}).name) || '', troca = (andar, id) => { const x = (Dd.TROCAS_UB_TORRE || []).find((y) => y.rotacao === rotN && y.andar === andar && y.de === nomeDe(id)); return x ? x.pokeId : id; };
+      const eq = ((arg && arg.ids) || []).map(Number).map((id) => [id, jogo.pks.get(id)]).filter(([, k]) => k && map.get(k.speciesId)).map(([id, k]) => { const def = tiposDe(map.get(k.speciesId)); return { id, def, atk: [...new Set([...def, k.el || k.tmElemental].filter(Boolean).map((t) => String(t).toUpperCase()))] }; });
+      const andares = {}, pesoChefe = (Number(T.MULT_HP_CHEFE) || 2) + 1;
+      for (let a = 1; a <= (T.TORRE_ANDARES || 100); a++) {
+        const tp = T.tipoDoAndar(a); let L;
+        if (tp === 'topo') L = [[topo.pokeId, 1]];
+        else if (tp === 'lendario') { const c = R.chefes[a] || {}; L = [...[c.lendario, c.segundo].filter((x) => x != null).map((x) => [troca(a, x), pesoChefe]), ...(c.acompanhantes || []).map((x) => [troca(a, x), 1])]; }
+        else L = ((R.andares[a] || {}).especies || []).map((x) => [x, 1]);
+        const esp = L.map(([id, p]) => ({ t: tiposDe(map.get(Number(id)) || {}), p })).filter((e) => e.t.length); if (!esp.length) continue;
+        const w = esp.reduce((s, e) => s + e.p, 0); andares[a] = {};
+        for (const k of eq) andares[a][k.id] = [esp.reduce((s, e) => s + torreX(k.atk, e.t) * e.p, 0) / w, esp.reduce((s, e) => s + torreX(e.t, k.def) * e.p, 0) / w];
+      }
+      return { ok: true, rotacao: rotN, andares };
+    }
     let modTab = null;
     const tabuleiro = () => (modTab || (modTab = import('/shared/pvp-tabuleiro.mjs').catch(() => null)));
 
@@ -2903,7 +2924,7 @@ contextBridge.executeInMainWorld({
         },
         // Aba PvE do app (só leitura).
         pve(o, arg) {
-          const f = o === 'nivel' ? async () => ({ L: Number(jogo.eu.level) || 0 }) : o === 'proximas' ? pveProximas : o === 'farm' ? pveFarm : o === 'bike' ? pveBike : o === 'evolucoes' ? () => pveEvolucoes(arg) : o === 'meus' ? pveMeus : o === 'buscar' ? () => pveBuscar(arg) : o === 'torre' ? () => pveTorre(arg || {}).then((r) => JSON.parse(JSON.stringify(r))) : o === 'casas' ? () => pveCasas(arg) : o === 'shiny' ? () => pveShiny(arg) : o === 'boss' ? () => pveBoss(arg) : o === 'outland' ? () => pveOutland(arg) : o === 'prey' ? pvePrey : o === 'topxp' ? async () => topXp(arg) : o === 'previsao' ? previsaoDados : o === 'bestiario' ? pveBestiario : o === 'mercado' ? () => (arg && typeof arg === 'object' ? pveMercado(arg.moeda, arg.dias, arg.valor) : pveMercado(arg)) : null;
+          const f = o === 'nivel' ? async () => ({ L: Number(jogo.eu.level) || 0 }) : o === 'proximas' ? pveProximas : o === 'torreTime' ? () => pveTorreTime(arg || {}).then((r) => JSON.parse(JSON.stringify(r))) : o === 'farm' ? pveFarm : o === 'bike' ? pveBike : o === 'evolucoes' ? () => pveEvolucoes(arg) : o === 'meus' ? pveMeus : o === 'buscar' ? () => pveBuscar(arg) : o === 'torre' ? () => pveTorre(arg || {}).then((r) => JSON.parse(JSON.stringify(r))) : o === 'casas' ? () => pveCasas(arg) : o === 'shiny' ? () => pveShiny(arg) : o === 'boss' ? () => pveBoss(arg) : o === 'outland' ? () => pveOutland(arg) : o === 'prey' ? pvePrey : o === 'topxp' ? async () => topXp(arg) : o === 'previsao' ? previsaoDados : o === 'bestiario' ? pveBestiario : o === 'mercado' ? () => (arg && typeof arg === 'object' ? pveMercado(arg.moeda, arg.dias, arg.valor) : pveMercado(arg)) : null;
           return f ? f().catch((e) => ({ erro: String(e && e.message || e) })) : null;
         },
         // Comércio: nota, stats e espécie da ficha de um anúncio (mesma conta da ficha do jogo).

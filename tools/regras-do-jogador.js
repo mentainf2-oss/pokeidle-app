@@ -103,9 +103,19 @@ window.__REGRAS_DO_JOGADOR = async function () {
         const es = env.filter((x) => x.t === 'torre.escolher').map((x) => x.opcao + (x.pokemonId || '')).join(); if (es !== 'dano,aoe1,cura') return 'escolhas: ' + es;
         R.eventoTorre({ k: 'torreFim', motivo: 'alvo', andarMax: 60, alvo: 60, resumo: { xp: 9e9, tempoMs: 30 * 60_000 } }); if (R.alvoTorre() !== 100) return 'bateu 60 e o próximo é ' + R.alvoTorre();
         env.length = 0; M.torreInfoEm = ag; passa(2500); passa(2500); if (env.some((x) => /^torre/.test(x.t))) return 'tentou entrar duas vezes no dia';
-        E.torre.hist.unshift({ motivo: 'derrota', andarMax: 62, alvo: 100 }); if (R.alvoTorre() !== 60) return 'caiu no 62 e o próximo é ' + R.alvoTorre();
+        E.torre.hist = [{ motivo: 'derrota', andarMax: 42, alvo: 60 }]; if (R.alvoTorre() !== 60) return 'caiu no 42 e o próximo é ' + R.alvoTorre(); E.torre.hist = [{ motivo: 'derrota', andarMax: 25, alvo: 60 }]; if (R.alvoTorre() !== 40) return 'caiu no 25 e o próximo é ' + R.alvoTorre();
         return R.nivelAndarTorre(60) === 7440 && R.nivelAndarTorre(99) === 19200 || 'nível do andar';
       } finally { Date.now = now; K.forEach((k, i) => { M[k] = g[i]; }); E.torre = eT; E.huntSlug = hs; }
+    });
+    await regra('Torre: entra quem tem vantagem de tipo e sai quem está quase caindo (25/12)', () => {
+      const g = [M.torre, M.torreTipos, M.vidaPk, M.activeId, M.ws, M.torreTroca], env = []; try {
+        M.ws = { readyState: 1, send: (x) => env.push(JSON.parse(x)) }; M.torreTroca = 0; M.torreTipos = { andares: { 38: { 1: [0.33, 0.33], 2: [2.5, 0.33], 3: [1, 1] }, 39: { 1: [2.5, 1], 2: [0.33, 2.5], 3: [1, 1] } } };
+        const eq = (a, b) => ({ 1: { hp: a, maxHp: 1000, slot: 0, level: 5600 }, 2: { hp: b, maxHp: 1000, slot: 1, level: 5000 }, 3: { hp: 0, maxHp: 1000, slot: 2, level: 7800 } });
+        M.vidaPk = eq(900, 900); M.activeId = 1; M.torre = { andar: 38, alvo: 60 }; R.trocarNaTorre(); const a = env.pop()?.pokemonId;
+        M.torreTroca = 0; M.activeId = 1; M.torre = { andar: 39, alvo: 60 }; R.trocarNaTorre(); const b = env.length;
+        M.vidaPk = eq(100, 900); R.trocarNaTorre(); const c = env.pop()?.pokemonId;
+        M.torreTroca = 0; M.vidaPk = eq(100, 0); R.trocarNaTorre(); return (a === 2 && b === 0 && c === 2 && !env.length) || JSON.stringify({ a, b, c, env });
+      } finally { [M.torre, M.torreTipos, M.vidaPk, M.activeId, M.ws, M.torreTroca] = g; }
     });
     await regra('Boss Token em Coins também (08/12 "comprar os boss tokens por coins tá valendo muito mais a pena")', () => CFG.bossTokenMoeda === 'ambas' || CFG.bossTokenMoeda === 'gold' || `bossTokenMoeda = ${CFG.bossTokenMoeda}`);
     await regra('sem nível mínimo de venda: Nv 500 não é mais base (08/12)', () => (CFG.nivelMinVenda || 0) === 0 || `nivelMinVenda = ${CFG.nivelMinVenda}`);

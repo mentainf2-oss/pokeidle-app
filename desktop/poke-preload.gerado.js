@@ -1848,6 +1848,27 @@ contextBridge.executeInMainWorld({
       };
       return { ok: true, dia, hoje, rotacao: rotN, nome: T.nomeDaRotacao(rotN), dias, andares, times, nivelTime, ultimo, alvo, custoAlvo: alvo ? T.custoDaTorre(alvo) : null, tokens, drops, itens, regras, viradaEm: T.proximaViradaTorre(agora) };
     }
+    // 🗼 PokeIdle App (6.98): para cada andar de hoje, quanto cada pokémon da equipe bate (of) e apanha (df) pelo tipo — o app escolhe
+    // com isso quem entra em campo em cada andar da subida automática.
+    async function pveTorreTime(arg) {
+      const [T, Dd] = await torreMods(); const { map } = await catalogoNota();
+      if (!jogo.tabelaTipos) return { ok: false };
+      const rotN = T.rotacaoDaChave(T.chaveDoDiaTorre(Date.now())), R = (Dd.ROTACOES_TORRE || [])[rotN - 1], topo = Dd.ANDAR_100_TORRE || {};
+      if (!R) return { ok: false };
+      const nomeDe = (id) => ((map.get(Number(id)) || {}).name) || '', troca = (andar, id) => { const x = (Dd.TROCAS_UB_TORRE || []).find((y) => y.rotacao === rotN && y.andar === andar && y.de === nomeDe(id)); return x ? x.pokeId : id; };
+      const eq = ((arg && arg.ids) || []).map(Number).map((id) => [id, jogo.pks.get(id)]).filter(([, k]) => k && map.get(k.speciesId)).map(([id, k]) => { const def = tiposDe(map.get(k.speciesId)); return { id, def, atk: [...new Set([...def, k.el || k.tmElemental].filter(Boolean).map((t) => String(t).toUpperCase()))] }; });
+      const andares = {}, pesoChefe = (Number(T.MULT_HP_CHEFE) || 2) + 1;
+      for (let a = 1; a <= (T.TORRE_ANDARES || 100); a++) {
+        const tp = T.tipoDoAndar(a); let L;
+        if (tp === 'topo') L = [[topo.pokeId, 1]];
+        else if (tp === 'lendario') { const c = R.chefes[a] || {}; L = [...[c.lendario, c.segundo].filter((x) => x != null).map((x) => [troca(a, x), pesoChefe]), ...(c.acompanhantes || []).map((x) => [troca(a, x), 1])]; }
+        else L = ((R.andares[a] || {}).especies || []).map((x) => [x, 1]);
+        const esp = L.map(([id, p]) => ({ t: tiposDe(map.get(Number(id)) || {}), p })).filter((e) => e.t.length); if (!esp.length) continue;
+        const w = esp.reduce((s, e) => s + e.p, 0); andares[a] = {};
+        for (const k of eq) andares[a][k.id] = [esp.reduce((s, e) => s + torreX(k.atk, e.t) * e.p, 0) / w, esp.reduce((s, e) => s + torreX(e.t, k.def) * e.p, 0) / w];
+      }
+      return { ok: true, rotacao: rotN, andares };
+    }
     let modTab = null;
     const tabuleiro = () => (modTab || (modTab = import('/shared/pvp-tabuleiro.mjs').catch(() => null)));
 
@@ -2903,7 +2924,7 @@ contextBridge.executeInMainWorld({
         },
         // Aba PvE do app (só leitura).
         pve(o, arg) {
-          const f = o === 'nivel' ? async () => ({ L: Number(jogo.eu.level) || 0 }) : o === 'proximas' ? pveProximas : o === 'farm' ? pveFarm : o === 'bike' ? pveBike : o === 'evolucoes' ? () => pveEvolucoes(arg) : o === 'meus' ? pveMeus : o === 'buscar' ? () => pveBuscar(arg) : o === 'torre' ? () => pveTorre(arg || {}).then((r) => JSON.parse(JSON.stringify(r))) : o === 'casas' ? () => pveCasas(arg) : o === 'shiny' ? () => pveShiny(arg) : o === 'boss' ? () => pveBoss(arg) : o === 'outland' ? () => pveOutland(arg) : o === 'prey' ? pvePrey : o === 'topxp' ? async () => topXp(arg) : o === 'previsao' ? previsaoDados : o === 'bestiario' ? pveBestiario : o === 'mercado' ? () => (arg && typeof arg === 'object' ? pveMercado(arg.moeda, arg.dias, arg.valor) : pveMercado(arg)) : null;
+          const f = o === 'nivel' ? async () => ({ L: Number(jogo.eu.level) || 0 }) : o === 'proximas' ? pveProximas : o === 'torreTime' ? () => pveTorreTime(arg || {}).then((r) => JSON.parse(JSON.stringify(r))) : o === 'farm' ? pveFarm : o === 'bike' ? pveBike : o === 'evolucoes' ? () => pveEvolucoes(arg) : o === 'meus' ? pveMeus : o === 'buscar' ? () => pveBuscar(arg) : o === 'torre' ? () => pveTorre(arg || {}).then((r) => JSON.parse(JSON.stringify(r))) : o === 'casas' ? () => pveCasas(arg) : o === 'shiny' ? () => pveShiny(arg) : o === 'boss' ? () => pveBoss(arg) : o === 'outland' ? () => pveOutland(arg) : o === 'prey' ? pvePrey : o === 'topxp' ? async () => topXp(arg) : o === 'previsao' ? previsaoDados : o === 'bestiario' ? pveBestiario : o === 'mercado' ? () => (arg && typeof arg === 'object' ? pveMercado(arg.moeda, arg.dias, arg.valor) : pveMercado(arg)) : null;
           return f ? f().catch((e) => ({ erro: String(e && e.message || e) })) : null;
         },
         // Comércio: nota, stats e espécie da ficha de um anúncio (mesma conta da ficha do jogo).
@@ -2956,7 +2977,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 6.97 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 6.98 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -2985,7 +3006,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      6.97
+// @version      6.98
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -3015,7 +3036,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '6.97';
+  const VERSAO_APP = '6.98';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -7302,7 +7323,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
    * normal"). Regras do próprio jogo (/shared/torre.mjs): 1 entrada por dia (renova 18:00), paga em Boss Token (andar 10 = 1 … 60 = 6, 100 =
    * 10), XP ×5 (chefe ×10), só entra pelo Centro, ninguém troca de equipe lá dentro, poção não cura; a cada andar limpo escolhe uma vantagem.
    *  - quando: assim que a entrada do dia abre (ou o app liga), antes do boss e da caça; não começa a menos de 90 min da virada;
-   *  - alvo: o 1º dia pelo nível da equipe; depois pelo que aprendeu — bateu o alvo, tenta o próximo; caiu, paga só até onde costuma chegar;
+   *  - alvo: o 1º dia pelo nível da equipe; depois pelo que aprendeu — bateu o alvo, tenta o próximo; caiu, paga até 10 andares acima de onde chegou;
    *  - vantagem: andar comum = +10% de dano com a equipe bem, −10% de dano recebido com menos de 60% de vida; chefe = AoE 3×3 com a equipe
    *    acima de 60% (acelera os 20–50 pokémon por andar), senão cura 15% de todos;
    *  - no fim volta para a hunt (o boss entra no ciclo seguinte, se valer). */
@@ -7314,7 +7335,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     const H = (E.torre?.hist || []).filter((x) => ['alvo', 'topo', 'derrota'].includes(x.motivo)).slice(0, 3);
     let andar;
     if (H.length && H[0].motivo !== 'derrota') andar = H[0].alvo + 1;                              // bateu o alvo: tenta o próximo
-    else if (H.length) andar = Math.max(...H.map((x) => x.andarMax || 1)) - 3;                     // caiu: até onde costuma chegar (3 andares de folga não pagam o alvo de cima)
+    else if (H.length) andar = Math.min(100, Math.max(...H.map((x) => x.andarMax || 1)) + 10);     // 6.98: caiu — alvo com folga de 10 andares: o XP mora no alto (1ª subida: andares 1–20 em 23 min deram ~1B dos 18,4B) e cada 10 andares custam só 1 token
     else { const nv = equipeTorre().map((k) => Number(k.level) || 0).sort((a, z) => z - a).slice(0, 3), med = nv.length ? nv.reduce((t, x) => t + x, 0) / nv.length : (M.nivel || 0); andar = 1; while (andar < 100 && nivelAndarTorre(andar + 1) <= med) andar++; andar -= 3; }
     return (TORRE_ALVOS.find(([a]) => a >= andar) || TORRE_ALVOS[TORRE_ALVOS.length - 1])[0];
   }
@@ -7324,6 +7345,23 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (tipo !== 'chefe') return null;
     const pode = equipe.filter((k) => k.hp > 0 && !aoe.includes(k.id)).sort((a, z) => (z.id === M.activeId) - (a.id === M.activeId) || (z.level || 0) - (a.level || 0))[0];
     return vida != null && vida >= 0.6 && pode ? { opcao: 'aoe', pokemonId: pode.id } : { opcao: 'cura' };
+  }
+  /* 🎯 6.98 (acompanhando a 1ª subida ao vivo): o jogo segue a ordem da equipe sem olhar o tipo — no andar 38 (água) o Glaceon e o Abomasnow já
+   * tinham caído e entrou o Vaporeon, que bate 1/3 em água; o ritmo caiu de ~35B para ~22B de XP/h. Agora, a cada andar, entra quem perde menos
+   * vida para limpar (apanha ÷ (bate × nível²)), e quem fica com menos de 15% sai de campo: em pé, ele ganha a cura dos próximos chefes. */
+  function melhorTorre(andar, equipe = equipeTorre(), tab = M.torreTipos?.andares) {
+    const emPe = equipe.filter((k) => k.hp > 0); if (!emPe.length) return null;
+    const inteiros = emPe.filter((k) => !(k.maxHp > 0) || k.hp / k.maxHp >= 0.15), L = inteiros.length ? inteiros : emPe;
+    const nota = (k) => { const [of, df] = tab?.[andar]?.[k.id] || [1, 1]; return Math.max(0.05, of) * Math.max(1, k.level || 1) ** 2 / Math.max(0.1, df); };
+    return L.map((k) => ({ ...k, nota: nota(k) })).sort((a, z) => z.nota - a.nota)[0];
+  }
+  function trocarNaTorre() {
+    const andar = Number(M.torre?.andar) || 0, ag = Date.now(), eq = equipeTorre(); if (!andar || M.torre.escolha || ag - (M.torreTroca || 0) < 8000) return;
+    const at = eq.find((k) => String(k.id) === String(M.activeId)), b = melhorTorre(andar, eq); if (!b || (at && String(at.id) === String(b.id))) return;
+    const [ofA, dfA] = M.torreTipos?.andares?.[andar]?.[at?.id] || [1, 1], notaA = at && at.hp > 0 ? ofA * (at.level || 1) ** 2 / Math.max(0.1, dfA) : 0, fraco = at && at.maxHp > 0 && at.hp / at.maxHp < 0.15;
+    if (at && at.hp > 0 && !fraco && b.nota < notaA * 1.25) return;                  // só troca quando vale mesmo
+    M.torreTroca = ag; enviar({ t: 'team.active', pokemonId: b.id, _torre: true });
+    log(`🗼 andar ${fmt(andar)}: ${b.nome || 'outro da equipe'} entra${at?.nome ? ` no lugar de ${at.nome}` : ''} (${fraco ? 'estava quase caindo' : at && at.hp > 0 ? 'vantagem de tipo' : 'o anterior caiu'})`);
   }
   function eventoTorre(e) {
     const T = (E.torre ||= { hist: [] });
@@ -7356,7 +7394,14 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (!M.ligado || CFG.simulacao || !torreLigada()) { if (M.torreFase) M.torreFase = null; return; }
     const T = (E.torre ||= { hist: [] }), ag = Date.now(), dia = chaveDia(ag), env = (o) => enviar({ ...o, _torre: true });
     if (M.torre) {                                                                   // lá dentro
+      try {   // 6.98: a janela "chefe da Torre derrotado" ficava na frente do jogo até alguém clicar: fecha sozinha depois de 8 s
+        const bl = PAGINA.document.getElementById('boss-loot'), on = bl && bl.dataset.torre === '1' && bl.getClientRects().length > 0;
+        if (!on) M.torreJan = null; else if (!M.torreJan) M.torreJan = ag; else if (ag - M.torreJan > 8000) { const b = [...bl.querySelectorAll('button')].find((x) => /^\s*(continuar|continue)\s*$/i.test(x.textContent || '') && x.getClientRects().length); M.torreJan = null; if (b) b.click(); }
+      } catch {}
       M.torreFase = null; T.atual ||= { dia, alvo: Number(M.torre.alvo) || 0, inicio: ag, andar: Number(M.torre.andar) || 1 }; T.feitoDia = T.atual.dia;
+      const api = PAGINA.__idleterinoMercado, ids = equipeTorre().map((k) => k.id), chT = dia + ':' + ids.join();
+      if (api?.pve && ids.length && M.torreTiposCh !== chT && ag - (M.torreTiposEm || 0) > 60_000) { M.torreTiposEm = ag; Promise.resolve(api.pve('torreTime', { ids })).then((r) => { if (r?.ok) { M.torreTipos = r; M.torreTiposCh = chT; } }).catch(() => {}); }
+      try { trocarNaTorre(); } catch (x) { console.warn('[PKApp] torre troca', x); }
       const esc = M.torre.escolha, ch = esc && `${M.torre.andar}:${esc.ate}`;
       if (esc && M.torreEsc !== ch) { const x = escolhaTorre(esc.tipo, M.torre.aoe || []); M.torreEsc = ch; if (x) { env({ t: 'torre.escolher', ...x }); if (esc.tipo === 'chefe') log(`🗼 depois do chefe do andar ${fmt(M.torre.andar)}: ${x.opcao === 'aoe' ? `AoE 3×3 para ${M.vidaPk?.[x.pokemonId]?.nome || 'o mais forte'}` : 'cura da equipe'}`); } }
       return;
@@ -9900,7 +9945,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
         real: E.real ? { em: E.real.em, d1: r24, d7: r7 } : null,
         revendas7: { n: rv.length, lucroC: rv.reduce((s2, x) => s2 + x.lucroC, 0) },
         boss: bd && { lutas: bd.lutas, vit: bd.vit, porHora: bd.porHora, drops: bd.drops, recebido: bd.recebido, pendente: bd.pendente, custo: bd.custo, lucro: bd.lucro },
-        emBoss: !!M.emBoss, bossAuto: !!M.bossAuto,
+        emBoss: !!M.emBoss, bossAuto: !!M.bossAuto, torre: M.torre || M.torreFase ? { andar: M.torre?.andar || 0, alvo: M.torre?.alvo || M.torreFase?.alvo || 0 } : null,
         casas: Object.values(E.postos || {}).filter(Boolean).map((p) => ({ nome: p.nome, nv: p.xp ? nivelDeXp(p.xp) : null, bot: !!p.bot, shiny: !!p.shiny })),
         api: (() => { try { const x = custoApiVsLucro(1); return { usd: x.usd, chamadas: x.chamadas, lucroG: x.lucroG, empate: x.empate }; } catch { return null; } })(),
         ideias: M.estudo?.ideias || [], auditoria: M.auditoria?.achados || [], log: M.log.slice(0, 25).map((l) => ({ t: l.t, msg: l.msg, tipo: l.tipo })),
@@ -9980,7 +10025,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, _regras: () => ({ cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarShinyParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, _regras: () => ({ melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));

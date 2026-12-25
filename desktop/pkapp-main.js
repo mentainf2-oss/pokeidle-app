@@ -316,5 +316,7 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
     try { await sincronizarBase(); } catch {}
     send('pkapp:estado', estado());
   }
-  return { tick };
+  // 🗼 6.98: conta subindo a Torre Eterna (leitura dos últimos 3 min) — reabrir ou atualizar agora derrubaria a conexão no meio da subida
+  const naTorre = (id) => [...resumos.entries()].some(([i, x]) => (id == null || i === id) && x.r && x.r.torre && Date.now() - x.em < 3 * 60_000);
+  return { tick, naTorre };
 };

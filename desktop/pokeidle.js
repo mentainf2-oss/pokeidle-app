@@ -559,6 +559,7 @@ module.exports = function createPokeIdle(ctx) {
         if (mb >= OTIM.fundoMb) motivo = `sozinho: ${mb} MB fora da tela`;
         else if (mb >= OTIM.velhaMb && agora - desde >= OTIM.fundoMs) motivo = `sozinho: 6 h aberta, ${mb} MB`;
       } else if (mb >= OTIM.telaMb && agora - (lastInput.get(a.id) || 0) >= OTIM.longeMs) motivo = `sozinho: ${mb} MB na tela, parada`;
+      if (motivo && trader && trader.naTorre && trader.naTorre(a.id)) continue;   // 🗼 PokeIdle App: não reabre no meio da Torre
       if (motivo) { reopen(a.id, motivo); return; }
     }
   }
@@ -1471,6 +1472,7 @@ module.exports = function createPokeIdle(ctx) {
     },
     // ⏱️ Desempenho (Ajustes): o processo de cada conta do PokeIdle, com o nome e o modo.
     processos: () => [...views].map(([id, v]) => { try { const a = account(id) || {}; const i = info.get(id) || {}; return { pid: v.webContents.getOSProcessId(), nome: i.nick && i.nick !== '—' ? i.nick : a.name, modo: a.mode || null }; } catch { return null; } }).filter(Boolean),
+    naTorre: () => { try { return !!(trader && trader.naTorre && trader.naTorre()); } catch { return false; } },
     setOptimizeEvery: (min) => { config.optimizeEvery = [0, 30, 60, 120, 300].includes(Number(min)) ? Number(min) : 0; saveConfig(); send('status', snapshot()); },
   };
   return api;

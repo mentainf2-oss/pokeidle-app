@@ -489,6 +489,7 @@ function setupAutoUpdate() {
   setInterval(() => {
     if (!pronta || !update || update.state !== 'ready') return;
     let ocioso = 0; try { ocioso = powerMonitor.getSystemIdleTime(); } catch {}
+    if (poke.naTorre && poke.naTorre()) return;   // 🗼 6.98: espera a subida da Torre Eterna acabar (o botão "Atualizar agora" continua valendo na hora)
     if (ocioso >= 120 || Date.now() - pronta > 30 * 60 * 1000) installUpdate();
   }, 30 * 1000);
   const check = () => { configurarFeed(); autoUpdater.checkForUpdates().catch(() => {}); };
