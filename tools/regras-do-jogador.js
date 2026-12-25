@@ -136,13 +136,21 @@ window.__REGRAS_DO_JOGADOR = async function () {
       } finally { K.forEach((k, i) => { M[k] = g[i]; }); E.tokIlim = eE.t; E.tokenPausaAte = eE.p; E.gemasHoje = eE.gh; E.gastosRecentes = eE.gr; E.disjuntorAte = eE.dj; E.pendentes = eE.pe; E.huntSlug = eE.hs; for (const x of ['zt1', 'zt2', 'zt3', 'zt4']) M.agendados.delete(x); }
     });
     await regra('boss: passa pelo Centro antes de entrar, mesmo saindo do combate (25/12, as 3 alts paradas com token)', async () => {
-      const K = ['ws', 'noCentro', 'emBoss', 'bossAuto', 'bossEntrouEm', 'ultLutaEm', 'ligado', 'torre', 'torreFase', 'bossTentarEm', 'bossPremioSerie', 'bossKeySerie'], g = K.map((k) => M[k]), ult = E.boss.ult, env = []; let n = 0; try {
+      const K = ['ws', 'noCentro', 'emBoss', 'bossAuto', 'bossEntrouEm', 'ultLutaEm', 'ligado', 'torre', 'torreFase', 'bossTentarEm', 'bossPremioSerie', 'bossKeySerie'], g = K.map((k) => M[k]), env = []; let n = 0; try {
         Object.assign(M, { torre: null, torreFase: null, ligado: true, noCentro: false, emBoss: false, bossAuto: false, bossEntrouEm: 0, ultLutaEm: 0 });
         M.ws = { readyState: 1, send: (x) => { const m = JSON.parse(x); env.push(m.t); if (m.t === 'centro.ir' && ++n >= 3) M.noCentro = true; if (m.t === 'boss.entrar' && M.noCentro) { M.noCentro = false; M.emBoss = true; M.bossEntrouEm = Date.now(); } } };
-        const ok = await R.entrarNoBoss('rayquaza'); E.boss.ult = Array(50).fill(0).map((_, i) => (i < 25 ? 1 : 0)); const tx = R.taxaVitoria();
-        return (ok && n === 3 && env.indexOf('boss.entrar') > env.lastIndexOf('centro.ir') && tx <= 0.5) || JSON.stringify({ ok, n, env, tx });
-      } finally { K.forEach((k, i) => { M[k] = g[i]; }); E.boss.ult = ult; }
+        const ok = await R.entrarNoBoss('rayquaza'); const v = [E.boss.lutas, E.boss.vitorias]; E.boss.lutas = 100; E.boss.vitorias = 50; const tx = R.taxaVitoria(); [E.boss.lutas, E.boss.vitorias] = v;
+        return (ok && n === 3 && env.indexOf('boss.entrar') > env.lastIndexOf('centro.ir') && tx === 1) || JSON.stringify({ ok, n, env, tx });
+      } finally { K.forEach((k, i) => { M[k] = g[i]; }); }
     });
+    await regra('casas das alts: o que está lá é do app, menos a equipe e o de farm; HRNF guarda os seus (25/12)', async () => {
+      const K = ['nick', 'nivel', 'pokemons', 'activeId', 'base', 'meus', 'meusEm', 'ws'], g = K.map((k) => M[k]), c = CFG.casas, ps = E.postos, sim = CFG.simulacao; try {
+        const roda = async (nick) => { Object.assign(M, { nick, nivel: 4294, activeId: 9, base: Array(300).fill({}), meus: [], meusEm: Date.now() + 1e6, ws: null, pokemons: [{ id: 1, nome: 'Gabite', level: 2214, xp: 1 }, { id: 2, nome: 'Garchomp', level: 1181, slot: 2, xp: 1 }, { id: 3, nome: 'Snorlax', level: 4080, xp: 1 }] });
+          CFG.simulacao = true; CFG.casas = [901, 902, 903]; CFG.casasOcupadas = 'manter'; CFG.mig702 = false; E.postos = Object.fromEntries([1, 2, 3].map((i) => [`90${i}:0`, { pokemonId: i, nome: M.pokemons[i - 1].nome, bot: false, xp: 1 }])); await R.cicloCasas(); return [1, 2, 3].map((i) => (E.postos[`90${i}:0`]?.bot ? 1 : 0)).join(''); };
+        const a = await roda('DragonLore'), b = await roda('HRNF'); return (a === '100' && b === '000') || JSON.stringify({ a, b });
+      } finally { K.forEach((k, i) => { M[k] = g[i]; }); CFG.casas = c; E.postos = ps; CFG.simulacao = sim; }
+    });
+    await regra('chave de casa: a conta desconta a comissão e não conta Mítica (25/12 "se valer a pena comprar fragmentos de chave")', () => { const k = R.contaChave({ comum: 449, incomum: 1869, rara: 9400 }, 129); return (k && k.custo === 1290 && Math.round(k.vale) === 1062 && k.pct < -0.15) || JSON.stringify(k); });
     await regra('Fada: compara no mesmo nível e só avisa quando aparece melhor (25/12 "analise todo dia o mercado para ver se aparece alguma melhor")', () => {
       const ref = { at: 40394, nv: 7823 }, a = R.compararFada({ level: 3127 }, { spAtk: 20496 }, ref), b = R.compararFada({ level: 4011 }, { spAtk: 20413 }, ref); if (!a || Math.round(a.ganho * 100) !== 27 || b) return JSON.stringify({ a, b });
       const g = M.gemas; try { M.gemas = 14000; const x = (id, xp, preco) => ({ id, principal: true, xpFalta: xp, preco, moeda: 'orb' }); return (R.novidadeFada([x(1, 100, 9000)], {}).length === 1 && !R.novidadeFada([x(2, 95, 9000)], { p: x(1, 100) }).length && !R.novidadeFada([x(3, 50, 34000)], { p: x(1, 100) }).length && R.novidadeFada([x(4, 50, 9000)], { p: x(1, 100) }).length === 1) || 'novidade errada'; } finally { M.gemas = g; }
