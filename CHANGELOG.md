@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.26 | 26/12/2026 | 🧾 **Compra em Coins nas alts por prova de lucro**, no lugar dos 40% de desconto: 5+ vendas parecidas dos últimos 7 dias e 15%+ de sobra no preço das mais baratas. Olha também os anúncios já liberados (sem sorteio) e vende direto, sem passar pela casa. |
 | 7.25 | 26/12/2026 | 👑 **Drops do boss parados na mochila**: o app agora lê o motivo da recusa e os minutos de espera que o jogo manda, e anuncia de novo na hora certa (o jogo aceita um anúncio por item por vez). 🧹 Compra pendente esquecida num reinício não ocupa mais vaga da vitrine. |
 | 7.24 | 26/12/2026 | 🔮 **Sniper de pokémon nas alts, em Coins e em Gemas** ("pode operar em gemas tbm se o lucro for garantido"): em Gemas só com 5+ vendas reais parecidas nos últimos 2, 4 ou 7 dias e 15%+ de sobra mesmo no preço das 25% mais baratas; até 500 🔮 por compra e 2.000 🔮 por dia, reserva de 1.000. Itens e regras em Gemas seguem desligados. 🕑 **Preços sempre pelas vendas mais recentes** ("o mercado vai mudando"): 2 dias; só se faltar venda, 4, 7 e 14. |
 | 7.23 | 26/12/2026 | 🪟 **Vaga da vitrine não fica vazia com fila esperando** ("se nao tiverem e dinheiro sendo perdido"): um pokémon que não dá para anunciar não segura mais os outros, e nenhuma vaga fica guardada para casa que ainda vai terminar. |
