@@ -65,5 +65,7 @@ jobs:
       - name: Publica a versão
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit "v${{ needs.versao.outputs.v }}" --repo "${{ github.repository }}" --draft=false --latest
+          MSG: ${{ github.event.head_commit.message }}
+        # as notas levam o título do commit: com [urgente] nele, o app instala na hora; sem, espera a madrugada
+        run: gh release edit "v${{ needs.versao.outputs.v }}" --repo "${{ github.repository }}" --notes "$(printf '%s' "$MSG" | head -1)" --draft=false --latest
 

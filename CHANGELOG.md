@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.28 | 26/12/2026 | 🩺 **Checagem automática das contas no topo do Painel**: vaga vazia com fila, drop parado, casa vazia ou sem ganhar XP, tokens fora do boss, hunt errada e jogo sem responder; tenta corrigir sozinho. 🌙 **Atualizações de madrugada** (4h–6h), para não reiniciar o app no meio do dia; só correção importante sai na hora. |
 | 7.27 | 26/12/2026 | 🏠 Reabrir o app não tira mais da casa quem ainda vai evoluir (2 Eevee da Fernan saíram no meio do caminho): sem a tabela de evoluções carregada, o app não decide. |
 | 7.26 | 26/12/2026 | 🧾 **Compra em Coins nas alts por prova de lucro**, no lugar dos 40% de desconto: 5+ vendas parecidas dos últimos 7 dias e 15%+ de sobra no preço das mais baratas. Olha também os anúncios já liberados (sem sorteio) e vende direto, sem passar pela casa. |
 | 7.25 | 26/12/2026 | 👑 **Drops do boss parados na mochila**: o app agora lê o motivo da recusa e os minutos de espera que o jogo manda, e anuncia de novo na hora certa (o jogo aceita um anúncio por item por vez). 🧹 Compra pendente esquecida num reinício não ocupa mais vaga da vitrine. |

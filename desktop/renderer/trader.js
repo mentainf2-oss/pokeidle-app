@@ -97,6 +97,21 @@ function pkFazendo(r) {
   if (r.emBoss || r.bossAuto) return r.bossNome ? `no boss · ${r.bossNome}` : 'no boss'; return r.hunt ? `caçando · ${r.hunt}` : 'caçando';
 }
 
+// 🩺 7.28: a checagem automática das contas, logo abaixo dos cartões
+let pkSaudeAberta = false;
+function pkSaude(contas) {
+  const C = contas.filter((x) => x.r && x.r.saude); if (!C.length) return null;
+  const linhas = [], infos = []; for (const x of C) for (const i of x.r.saude.itens || []) (i.nivel === 'erro' ? linhas : infos).push({ x, i });
+  for (const x of contas) if (x.r && !x.r.ligado) linhas.push({ x, i: { txt: 'O app está parado nesta conta' } });
+  const b = el('section', 'pk-saude' + (linhas.length ? ' ruim' : '')); b.setAttribute('aria-label', 'Checagem das contas');
+  const ha = (d) => { const m = Math.round((Date.now() - d) / 60000); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 2880 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dias`; };
+  const topo = el('div', 'pk-saude-t'); topo.append(el('i', 'pk-ponto ' + (linhas.length ? 'mal' : 'ok')), el('b', null, linhas.length ? `${linhas.length} ${linhas.length === 1 ? 'problema' : 'problemas'} agora` : `Tudo certo ${C.length > 1 ? `nas ${C.length} contas` : 'na conta'}`), el('small', null, `conferido ${ha(Math.min(...C.map((x) => x.r.saude.em)))}`));
+  if (infos.length) { const bt = el('button', 'ghost', pkSaudeAberta ? 'Ocultar observações' : `${infos.length} ${infos.length === 1 ? 'observação' : 'observações'}`); bt.type = 'button'; bt.setAttribute('aria-expanded', String(pkSaudeAberta)); bt.onclick = () => { pkSaudeAberta = !pkSaudeAberta; renderTrader(); }; topo.append(bt); }
+  b.append(topo);
+  for (const { x, i } of [...linhas, ...(pkSaudeAberta ? infos : [])]) { const l = el('div', 'pk-saude-l'); l.append(el('b', null, pkNome(x)), el('span', null, i.txt), el('small', null, [i.desde ? ha(i.desde) : '', i.tentou ? 'corrigindo sozinho' : ''].filter(Boolean).join(' · '))); b.append(l); }
+  return b;
+}
+
 // Uma página só, de uma conta por vez: as contas no topo; embaixo, a conta escolhida e as telas.
 let pkVez = 0;
 async function renderTrader(irTopo) {
@@ -126,6 +141,7 @@ async function renderTrader(irTopo) {
     contas.append(b);
   }
   root.append(contas);
+  { const f = pkSaude(s.contas); if (f) root.append(f); }
 
   if (!r) { root.append(emptyBox(pkNome(c), 'O app está entrando nesta conta. Se demorar, abra a conta na aba PokeIdle para ela logar.')); return; }
   const ctl = async (acao, valor, msg) => { pkEstado = await window.idle.invoke('poke:pkapp:controle', c.id, acao, valor); if (msg) toast(msg); renderTrader(); };

@@ -446,6 +446,13 @@ function installUpdate() {
   Promise.race([Promise.all(flush), new Promise((r) => setTimeout(r, 4000))]).finally(() => setImmediate(() => autoUpdater.quitAndInstall(true, true)));
   return true;
 }
+/* 🌙 26/12/2026 (o jogador aprovou): cada versão reinicia o app e isso interrompia teste de hunt, compras e casas no meio do dia. A versão nova espera a
+ * madrugada (4h–6h, PC sem uso há 5 min). Só a marcada [urgente] sai na hora, como antes. PC desligado de madrugada: depois de 36 h entra no primeiro
+ * momento sem uso (10 min). O botão "Atualizar agora" continua valendo a qualquer hora. */
+function podeInstalar({ urgente, hora, ocioso, esperaMs, torre }) {
+  if (torre) return false; if (urgente) return ocioso >= 120 || esperaMs > 30 * 60 * 1000;
+  return (hora >= 4 && hora < 6 && ocioso >= 300) || (esperaMs > 36 * 3600 * 1000 && ocioso >= 600);
+}
 function setupAutoUpdate() {
   if (!app.isPackaged) return;
   // Token só de leitura (aba Lucro → Ajustes do app): só é preciso se o repositório estiver privado.
@@ -474,23 +481,25 @@ function setupAutoUpdate() {
   autoUpdater.on('error', () => { if (update && update.state === 'downloading') setUpdate(null); });
   autoUpdater.on('update-available', (i) => {
     if (seg.skipped(i.version)) return;
+    if (update && update.version === i.version && (update.state === 'ready' || update.state === 'downloading')) return;   // já baixada: a conferência de 15 em 15 min não baixa de novo
     setUpdate({ state: 'downloading', version: i.version, percent: 0 });
     autoUpdater.downloadUpdate().catch(() => { if (update && update.state === 'downloading') setUpdate(null); });
   });
   autoUpdater.on('download-progress', (p) => { if (update) { update.percent = Math.round(p.percent || 0); send('app:state', appState()); } });
-  // Atualiza sozinho: instala quando o PC está sem uso há 2 min (ou no máximo 30 min depois de baixar). O app fecha e
+  // Atualiza sozinho de madrugada (podeInstalar, acima). O app fecha e
   // reabre em segundos e as contas voltam logadas; o jogo continua do ponto em que estava.
-  let pronta = 0;
+  let pronta = 0, urgente = false;
   autoUpdater.on('update-downloaded', (i) => {
     setUpdate({ state: 'ready', version: i.version });
-    pronta = Date.now();
-    notify('Atualização pronta', `O PokeIdle App ${i.version} vai se instalar sozinho em instantes (ou clique em "Atualizar agora" no Início).`, showMain);
+    if (!pronta) pronta = Date.now(); urgente = /\[urgente\]/i.test(JSON.stringify(i.releaseNotes || ''));
+    if (urgente) notify('Correção importante pronta', `O PokeIdle App ${i.version} vai se instalar sozinho em instantes.`, showMain);
+    else notify('Atualização pronta', `O PokeIdle App ${i.version} se instala sozinho de madrugada (ou clique em "Atualizar agora" no Início).`, showMain);
   });
   setInterval(() => {
     if (!pronta || !update || update.state !== 'ready') return;
     let ocioso = 0; try { ocioso = powerMonitor.getSystemIdleTime(); } catch {}
-    if (poke.naTorre && poke.naTorre()) return;   // 🗼 6.98: espera a subida da Torre Eterna acabar (o botão "Atualizar agora" continua valendo na hora)
-    if (ocioso >= 120 || Date.now() - pronta > 30 * 60 * 1000) installUpdate();
+    // 🗼 6.98: espera a subida da Torre Eterna acabar (o botão "Atualizar agora" continua valendo na hora)
+    if (podeInstalar({ urgente, hora: new Date().getHours(), ocioso, esperaMs: Date.now() - pronta, torre: !!(poke.naTorre && poke.naTorre()) })) installUpdate();
   }, 30 * 1000);
   const check = () => { configurarFeed(); autoUpdater.checkForUpdates().catch(() => {}); };
   check();

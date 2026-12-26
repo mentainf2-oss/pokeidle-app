@@ -1702,3 +1702,11 @@ select:hover, input[type=text]:hover, input[type=number]:hover { border-color: r
 .pk-pagina .pk-esp .kv { border: 0; padding: 0; }
 .pk-pagina .pk-mods { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
 .pk-tela > .card > .actions { justify-content: flex-start; }
+
+/* 🩺 7.28: checagem automática das contas, no topo do Painel */
+.pk-saude { border: 1px solid rgba(74, 222, 128, .22); background: rgba(74, 222, 128, .05); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; }
+.pk-saude.ruim { border-color: rgba(248, 113, 113, .4); background: rgba(248, 113, 113, .07); }
+.pk-saude-t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; } .pk-saude-t small { color: var(--muted, #9aa3b2); } .pk-saude-t button { margin-left: auto; padding: 4px 10px; font-size: 13px; }
+.pk-ponto.mal { background: #f87171; }
+.pk-saude-l { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 4px 12px; padding: 7px 0 0; font-size: 14px; } .pk-saude-l small { color: var(--muted, #9aa3b2); }
+@media (max-width: 700px) { .pk-saude-l { grid-template-columns: 1fr; gap: 1px; } }
