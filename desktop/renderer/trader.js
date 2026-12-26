@@ -4,6 +4,7 @@
 let pkEstado = null;
 let pkTab = (() => { try { return localStorage.getItem('pkTab') || 'hoje'; } catch { return 'hoje'; } })();
 let pkFarm = null, pkFarmConta = null, pkFarmCarregando = false;
+let pkFarmTent = 0;
 // ícones de traço (mesmo estilo da barra lateral)
 const PK_ICO = {
   hoje: '<path d="M4 14a8 8 0 0 1 16 0"/><path d="M12 14l4.2-4.2"/><path d="M3 18h18"/>',
@@ -606,6 +607,8 @@ async function pkFarmTela(root, s) {
   root.append(barra);
   if (!pkFarm && !pkFarmCarregando) { pkFarmCarregando = true; pkFarm = await window.idle.invoke('poke:pve', pkFarmConta, 'farm', null).catch(() => null); pkFarmCarregando = false; }
   const F = pkFarm;
+  if (F && F.pronto) pkFarmTent = 0;
+  else if (!pkFarmCarregando && (pkFarmTent = (pkFarmTent || 0) + 1) <= 10) setTimeout(() => { if (!pkFarm || !pkFarm.pronto) { pkFarm = null; if (root.isConnected) renderTrader(); } }, 8000);   // 7.18: conta ainda carregando: tenta de novo sozinho
   if (!F || !F.pronto) { root.append(emptyBox('Farm', 'A conta ainda não carregou as hunts e a tabela de tipos. Abra o jogo dela um instante e clique em Atualizar.')); return; }
   const nomeConta = pkNome(contas.find((c) => c.id === pkFarmConta));
   // resumo em uma linha

@@ -3023,7 +3023,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 7.17 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 7.18 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -3052,7 +3052,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.17
+// @version      7.18
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -3082,7 +3082,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.17';
+  const VERSAO_APP = '7.18';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -9207,8 +9207,17 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
   const grupoDe = (aba) => GRUPOS.find(([, , s]) => s.includes(aba)) || GRUPOS[0];
   const MOD_DO_GRUPO = { mercado: ['compras', 'sniperPk', 'sniperIt'], casas: ['casas'], boss: ['boss', 'prey'], claude: ['claude'] };
 
+  /* 7.18 (o jogador, 25/12: "por que a tela de negociação está quebrada assim"): a janela Amigos do jogo tira a largura da ALTURA da tela (92vh). Dentro do
+   * app a área do jogo é baixa e larga: a conversa ficava com ~170 px e o cartão do pokémon empurrava as mensagens e o campo de escrever para fora. */
+  const CSS_AMIGOS = `html:not(.mobile) .modal-caixa.quadrado[data-modal="amigos"]{width:min(94vw,900px)!important}
+@media (max-height:760px){html:not(.mobile) [data-modal="amigos"] .amigos-painel{overflow-y:auto;gap:6px;padding:8px}
+html:not(.mobile) [data-modal="amigos"] .com-oferta{flex-wrap:nowrap;gap:10px;padding:6px 10px}
+html:not(.mobile) [data-modal="amigos"] .com-oferta-arte{width:52px;height:52px}
+html:not(.mobile) [data-modal="amigos"] .com-oferta-bt{height:32px}
+html:not(.mobile) [data-modal="amigos"] .com-cab-ico{width:30px;height:30px;font-size:17px}
+html:not(.mobile) [data-modal="amigos"] .dm-composer{position:sticky;bottom:0}}`;
   function criarApp() {
-    const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
+    const st = document.createElement('style'); st.textContent = CSS + CSS_AMIGOS; document.head.appendChild(st);
     W = document.createElement('div'); W.id = 'pka';
     W.innerHTML = `
       <div class="pk-top"><div class="pk-logo">${ico('logo')}PokeIdle App</div><span id="pk-st" style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end"></span>
