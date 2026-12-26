@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.17 | 25/12/2026 | 🗺️ **Hunt nova também vale para quem tem golpe em área**: antes o app descartava toda hunt ainda não medida (a Fernan ficou no Garchomp com o Roserade a +137%); agora troca com 30%+ de ganho estimado e confere depois de medir. |
 | 7.16 | 25/12/2026 | 🗺️ **Hunt certa logo ao abrir o app**: sem o ranking pronto, tenta de novo em 1 min (antes 30), e confere se o jogo aceitou a troca. 👑 **Teto do Boss Token em Gemas automático nas alts** ("se valer comprar a 8, compre"): sobe e desce com o valor dos drops, sempre deixando lucro. |
 | 7.15 | 25/12/2026 | 🎯 **Prey das alts: até 100M por dia, só se valer a pena** ("pode gastar ate uns 100mi em cada se valer a pena"): antes de cada rolagem compara o preço com o ganho de XP esperado, contando chances, horas até as 18:00 e tempo no boss. |
 | 7.14 | 25/12/2026 | 🎟️ **Junta 100 tokens antes de entrar no boss** ("para nao ficar indo e voltando pra hunt"): luta até acabar e só volta com 100 de novo; na troca de boss das 18:00 segue com o que tem. ♾️ **Compra de token sem trava nas alts** ("tire trava de compra"): sem teto de estoque e sem parar por falta de luta; só o preço com lucro segura. |
