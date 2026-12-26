@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.16 | 25/12/2026 | 🗺️ **Hunt certa logo ao abrir o app**: sem o ranking pronto, tenta de novo em 1 min (antes 30), e confere se o jogo aceitou a troca. 👑 **Teto do Boss Token em Gemas automático nas alts** ("se valer comprar a 8, compre"): sobe e desce com o valor dos drops, sempre deixando lucro. |
 | 7.15 | 25/12/2026 | 🎯 **Prey das alts: até 100M por dia, só se valer a pena** ("pode gastar ate uns 100mi em cada se valer a pena"): antes de cada rolagem compara o preço com o ganho de XP esperado, contando chances, horas até as 18:00 e tempo no boss. |
 | 7.14 | 25/12/2026 | 🎟️ **Junta 100 tokens antes de entrar no boss** ("para nao ficar indo e voltando pra hunt"): luta até acabar e só volta com 100 de novo; na troca de boss das 18:00 segue com o que tem. ♾️ **Compra de token sem trava nas alts** ("tire trava de compra"): sem teto de estoque e sem parar por falta de luta; só o preço com lucro segura. |
 | 7.13 | 25/12/2026 | 🌋 **Hunt e Prey contam o dia sazonal** ("hoje é dia de terremoto e tem conta farmando no garchomp"): o XP/h medido em dias comuns não vale mais nas hunts afetadas pelo dia; a hunt é reavaliada na virada do dia e ao voltar do boss. 🎯 **Prey** ("pegou pokemon que nao sao melhores que a hunt, além de nao ter roletado nenhuma vez as estrelas"): só escolhe quem rende 5%+ que a melhor hunt, senão deixa sem escolher; com 1★ rola as estrelas; refaz as escolhas erradas de hoje. |

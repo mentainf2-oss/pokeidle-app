@@ -212,6 +212,9 @@ window.__REGRAS_DO_JOGADOR = async function () {
       const ok = p && p.t === 'auto.set' && p.autoBallSemParar === true && p.autoBallAteCapturar === false && p.ballIds.join() === '4' && p.potionIds.join() === '7' && p.hpLimiar === 0.3 && !('prey' in p);
       const m = F({ autoBallSemParar: true, ballIds: [] }, { 3: 5, 9: 2 }, true); return (ok && m.ballIds.join() === '3' && F({ ...a, autoBallSemParar: true, autoBallAteCapturar: false }, {}, true) === null && F(a, { 4: 1 }, false) === null && F({ ballIds: [] }, { 9: 3 }, true) === null) || JSON.stringify([p, m]);
     });
+    await regra('token: teto automático em Gemas acompanha os drops e deixa o lucro mínimo (25/12)', () => {
+      const g = [CFG.tokenPrecoMaxGemas, CFG.tokenAutoCompra]; try { CFG.tokenPrecoMaxGemas = 0; CFG.tokenAutoCompra = true; const e = R.evTokenGemas(), t = R.tetoDoJogador(70000, 'orb'); return !(e?.liq > 0) || t <= Math.max(0.0001, e.liq - (CFG.tokenLucroMinGemas ?? 2)) + 0.11 || `${t} ${e?.liq}`; } finally { [CFG.tokenPrecoMaxGemas, CFG.tokenAutoCompra] = g; }
+    });
     await regra('boss: junta 100 tokens antes de entrar; trocando de boss, segue com o que tem (25/12)', () => {
       const g = [CFG.bossTokensMin, M.bossSeguirEm, M.nick]; try { M.nick = 'Fernan'; CFG.bossTokensMin = 100; M.bossSeguirEm = 0; const a = R.tokensParaEntrar(); M.bossSeguirEm = Date.now(); const b = R.tokensParaEntrar(); return (a >= 100 && b < 20) || `${a} ${b}`; } finally { [CFG.bossTokensMin, M.bossSeguirEm, M.nick] = g; }
     });
