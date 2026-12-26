@@ -3023,7 +3023,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 7.23 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 7.24 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -3052,7 +3052,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.23
+// @version      7.24
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -3082,7 +3082,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.23';
+  const VERSAO_APP = '7.24';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4156,6 +4156,9 @@ contextBridge.executeInMainWorld({
   // preço justo: vendas comparáveis "limpas" dos fatores, depois aplicados os fatores deste pokémon
   // variação do mercado: se as vendas das últimas 48 h (5+) se afastaram mais de 15% da mediana de 14 dias, vale o preço recente
   // (evento de XP derrubando preço, espécie nova numa atualização, moda de uma hunt nova…)
+  /* 🕑 7.24 (o jogador, 26/12: "pegue sempre amostragens recentes porque o mercado vai mudando"): todo preço sai da janela mais curta que tenha vendas
+   * suficientes — 2 dias, senão 4, 7 e 14. Antes misturava 14 a 21 dias com o mesmo peso, e com o mercado caindo comprava pelo preço da semana passada. */
+  function recentes(L, min = 6, janelas = [2, 4, 7, 14]) { const ag = Date.now(); for (const d of janelas) { const r = L.filter((v) => ag - (v.em || 0) <= d * 86400_000); if (r.length >= min) return r; } return L.filter((v) => ag - (v.em || 0) <= janelas[janelas.length - 1] * 86400_000); }
   function baseComTendencia(comps, limpo) {
     const todos = mediana(comps.map(limpo)), rec = comps.filter((v) => Date.now() - (v.em || 0) < 48 * 3600_000);
     if (rec.length < 5 || !todos) return { base: todos, tend: null };
@@ -4192,13 +4195,13 @@ contextBridge.executeInMainWorld({
   function precoMercado0(nome, nv, nota, pot, iv, ix) {
     const alvo = fatores(nota, pot, iv);
     const limpo = (v) => v.preco / fatores(v.nota, v.pot, v.iv).total;
-    const comps = (ix.porNome.get(nome) || []).filter((v) => v.nv >= nv * 0.8 && v.nv <= nv * 1.25);
+    const compsT = (ix.porNome.get(nome) || []).filter((v) => v.nv >= nv * 0.8 && v.nv <= nv * 1.25), comps = recentes(compsT, 8);
     if (comps.length >= 3) {
       const { base, tend } = baseComTendencia(comps, limpo); let preco = base * alvo.total, como = 'espécie' + txtTend(tend);
       // 6.04 (pedido do jogador: "as vendas por Coins parecem estar com preço muito alto — vender mais rápido, mas num preço justo"):
       // o ajuste de nota/potência multiplicava demais (Scizor n4,17 P5 = ×4,2 → "justo" 966M). Teto: o que essa espécie vendeu DE VERDADE
       // com nota parecida (±0,35) e nível parecido nos últimos 21 dias — 3º quartil (10% acima, se tiver só 3–4 vendas)
-      const lim = Date.now() - 21 * 86400_000, sim = comps.filter((v) => v.em >= lim && (nota == null || v.nota == null || Math.abs(v.nota - nota) <= 0.35)).map((v) => v.preco).sort((a, z) => a - z);
+      const lim = Date.now() - 14 * 86400_000, sim = recentes(compsT.filter((v) => nota == null || v.nota == null || Math.abs(v.nota - nota) <= 0.35), 5).map((v) => v.preco).sort((a, z) => a - z);
       if (sim.length >= 3) { const p75 = sim[Math.min(sim.length - 1, Math.floor(0.75 * (sim.length - 1) + 0.5))], teto = sim.length >= 5 ? p75 : p75 * 1.1; if (preco > teto) { preco = teto; como += ` · teto ${sim.length} vendas reais`; } }
       else {   // nota acima de tudo que já vendeu: no máximo 25% acima da venda mais cara recente da espécie nesse nível
         const rec = comps.filter((v) => v.em >= lim).map((v) => v.preco);
@@ -4883,6 +4886,19 @@ contextBridge.executeInMainWorld({
   /* ✨ 7.05 (o jogador, 25/12: "para upar nas casas e revender utilize o método que gerar mais rentabilidade garantida, mesmo que seja comprando
    * shiny"): shiny para a casa vale mesmo com "Operar em Gemas" desligado, como o Boss Token — e só ele. Usa os limites que já existiam (Gemas por
    * dia, preço máximo do shiny e reserva), contando só os shiny: o token das alts estourava o limite do dia e nenhum shiny era comprado. */
+  /* 🔮 7.24 (o jogador, 26/12: "pode operar em gemas tbm se o lucro for garantido"): só o sniper de pokémon das alts compra em Gemas, sem ligar a chave
+   * geral (itens e regras seguem fora). Prova: 5+ vendas REAIS em Gemas da mesma espécie, parecidas, das mais recentes (2, 4 ou no máximo 7 dias), e mesmo saindo pelo preço das 25% mais
+   * baratas, já sem a comissão, sobra 15%+. Orçamento próprio: o mesmo limite por dia, por compra e a reserva de Gemas, sem misturar com o token. */
+  const snipeGemasOk = () => !!CFG.snipePkGemas && !!CFG.mod.sniperPk;
+  const snipeGemasHoje = () => { novoDia(); return E.snipeGasto?.dia === E.dia ? E.snipeGasto.total : 0; };
+  function provaGemas(precos, preco) {
+    if (!precos || precos.length < 5 || !(preco > 0)) return null; const L = [...precos].sort((a, z) => a - z), p25 = L[Math.floor((L.length - 1) * 0.25)], liq = liquidoVenda(p25, 'orb', 'pokemon');
+    return { p25, liq, n: L.length, ok: liq >= preco * 1.15 };
+  }
+  function vendasGemas(f) {
+    const nv = f.level || 0;
+    return recentes((M.baseOrb || []).filter((v) => v.nome === f.nome && !!v.shiny === !!f.shiny && (Number(v.pot) === 5) === (Number(f.potencia) === 5) && v.nv >= nv * 0.75 && v.nv <= nv * 1.25 && (f.nota == null || v.nota == null || Math.abs(v.nota - f.nota) <= 0.4)), 5, [2, 4, 7]).map((v) => v.preco);   // em Gemas, nada com mais de 7 dias prova lucro
+  }
   const shinyCasaOk = () => !!CFG.casaShiny && (CFG.gemasAtivas || !!CFG.shinyCasaSempre);
   const shinyGastoHoje = () => { novoDia(); return E.shinyGasto?.dia === E.dia ? E.shinyGasto.total : 0; };
   const shinyCasaPode = () => Math.min(CFG.casaShinyPrecoMax, CFG.gemasMaxPorDia - shinyGastoHoje(), (M.gemas ?? 0) - CFG.reservaGemas);
@@ -4890,6 +4906,7 @@ contextBridge.executeInMainWorld({
     novoDia();
     if (moeda === 'orb') {
       if (semDia === 'shinyCasa') return total <= Math.min(CFG.casaShinyPrecoMax, shinyCasaPode());   // 7.05: limite do dia e reserva próprios, sem contar os tokens
+      if (semDia === 'snipeGemas') return total <= Math.min(CFG.gemasMaxPorCompra, CFG.gemasMaxPorDia - snipeGemasHoje(), (M.gemas ?? 0) - CFG.reservaGemas);   // 7.24
       const token = semDia === 'token' || semDia === 'tokenIlim';   // 6.21: compra de Boss Token tem reserva própria (pedido do jogador: reserva 0, gastar tudo em token)
       if (!CFG.gemasAtivas && !(token && CFG.tokenGemasSempre)) return false;
       if (semDia === 'token') semDia = false; else if (semDia === 'tokenIlim') semDia = true;
@@ -4966,7 +4983,8 @@ contextBridge.executeInMainWorld({
      * parava as outras compras). Agora quem compra token em Gemas assim é a conta com token infinito; as outras nem tentam. */
     const tokGema = ehTokenOrb && CFG.tokenGemasSempre && CFG.tokenInfinito;
     const shGema = !!ctx.shinyCasa && a.moeda === 'orb' && shinyCasaOk();
-    if (a.moeda === 'orb' && !CFG.gemasAtivas && !tokGema && !shGema) return false;   // Gemas só com a chave de Gemas ligada (6.21: Boss Token liberado à parte)
+    const snGema = !!ctx.gemaCerta && a.moeda === 'orb' && ctx.tipo === 'pokemon' && snipeGemasOk();
+    if (a.moeda === 'orb' && !CFG.gemasAtivas && !tokGema && !shGema && !snGema) return false;   // Gemas só com a chave de Gemas ligada (6.21: Boss Token liberado à parte)
     if (ehIrma(a)) { avisoRaro('irma' + a.id, `👥 ${ctx.nome}: o anúncio é de outra conta sua — não compro`, 60); return false; }
     if (M.agendados.has(a.id)) return false;
     // 5.90: no app de PC, a primeira conta sua que pede o anúncio fica com ele — as irmãs não disputam o mesmo pokémon
@@ -4989,7 +5007,7 @@ contextBridge.executeInMainWorld({
     }
     const tetoSh = ctx.shinyCasa && moeda === 'orb' ? Math.max(CFG.gemasMaxPorCompra, CFG.casaShinyPrecoMax) : null;   // shiny p/ casa: teto por compra próprio
     const tokIlim = ctx.tipo === 'item' && Number(ctx.itemId ?? a.itemId) === ITEM.TOKEN && moeda === 'orb' && tokenIlimitadoAtivo();   // 6.11: token sem limite do dia
-    if (!cabeNoOrcamento(total, moeda, tetoSh, shGema ? 'shinyCasa' : ehTokenOrb ? (tokIlim ? 'tokenIlim' : 'token') : tokIlim)) { log(`orçamento: pulei ${ctx.nome} ${qtdM(qtd, a.preco, moeda)}${tetoSh && E.gemasHoje + total > CFG.gemasMaxPorDia ? ` (limite do dia ${fmt(CFG.gemasMaxPorDia)} 🔮, já ${fmt(E.gemasHoje)})` : ''}`); return false; }
+    if (!cabeNoOrcamento(total, moeda, tetoSh, shGema ? 'shinyCasa' : snGema ? 'snipeGemas' : ehTokenOrb ? (tokIlim ? 'tokenIlim' : 'token') : tokIlim)) { log(`orçamento: pulei ${ctx.nome} ${qtdM(qtd, a.preco, moeda)}${tetoSh && E.gemasHoje + total > CFG.gemasMaxPorDia ? ` (limite do dia ${fmt(CFG.gemasMaxPorDia)} 🔮, já ${fmt(E.gemasHoje)})` : ''}`); return false; }
     const tokInf = ehTokenOrb && tokenIlimitadoAtivo() && !!CFG.tokenInfinito;
     if (!CFG.simulacao && disjuntor(total, moeda, tetoSh, tokInf)) return false;
     const limiteClaude = moeda === 'orb' ? CFG.claudeAprovaAcimaGemas : CFG.claudeAprovaAcima;
@@ -5024,12 +5042,13 @@ contextBridge.executeInMainWorld({
     const regraQ = ctx.regraId && E.regras.find((x) => x.id === ctx.regraId);
     if (regraQ) { regraQ.reservadas = (regraQ.reservadas || 0) + qtd; persistir(); }   // conta já no agendamento: não passa da quantidade pedida
     const gasto = moeda === 'orb' ? 'gemasHoje' : 'gastoHoje';
+    if (snGema) E.snipeGasto = { dia: E.dia, total: snipeGemasHoje() + total };
     if (shGema) E.shinyGasto = { dia: E.dia, total: shinyGastoHoje() + total };
     E[gasto] += total; (E.gastosRecentes = E.gastosRecentes || []).push({ em: Date.now(), total, moeda, id: a.id, ...(tokInf ? { tok: true } : {}) }); persistir();   // reserva o orçamento já no agendamento
     log(`COMPRAR ${ctx.nome} ${qtdM(qtd, a.preco, moeda)}${ctx.motivo ? ' — ' + ctx.motivo : ''}${espera > 0 ? ` (libera em ${Math.ceil(espera / 1000)}s)` : ''}`, 'compra');
     (async () => {                                             // não trava o sniper enquanto espera a retenção
       if (espera > 0) await dormir(espera + 200 + Math.random() * 2300); // dentro da janela de 3 s do sorteio
-      if (moeda === 'orb' && !CFG.gemasAtivas && !tokGema && !shGema) { soltarDisjuntor(a.id); E[gasto] -= total; if (regraQ) regraQ.reservadas = Math.max(0, (regraQ.reservadas || 0) - qtd); persistir(); return; } // desligou Gemas no meio
+      if (moeda === 'orb' && !CFG.gemasAtivas && !tokGema && !shGema && !(snGema && snipeGemasOk())) { soltarDisjuntor(a.id); E[gasto] -= total; if (regraQ) regraQ.reservadas = Math.max(0, (regraQ.reservadas || 0) - qtd); persistir(); return; } // desligou Gemas no meio
       E.pendentes[a.id] = { ...ctx, qtd, preco: a.preco, em: Date.now(), nomeBase: a.ficha?.nome || String(ctx.nome || '').replace(/^✨/, '').replace(/ Nv .*$/, '') }; persistir();
       M.compraAppEm = Date.now();
       const saldoAntes = moeda === 'orb' ? M.gemas : M.gold;
@@ -5128,7 +5147,7 @@ contextBridge.executeInMainWorld({
     while (M.ligado) {
       if (CFG.mod.sniperPk || CFG.snipeExtremo) {
         try {
-          const moedaFiltro = CFG.snipePkMoeda === 'ambas' ? (CFG.gemasAtivas ? '' : 'gold') : (CFG.snipePkMoeda === 'orb' && !CFG.gemasAtivas ? null : CFG.snipePkMoeda);
+          const moedaFiltro = snipeGemasOk() ? '' : CFG.snipePkMoeda === 'ambas' ? (CFG.gemasAtivas ? '' : 'gold') : (CFG.snipePkMoeda === 'orb' && !CFG.gemasAtivas ? null : CFG.snipePkMoeda);
           const temRegra = E.regras.some((r) => r.ativa && r.tipo !== 'item' && (r.compradas || 0) < r.qtd);
           const vaga = CFG.snipeAutoPokemon ? vagasPk().paraSnipe + Math.max(0, CFG.filaMax - (E.filaVenda || []).length) : 0;
           /* 🎲 6.29 (pedido do jogador: "se uma compra for extremamente vantajosa, disputar sorteio com outras pessoas"): sem vaga na vitrine,
@@ -5251,15 +5270,17 @@ contextBridge.executeInMainWorld({
    * vende (Gyarados 111M → 78M, Electivire 55M → 33M). Além do preço calculado, a venda do meio (mediana) das vendas reais parecidas
    * (21 dias, nível −20%/+25%, nota ±0,5) tem que pagar a compra + 10%, já sem a comissão. */
   function medianaReal(nome, nv, nota) {
-    const lim = Date.now() - 21 * 86400_000, L = (indiceBase().porNome.get(nome) || []).filter((v) => v.em >= lim && v.nv >= nv * 0.8 && v.nv <= nv * 1.25 && (nota == null || v.nota == null || Math.abs(v.nota - nota) <= 0.5)).map((v) => v.preco);
+    const L = recentes((indiceBase().porNome.get(nome) || []).filter((v) => v.nv >= nv * 0.8 && v.nv <= nv * 1.25 && (nota == null || v.nota == null || Math.abs(v.nota - nota) <= 0.5)), 5).map((v) => v.preco);
     return L.length >= 5 ? { med: mediana(L), n: L.length } : null;
   }
   async function avaliarSnipePokemon(a) {
-    if (a.estado !== 'aberto' || !podeMoeda(a.moeda, CFG.snipePkMoeda)) return;
+    if (a.estado !== 'aberto' || !(podeMoeda(a.moeda, CFG.snipePkMoeda) || (a.moeda === 'orb' && snipeGemasOk()))) return;
     for (const r of E.regras) if (r.tipo !== 'item' && regraBate(r, a)) { M.snipeStats.oportunidades++; return comprar(a, { ...ctxDaRegra(r, a), motivo: 'sniper (lista)' }); }
     if (!CFG.snipeAutoPokemon && !M.soExtremo) return;
     const f = a.ficha || {};
     if (f.level < 50 && !f.shiny) return;
+    let prova = null;
+    if (a.moeda === 'orb') { prova = provaGemas(vendasGemas(f), a.preco); if (!prova?.ok || !aceitaMercado(f.nota, f.potencia, f.shiny, f.level)) return; }   // 🔮 7.24: em Gemas, só com lucro provado por vendas reais
     if (a.moeda === 'gold') { try { evoOportunidade(a, f); } catch {} }
     // abaixo do Nv 500 não vai direto para a vitrine: só compra se houver vaga nas casas para upar (fila de casa menor que o nº de casas)
     // 5.96: conta também as compras abaixo do Nv 500 dos últimos 10 min que ainda não chegaram à fila (a HrnFarm comprou 4 Snorlax Nv 100 no mesmo minuto para 3 casas)
@@ -5324,7 +5345,7 @@ contextBridge.executeInMainWorld({
     const logExtremo = () => { if (extremo && CFG.snipeExtremo) log(`🎲 ${f.shiny ? '✨' : ''}${f.nome} Nv ${fmt(f.level || 0)} a ${a.moeda === 'orb' ? fmt(a.preco) + ' 🔮' : curto(a.preco)}: ${Math.round(desc * 100)}% abaixo do justo, lucro ~${a.moeda === 'orb' ? fmt(Math.round(lucro)) + ' 🔮' : curto(lucro)} — extremamente vantajosa: entro no sorteio`, 'compra'); };   // 6.50: só depois que ESTA conta ficou com o anúncio (antes logava nas irmãs também, que depois desistiam pela reserva)
     if (a.preco <= ref.preco * (1 - CFG.snipeDescontoMin) && lucro >= lucroMin) {
       M.snipeStats.oportunidades++;
-      const okC = await comprar(a, { tipo: 'pokemon', pokemonId: f.id, nome: `${f.shiny ? '✨' : ''}${f.nome} Nv ${f.level} n${f.nota}`, nv: f.level, nota: f.nota, pot: f.potencia, iv: f.ivTotal, shiny: !!f.shiny, ficha: fichaMin(f), depois: 'revender', revenderPor: Math.round(venda), lucro, motivo: `${pve && pve.score >= 0.85 ? '⚡IV PvE ' + Math.round(pve.score * 100) + '% · ' : ''}sniper: ${Math.round((1 - a.preco / ref.preco) * 100)}% abaixo do justo ${curtoM(ref.preco, a.moeda)} (${ref.prc ? `precificador ${ref.prc.rapido}/${ref.prc.justo}/${ref.prc.esperar} 🔮, ${ref.prc.nFamilia} vendas da família` : `${textoFatores(ref.fatores, f.potencia)}; ${ref.n} vendas`})` });
+      const okC = await comprar(a, { tipo: 'pokemon', pokemonId: f.id, nome: `${f.shiny ? '✨' : ''}${f.nome} Nv ${f.level} n${f.nota}`, nv: f.level, nota: f.nota, pot: f.potencia, iv: f.ivTotal, shiny: !!f.shiny, ficha: fichaMin(f), depois: 'revender', gemaCerta: !!prova?.ok, revenderPor: Math.round(venda), lucro, motivo: `${prova ? `🔮 lucro provado: as ${prova.n} vendas reais em Gemas saíram por ${fmt(Math.round(prova.p25))}+ (sobra ${fmt(Math.round(prova.liq - a.preco))}) · ` : ''}${pve && pve.score >= 0.85 ? '⚡IV PvE ' + Math.round(pve.score * 100) + '% · ' : ''}sniper: ${Math.round((1 - a.preco / ref.preco) * 100)}% abaixo do justo ${curtoM(ref.preco, a.moeda)} (${ref.prc ? `precificador ${ref.prc.rapido}/${ref.prc.justo}/${ref.prc.esperar} 🔮, ${ref.prc.nFamilia} vendas da família` : `${textoFatores(ref.fatores, f.potencia)}; ${ref.n} vendas`})` });
       if (okC) logExtremo();
     }
   }
@@ -5645,7 +5666,7 @@ contextBridge.executeInMainWorld({
     const kc = `${B.length}|${(M.baseOrb || []).length}|${pks.length}`; if (M._valCol && (Date.now() - M._valCol.em < 2 * 60_000 || (M._valCol.k === kc && Date.now() - M._valCol.em < 10 * 60_000))) return M._valCol.v;
     const ix = indiceBase(), cb = cambioImplicito()?.taxa || 0, lim = Date.now() - 14 * 86400_000, orb = new Map();
     for (const v of M.baseOrb || []) { if (v.shiny || v.em < lim || v.pot >= 5 || v.tmAoe || v.tmElemental) continue; let a = orb.get(v.nome); if (!a) orb.set(v.nome, a = []); a.push(v); }
-    const perto = (a, L) => (a || []).filter((v) => v.nv >= L * 0.8 && v.nv <= L * 1.25), fut = new Map();
+    const perto = (a, L) => recentes((a || []).filter((v) => v.nv >= L * 0.8 && v.nv <= L * 1.25), 6), fut = new Map();
     const futuro = (nome) => { if (fut.has(nome)) return fut.get(nome); const c = cadeiaEvo(nome); let m = 0; for (const L of NVS_COL) { const g = perto(ix.porNome.get(c.fim), L), o = perto(orb.get(c.fim), L); if (g.length >= 4) m = Math.max(m, mediana(g.map((v) => v.preco))); if (o.length >= 4 && cb) m = Math.max(m, mediana(o.map((v) => v.preco)) * cb); } const r = { ...c, m }; fut.set(nome, r); return r; };
     const col = naColecao(), porEsp = new Map();
     for (const p of pks) { if (p.slot != null || p.starter || p.shiny || !p.ivs || (col && !col.has(String(p.id))) || (p.level || 1) > 1500 || (CFG.evitarOutland && ehOutland(p)) || !(futuro(p.nome).m > 0)) continue; let a = porEsp.get(p.nome); if (!a) porEsp.set(p.nome, a = []); a.push(p); }
@@ -5783,11 +5804,11 @@ contextBridge.executeInMainWorld({
       let fim = ini, nvEvo = 0, falha = false; const passos = [ini];
       for (let i = 0; i < 4; i++) { const e = M.evo[fim]; if (!e?.paraId || passos.includes(e.para)) break; if (Date.now() - (E.evoFalha?.[fim] || 0) < 7 * 86400_000) falha = true; nvEvo = Math.max(nvEvo, e.nivel); fim = e.para; passos.push(fim); }
       if (falha || passos.length < 2) continue;
-      const baixos = (G.get(ini) || []).filter((v) => v.nv < 200); if (baixos.length < 4) continue;
+      const baixos = recentes((G.get(ini) || []).filter((v) => v.nv < 200), 6); if (baixos.length < 4) continue;
       const compra = q(baixos, 0.5), g = G.get(fim) || [], o = Q.get(fim) || []; let melhor = null;
       for (const L of [600, 800, 1000, 1250, 1500, 2000]) {
         if (L < nvEvo || L > (CFG.nivelMaxCasa || 2000)) continue;
-        const f = (a) => a.filter((v) => v.nv >= L * 0.8 && v.nv <= L * 1.25), a = f(g), b = f(o), op = [];
+        const f = (a) => recentes(a.filter((v) => v.nv >= L * 0.8 && v.nv <= L * 1.25), 6), a = f(g), b = f(o), op = [];
         if (a.length >= 4) op.push({ moeda: 'gold', preco: q(a, 0.4), liq: q(a, 0.4) * (1 - COMISSAO), min: q(a, 0.25) * (1 - COMISSAO), n: a.length });
         if (b.length >= 4 && cb && CFG.venderEmGemas !== 'nunca') { const p = q(b, 0.4); op.push({ moeda: 'orb', preco: p, liq: liquidoVenda(p, 'orb', 'pokemon') * cb, min: liquidoVenda(q(b, 0.25), 'orb', 'pokemon') * cb, n: b.length }); }
         const m = op.sort((x, y) => y.min - x.min)[0]; if (!m || !(m.min > compra * 1.15)) continue;   // garantia: até nas vendas mais baratas (1º quartil) sobra 15%
@@ -8452,6 +8473,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     }
   }
   function migrar715() { if (CFG.mig715 || !M.nick) return; CFG.mig715 = true; if (!/^hrnf$/i.test(M.nick)) { CFG.preyGastoMaxDia = 100_000_000; E.prey.vistoEm = {}; persistir(); log('🎯 pedido seu: Prey pode gastar até 100M por dia nesta conta, só quando a rolagem se paga', 'ok'); } salvarCfg(); }
+  function migrar724() { if (CFG.mig724 || !M.nick) return; CFG.mig724 = true; if (!/^hrnf$/i.test(M.nick)) { CFG.mod.sniperPk = true; CFG.snipePkGemas = true; log('🎯 pedido seu: sniper de pokémon ligado nesta conta — em Coins e, com lucro provado por vendas reais, em Gemas', 'ok'); } salvarCfg(); }
   function migrar707() {
     if (CFG.mig707 || !M.nick) return; CFG.mig707 = true;
     if (!/^hrnf$/i.test(M.nick)) { CFG.mod.prey = true; CFG.preyRegioesAuto = true; log(`🎯 pedido seu: Prey automática nesta conta (até ${curto(CFG.preyGastoMaxDia)} por dia em rolagens)`, 'ok'); }
@@ -8819,7 +8841,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
         if (CFG.tokenAutoCompra && CFG.mod.boss && (!M.nivel || regiaoLiberada(CFG.bossRegiao))) await comprarTokens();   // 5.89: conta que ainda não alcança a região do boss não compra token (a DragonLore seguia comprando)   // token só para quem faz boss (a Hrmfarm, sem boss, ficava tentando comprar)
         if (CFG.mod.boss) await cicloBoss();
         else if (CFG.bossVenderDrops && DROPS_BOSS().some((id) => Number(M.itens?.[id]) > 0) && Date.now() - (M._dropsEm || 0) > 120_000) { M._dropsEm = Date.now(); await pedirM({ t: 'market.itens', elementos: [], categoria: '' }, 'itens'); await venderDropsBoss(); }   // 7.00: sem boss, o que cai na Torre continua indo à venda
-        migrar715(); if (CFG.mod.prey) await cicloPrey();
+        migrar724(); migrar715(); if (CFG.mod.prey) await cicloPrey();
         if (CFG.mod.claude) await cicloClaude();
         try { instalarFiltroPopups(); } catch {}
         try { aprenderRevendas(); } catch (err) { console.warn('[PKApp] aprender revendas', err); }
@@ -10643,7 +10665,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ proximoDaFila, aceitaMercado, mediaCasa, duvidasHunt, vencedorTeste, irParaHunt, escolherHunt, evTokenGemas, preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ recentes, provaGemas, proximoDaFila, aceitaMercado, mediaCasa, duvidasHunt, vencedorTeste, irParaHunt, escolherHunt, evTokenGemas, preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
