@@ -226,6 +226,10 @@ window.__REGRAS_DO_JOGADOR = async function () {
       const v = (...L) => R.vencedorTeste(L, 'a').slug, r = [d(h('b', 104, true)), d(h('c', 130, true)), d(h('e', 200, false)), d(h('f', 80, false)), d(h('g', 200, false, { riscoPct: 90 })), v({ slug: 'a', xp: 100 }, { slug: 'b', xp: 110 }), v({ slug: 'a', xp: 100 }, { slug: 'b', xp: 102 }), v({ slug: 'a', xp: 102 }, { slug: 'b', xp: 100, prey: true })].join();
       return r === 'b,,e,,,b,a,b' || r;
     });
+    await regra('mercado: nota abaixo de 3,5 não vai para a venda nem para as casas; shiny e P5 podem (regra do jogo, 26/12)', () => {
+      const A = R.aceitaMercado, r = [A(1.83, 1, false), A(3.5, 1, false), A(3.7, 1, false, 40), A(2, 5, false), A(2, 1, true, 20), A(null, 1, false)].map(Number).join(''); return r === '010111' || r;
+    });
+    await regra('casas: uma hora de boss não derruba a velocidade medida da casa', () => { const v = R.mediaCasa(1000, 0, 1); return (v > 850 && v < 900 && R.mediaCasa(1000, 0, 24) < 60) || v; });
     await regra('boss: junta 100 tokens antes de entrar; trocando de boss, segue com o que tem (25/12)', () => {
       const g = [CFG.bossTokensMin, M.bossSeguirEm, M.nick]; try { M.nick = 'Fernan'; CFG.bossTokensMin = 100; M.bossSeguirEm = 0; const a = R.tokensParaEntrar(); M.bossSeguirEm = Date.now(); const b = R.tokensParaEntrar(); return (a >= 100 && b < 20) || `${a} ${b}`; } finally { [CFG.bossTokensMin, M.bossSeguirEm, M.nick] = g; }
     });

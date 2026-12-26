@@ -3023,7 +3023,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 7.21 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 7.22 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -3052,7 +3052,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.21
+// @version      7.22
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -3082,7 +3082,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.21';
+  const VERSAO_APP = '7.22';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -4836,8 +4836,13 @@ contextBridge.executeInMainWorld({
     if (amostras.length) return mediana(amostras.map((p) => p.xpHora));
     return M.xpHoraBatalha ? M.xpHoraBatalha * pct / 100 : 904e6 * pct / 40;
   }
-  // mede XP/hora real das casas
-  setInterval(() => { for (const p of Object.values(E.postos)) { if (!p || p.xp == null) continue; const agora = Date.now(); if (p._t0 && agora - p._t0 > 600_000) { p.xpHora = (p.xp - p._x0) / ((agora - p._t0) / 3600_000); p._t0 = agora; p._x0 = p.xp; } else if (!p._t0) { p._t0 = agora; p._x0 = p.xp; } } }, 60_000);
+  // mede XP/hora real das casas. 7.22: média de ~8 h, não os últimos 10 min — no boss quase não entra XP, e logo depois dele o app achava a casa ~10×
+  // mais lenta e escolhia nível de venda baixo (a DragonLore planejava tudo para o Nv 600; "Umbreon: faltam 187 h")
+  const mediaCasa = (antes, agora, h, tau = 8) => { const a = 1 - Math.exp(-Math.max(0, h) / tau); return antes + (agora - antes) * a; };
+  setInterval(() => {
+    if (!E.casaMed722) { if (!(M.xpHoraBatalha > 0)) return; E.casaMed722 = true; for (const p of Object.values(E.postos)) if (p && p.pct) p.xpHora = M.xpHoraBatalha * p.pct / 100 * 0.8; }
+    for (const p of Object.values(E.postos)) { if (!p || p.xp == null) continue; const agora = Date.now(); if (p._t0 && agora - p._t0 > 600_000) { const h = (agora - p._t0) / 3600_000, v = (p.xp - p._x0) / h; if (v >= 0) p.xpHora = mediaCasa(p.xpHora > 0 ? p.xpHora : xpHoraCasa(p.pct || 25), v, h); p._t0 = agora; p._x0 = p.xp; } else if (!p._t0) { p._t0 = agora; p._x0 = p.xp; } }
+  }, 60_000);
 
   function painelShiny() {
     const R = PRC.resumoShiny();
@@ -5567,6 +5572,7 @@ contextBridge.executeInMainWorld({
         if (!pkA || pkA.slot != null || !p.nome || p.nome === '?') { E.postos[key] = { ...p, bot: false, adotado: false, naoAdotar: true }; persistir(); log(`🏠 casa ${cid}: desfiz a adoção de ${pkA?.nome || p.nome || 'pokémon'} — ${!pkA ? 'não está na sua coleção que o app vê' : pkA.slot != null ? 'está no seu time' : 'espécie desconhecida'}; não vendo`, 'erro'); continue; }
       }
       if (p?.naoAdotar && p.pokemonId) continue;
+      if (p?.bot && p.pokemonId && !p.naFila) { const g = (M.pokemons || []).find((x) => x.id === p.pokemonId); if (g && PRC.pronto() && !vendavelNoFim(g)) { p.naFila = true; persistir(); log(`🚷 casa ${cid}: ${g.nome} Nv ${g.level} tem nota ${Number(notaFinal(g)).toFixed(2)} e o mercado não aceita — a casa recebe outro`, 'ok'); } }   // 7.22
       if (p?.bot && !p.naFila && p.xp != null && nivelDeXp(p.xp) >= alvoDoPokemon(p, cid)) {
         { const pkE = (M.pokemons || []).find((x) => x.id === p.pokemonId); if (pkE && evoluirAntesDeVender(pkE, cid)) continue; }
         const nv = nivelDeXp(p.xp), fichaP = fichaDoPokemon(p.pokemonId) || p.ficha;
@@ -5615,7 +5621,7 @@ contextBridge.executeInMainWorld({
     const ocupados = new Set([...Object.keys(E.pkDoJogador || {}), ...Object.entries(E.casaFalhas || {}).filter(([, n]) => n > 2).map(([k]) => k), ...Object.values(E.postos).filter(Boolean).map((p) => p.pokemonId), ...M.meus.map((a) => a.pokemonId), ...Object.keys(E.anunciosPk || {}), M.activeId].filter((x) => x != null).map(String));
     const ivDe = (p) => Object.values(p.ivs || {}).reduce((x, y) => x + y, 0), maxC = CFG.nivelMaxCasa || 1000;
     // 🧊 6.90: só os 60 melhores da coleção (nota, potência, nível) passam pelo preço — 1.400 capturas iguais travavam a página
-    const cands = (M.pokemons || []).filter((p) => p.slot == null && !p.shiny && !p.heldItemId && !doXps(p.id) && !ocupados.has(String(p.id)) && !doJogador(p.id) && (p.level || 0) < maxC - 50 && !(CFG.evitarOutland && ehOutland(p)))
+    const cands = (M.pokemons || []).filter((p) => p.slot == null && !p.shiny && !p.heldItemId && !doXps(p.id) && !ocupados.has(String(p.id)) && !doJogador(p.id) && vendavelNoFim(p) && (p.level || 0) < maxC - 50 && !(CFG.evitarOutland && ehOutland(p)))
       .sort((a, z) => (z.nota || 0) - (a.nota || 0) || (z.potencia || 0) - (a.potencia || 0) || (z.level || 0) - (a.level || 0)).slice(0, 60)
       .map((p) => { const nv = p.level || 1, alvo = Math.min(maxC, nv + (CFG.passoReupar ?? 250)), a0 = precoMercado(p.nome, Math.max(50, nv), p.nota, p.potencia, ivDe(p)), a1 = precoMercado(p.nome, alvo, p.nota, p.potencia, ivDe(p)); return { p, alvo, ganho: (a1?.preco || 0) - (a0?.preco || 0), naFila: (E.filaVenda || []).some((x) => String(x.pokemonId) === String(p.id)) }; })
       .sort((a, z) => z.ganho - a.ganho || (a.p.level || 0) - (z.p.level || 0));
@@ -5645,7 +5651,7 @@ contextBridge.executeInMainWorld({
     for (const p of pks) { if (p.slot != null || p.starter || p.shiny || !p.ivs || (col && !col.has(String(p.id))) || (p.level || 1) > 1500 || (CFG.evitarOutland && ehOutland(p)) || !(futuro(p.nome).m > 0)) continue; let a = porEsp.get(p.nome); if (!a) porEsp.set(p.nome, a = []); a.push(p); }
     const top = [...porEsp.values()].flatMap((a) => a.sort((x, z) => (z.nota || 0) - (x.nota || 0) || (z.level || 0) - (x.level || 0)).slice(0, 5)).sort((x, z) => futuro(z.nome).m - futuro(x.nome).m).slice(0, 80), out = [];
     for (const p of top) {
-      const { fim, nv: nvEvo, passos } = futuro(p.nome), nF = notaFinal(p); if (nF == null || especieRuim(fim, false)) continue;
+      const { fim, nv: nvEvo, passos } = futuro(p.nome), nF = notaFinal(p); if (nF == null || !aceitaMercado(nF, p.potencia, p.shiny) || especieRuim(fim, false)) continue;
       const iv = Object.values(p.ivs).reduce((x, y) => x + y, 0), pot = p.potencia || 1, a0 = precoMercado(p.nome, Math.max(50, p.level || 1), p.nota, pot, iv), agora = (a0?.preco || 0) * (1 - COMISSAO), nivs = [];
       for (const L of NVS_COL) {
         if (L < nvEvo || L < (p.level || 1) + 50 || L > (CFG.nivelMaxCasa || 2000)) continue; let m = null;
@@ -6007,6 +6013,10 @@ contextBridge.executeInMainWorld({
     persistir();
   }
   /* --------- 🪟 vitrine: até 10 pokémon anunciados --------- */
+  /* 🚷 7.22: o Mercado da Comunidade só aceita pokémon Nv 50+ com nota 3,5+ (shiny e potência 5 escapam) — regra do jogo (shared/nota-pokemon.mjs). O app
+   * não sabia: anunciava Garchomp fraco sem parar na Fernan (o jogo recusava calado) e o plano da Coleção punha nota 1,8 para upar 20–70 h sem poder vender. */
+  const aceitaMercado = (nota, pot, shiny, nv = 50) => !!shiny || Number(pot) === 5 || ((nota == null || Number(nota) >= 3.5 - 1e-9) && (nv == null || nv >= 50));
+  const vendavelNoFim = (p) => !!p && aceitaMercado(notaFinal(p), p.potencia, p.shiny);
   const idPkAnuncio = (a) => a.pokemonId ?? a.ficha?.id ?? null;
   function pkAnunciados() {
     const reais = M.meus.filter((a) => a.tipo === 'pokemon').length;
@@ -6176,6 +6186,7 @@ contextBridge.executeInMainWorld({
       if (p.slot != null || ocupados.has(k) || p.heldItemId || p.starter || doXps(k)) { delete E.vistoSolto[k]; continue; }
       E.vistoSolto[k] = E.vistoSolto[k] || ag;
       if (shinyDoPvp(p)) continue;                                                 // 🛡️ 7.08
+      if (!vendavelNoFim(p)) continue;                                             // 🚷 7.22: o mercado do jogo não aceita
       if ((E.recusaPk[k]?.ate || 0) > ag) continue;                              // 🚫 6.93: o jogo não aceitou este anúncio há pouco
       const lv = livroAberto(p.id), c = compras.get(k);
       let custo = 0, moeda = 'gold', em = 0, origem = '', captura = false;
@@ -6956,6 +6967,7 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
   async function anunciarPokemon({ pokemonId, nome, nv, nota, pot, iv, shiny, custo, alvo, moeda = 'gold', fila = true, lucro, ficha, moedaCompra = 'gold', moedaForcada = null, deCasa = false, esperouCasa = false, barato = false }) {
     ficha = ficha || fichaDoPokemon(pokemonId);
     if (doJogador(pokemonId)) { E.filaVenda = (E.filaVenda || []).filter((x) => String(x.pokemonId) !== String(pokemonId)); return false; }   // 🙋 6.15
+    { const g = pkDe(pokemonId); if (g && !aceitaMercado(g.nota, g.potencia, g.shiny, g.level)) { E.filaVenda = (E.filaVenda || []).filter((x) => String(x.pokemonId) !== String(pokemonId)); persistir(); avisoRaro('naoAceita' + pokemonId, `🚷 ${g.nome} Nv ${g.level} (nota ${g.nota != null ? Number(g.nota).toFixed(2) : '?'}): o mercado do jogo só aceita nota 3,5+ e Nv 50+ — não anuncio`, 1440); return false; } }   // 7.22
     // 5.95: entrada da fila sem nome — pega da coleção; se o pokémon nem está mais na conta (vendido/solto), sai da fila em vez de avisar para sempre
     if (!nome || nome === '?' || nome === 'pokémon') { const pk = pkDe(pokemonId); nome = pk?.nome || ficha?.nome || nome; if (pk && !nv) nv = pk.level; }
     if ((!nome || nome === '?' || nome === 'pokémon') && (M.pokemons || []).length && !pkDe(pokemonId)) { E.filaVenda = (E.filaVenda || []).filter((x) => String(x.pokemonId) !== String(pokemonId)); persistir(); log(`🪟 tirei da fila o pokémon ${pokemonId}: não está mais na sua coleção`, 'info'); return false; }
@@ -10630,7 +10642,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ duvidasHunt, vencedorTeste, irParaHunt, escolherHunt, evTokenGemas, preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ aceitaMercado, mediaCasa, duvidasHunt, vencedorTeste, irParaHunt, escolherHunt, evTokenGemas, preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));
