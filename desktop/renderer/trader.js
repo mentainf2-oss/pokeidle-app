@@ -423,7 +423,7 @@ async function pkPatrimonio(root) {
     const r = x.r || {}, tr = el('tr');
     if (r.erro || r.total == null) { tr.append(el('td', null, x.nome || '?'), el('td', 'muted', r.erro || 'sem resposta')); tab.append(tr); continue; }
     tot.gemas += r.gemas; tot.coinsG += r.coinsG; tot.coins += r.coins; tot.pk += r.pk.g; tot.it += r.itens.g; tot.casas += r.casas.g; tot.total += r.total;
-    tr.append(el('td', null, r.nick || x.nome), el('td', null, g(r.gemas)), el('td', null, `${g(r.coinsG)} (${c(r.coins)})`), el('td', null, `${g(r.pk.g)} · ${r.pk.n} pokémon${r.pk.semPreco ? ` (${r.pk.semPreco} sem preço)` : ''}`), el('td', null, g(r.itens.g)), el('td', null, `${g(r.casas.g)} · ${r.casas.lista.length} casa(s)`), el('th', null, g(r.total)));
+    tr.append(el('td', null, r.nick || x.nome), el('td', null, g(r.gemas)), el('td', null, `${g(r.coinsG)} (${c(r.coins)})`), el('td', null, `${g(r.pk.g)} · ${r.pk.n} pokémon${r.pk.fora ? ` (${r.pk.fora} o mercado não aceita)` : ''}${r.pk.semPreco ? ` (${r.pk.semPreco} sem preço)` : ''}`), el('td', null, g(r.itens.g)), el('td', null, `${g(r.casas.g)} · ${r.casas.lista.length} casa(s)`), el('th', null, g(r.total)));
     tab.append(tr);
   }
   const trT = el('tr', 'pk-total'); trT.append(el('th', null, 'Total'), el('th', null, g(tot.gemas)), el('th', null, `${g(tot.coinsG)} (${c(tot.coins)})`), el('th', null, g(tot.pk)), el('th', null, g(tot.it)), el('th', null, g(tot.casas)), el('th', null, g(tot.total)));
@@ -434,18 +434,27 @@ async function pkPatrimonio(root) {
   const cs = lista.flatMap((x) => (x.r?.casas?.lista || []).map((p) => ({ ...p, conta: x.r?.nick || x.nome })));
   card.append(el('h2', 'section', 'Pokémon mais valiosos'));
   const t1 = el('table', 'pk-tab'); const h1 = el('tr'); for (const t of ['Pokémon', 'Conta', 'Onde', 'Vale (líquido)', 'Preço por']) h1.append(el('th', null, t)); t1.append(h1);
-  for (const p of pks) { const r = el('tr'); r.append(el('td', null, `${p.shiny ? '✨ ' : ''}${p.nome} Nv ${Number(p.nv || 0).toLocaleString('pt-BR')}`), el('td', null, p.conta), el('td', null, p.onde), el('td', null, g(p.g)), el('td', 'muted', p.como || 'sem preço')); t1.append(r); }
+  for (const p of pks) { const r = el('tr'); r.append(el('td', null, `${p.shiny ? '✨ ' : ''}${p.nome} Nv ${Number(p.nv || 0).toLocaleString('pt-BR')}${p.nota != null ? ` · nota ${Number(p.nota).toFixed(2).replace('.', ',')}` : ''}`), el('td', null, p.conta), el('td', null, p.onde), el('td', null, g(p.g)), el('td', 'muted', p.como || 'sem preço')); t1.append(r); }
   card.append(t1);
   card.append(el('h2', 'section', 'Itens mais valiosos'));
   const t2 = el('table', 'pk-tab'); const h2 = el('tr'); for (const t of ['Item', 'Conta', 'Qtd', 'Preço unitário', 'Vale (líquido)']) h2.append(el('th', null, t)); t2.append(h2);
-  for (const p of its) { const r = el('tr'); r.append(el('td', null, p.nome), el('td', null, p.conta), el('td', null, Number(p.q).toLocaleString('pt-BR')), el('td', null, g(p.u)), el('td', null, g(p.g))); t2.append(r); }
+  for (const p of its) { const r = el('tr'); r.append(el('td', null, p.nome), el('td', null, p.conta), el('td', null, Number(p.q).toLocaleString('pt-BR') + (p.vale != null && p.vale < p.q ? ` (contei ${Number(p.vale).toLocaleString('pt-BR')})` : '')), el('td', null, `${Number(p.u || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} 🔮`), el('td', null, g(p.g))); t2.append(r); }
   card.append(t2);
+  const fora = {}; for (const x of lista) for (const f of x.r?.itens?.fora || []) { const k = `${f.nome}|${f.motivo}`; (fora[k] ||= { ...f, q: 0 }).q += f.q; }
+  const F = Object.values(fora).sort((a, z) => a.motivo.localeCompare(z.motivo) || z.q - a.q);
+  if (F.length) {
+    const d = el('details'); d.append(el('summary', 'muted', `Fora da conta: ${F.length} itens que não dá para vender`));
+    const t = el('table', 'pk-tab'); const h = el('tr'); for (const x of ['Item', 'Quantidade', 'Por quê']) h.append(el('th', null, x)); t.append(h);
+    for (const f of F) { const r = el('tr'); r.append(el('td', null, f.nome), el('td', null, Number(f.q).toLocaleString('pt-BR')), el('td', 'muted', f.motivo)); t.append(r); }
+    d.append(t); card.append(d);
+  }
   card.append(el('h2', 'section', 'Casas'));
   const cont = {}; for (const x of cs) { const k = `${x.conta}|${x.rar}`; (cont[k] ||= { conta: x.conta, rar: x.rar, n: 0, g: 0 }); cont[k].n++; cont[k].g += x.g; }
   const t3 = el('table', 'pk-tab'); const h3 = el('tr'); for (const t of ['Conta', 'Raridade', 'Quantas', 'Vale (líquido)']) h3.append(el('th', null, t)); t3.append(h3);
   for (const o of Object.values(cont)) { const r = el('tr'); r.append(el('td', null, o.conta), el('td', null, o.rar), el('td', null, String(o.n)), el('td', null, g(o.g))); t3.append(r); }
   card.append(t3);
-  card.append(el('div', 'muted', 'Tudo já sem a comissão de 15% (o que entraria vendendo). Coins pelo câmbio de hoje; pokémon pelo preço de mercado da espécie no nível dele (shiny pelas vendas de shiny); itens pelo menor anúncio em Gemas ou a média de 7 dias; casas: Comum 920, Incomum 2.600, Rara 12.296 (média de 7 dias), Mítica 62.000. É uma estimativa: vender tudo de uma vez derrubaria os preços.'));
+  const PC = lista.find((x) => x.r?.casas?.precos)?.r.casas.precos || {}, nC = { comum: 'Comum', incomum: 'Incomum', rara: 'Rara', mitica: 'Mítica', lendaria: 'Lendária' };
+  card.append(el('div', 'muted', `Tudo já sem a comissão. Cada pokémon vale o que pagar mais entre Coins e Gemas, pela nota, IV, potência e nível dele, com as vendas mais recentes; na vitrine, no máximo o preço anunciado. Itens pela média de 7 dias, ajustada pelo menor anúncio, e só até a quantidade que o mercado compra em 7 dias. Casas hoje: ${Object.entries(PC).filter(([, v]) => v > 0).map(([k, v]) => `${nC[k] || k} ${g(v)}`).join(', ') || 'sem preço'}. É uma estimativa: vender tudo de uma vez derrubaria os preços.`));
 }
 
 async function pkRelBoss(root, c) {

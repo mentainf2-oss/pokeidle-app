@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.29 | 26/12/2026 | 💼 **Patrimônio refeito** ("medindo alguns preços muito barato, além de estar contando as stones como gema"): pedras, itens presos à conta, itens que o mercado não aceita e itens sem venda em 7 dias saem da soma e aparecem à parte. Pokémon vale o maior entre Coins e Gemas pela ficha dele (nota, IV, potência, nível); já vendido e nota abaixo de 3,5 não contam. Casas pelo preço de hoje. |
 | 7.28 | 26/12/2026 | 🩺 **Checagem automática das contas no topo do Painel**: vaga vazia com fila, drop parado, casa vazia ou sem ganhar XP, tokens fora do boss, hunt errada e jogo sem responder; tenta corrigir sozinho. 🌙 **Atualizações de madrugada** (4h–6h), para não reiniciar o app no meio do dia; só correção importante sai na hora. |
 | 7.27 | 26/12/2026 | 🏠 Reabrir o app não tira mais da casa quem ainda vai evoluir (2 Eevee da Fernan saíram no meio do caminho): sem a tabela de evoluções carregada, o app não decide. |
 | 7.26 | 26/12/2026 | 🧾 **Compra em Coins nas alts por prova de lucro**, no lugar dos 40% de desconto: 5+ vendas parecidas dos últimos 7 dias e 15%+ de sobra no preço das mais baratas. Olha também os anúncios já liberados (sem sorteio) e vende direto, sem passar pela casa. |
