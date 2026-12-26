@@ -1648,12 +1648,15 @@ contextBridge.executeInMainWorld({
         itens[id] = { id: Number(id), nome: nome || c.nome || `#${id}`, icone: c.icone || null, ...p, preco: ref, taxaPct: ref != null ? taxaMercadoPct(ref, moeda) : null };
         return itens[id];
       };
+      // 7.32: o prêmio dos três bosses de cada região roda todo dia às 18:00; o jogo manda na entrada a lista fixa (a do dia zero). Usa a de AGORA.
+      const rot = await import('/shared/bosses-lendarios.mjs').catch(() => null), agora = Date.now(), dropsDe = new Map(jogo.bosses.map((b) => [b.key, b.drops || []]));
+      const dropsHoje = (b) => { try { const L = rot.BOSSES_POR_REGIAO, eu = L.find((x) => x.key === b.key); if (!eu) return b.drops || []; const p = rot.premioDoBossNoInstante(eu.posicao, agora), dono = L.find((x) => x.regiao === eu.regiao && x.premio === p); return dropsDe.get(dono && dono.key) || b.drops || []; } catch { return b.drops || []; } };
       const bosses = jogo.bosses.map((b) => {
         const ent = b.entrada || {};
         const tok = ent.itemId != null ? item(ent.itemId, ent.nome) : null;
         const custo = tok && tok.preco != null ? tok.preco * (Number(ent.qtd) || 1) : null;
         let ev = 0, falta = !tok || tok.preco == null;
-        const drops = (b.drops || []).map((d) => {
+        const drops = dropsHoje(b).map((d) => {
           const it = item(d.itemId, d.nome);
           const chance = Number(d.chance) || 0, qtd = Number(d.qtd) || 1;
           const liq = it.preco != null ? it.preco * (1 - (it.taxaPct || 0) / 100) : null;

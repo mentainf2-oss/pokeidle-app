@@ -1648,12 +1648,15 @@ contextBridge.executeInMainWorld({
         itens[id] = { id: Number(id), nome: nome || c.nome || `#${id}`, icone: c.icone || null, ...p, preco: ref, taxaPct: ref != null ? taxaMercadoPct(ref, moeda) : null };
         return itens[id];
       };
+      // 7.32: o prêmio dos três bosses de cada região roda todo dia às 18:00; o jogo manda na entrada a lista fixa (a do dia zero). Usa a de AGORA.
+      const rot = await import('/shared/bosses-lendarios.mjs').catch(() => null), agora = Date.now(), dropsDe = new Map(jogo.bosses.map((b) => [b.key, b.drops || []]));
+      const dropsHoje = (b) => { try { const L = rot.BOSSES_POR_REGIAO, eu = L.find((x) => x.key === b.key); if (!eu) return b.drops || []; const p = rot.premioDoBossNoInstante(eu.posicao, agora), dono = L.find((x) => x.regiao === eu.regiao && x.premio === p); return dropsDe.get(dono && dono.key) || b.drops || []; } catch { return b.drops || []; } };
       const bosses = jogo.bosses.map((b) => {
         const ent = b.entrada || {};
         const tok = ent.itemId != null ? item(ent.itemId, ent.nome) : null;
         const custo = tok && tok.preco != null ? tok.preco * (Number(ent.qtd) || 1) : null;
         let ev = 0, falta = !tok || tok.preco == null;
-        const drops = (b.drops || []).map((d) => {
+        const drops = dropsHoje(b).map((d) => {
           const it = item(d.itemId, d.nome);
           const chance = Number(d.chance) || 0, qtd = Number(d.qtd) || 1;
           const liq = it.preco != null ? it.preco * (1 - (it.taxaPct || 0) / 100) : null;
@@ -3023,7 +3026,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 7.31 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 7.32 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -3052,7 +3055,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.31
+// @version      7.32
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -3082,7 +3085,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.31';
+  const VERSAO_APP = '7.32';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {

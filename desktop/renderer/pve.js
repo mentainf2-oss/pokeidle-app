@@ -757,7 +757,7 @@ async function pveBossTela(box) {
 
   // ---- 2) QUAL BOSS COMPENSA ----
   const c2 = el('div', 'card');
-  c2.append(el('div', 'ext-sec', '👹 Qual boss compensa (média por luta, preços de agora)'));
+  c2.append(el('div', 'ext-sec', '👹 Qual boss compensa hoje (média por luta, preços de agora; o prêmio troca às 18:00)'));
   c2.append(el('div', 'sub up-lead', `Por luta: o que cada drop rende em média (chance do jogo × preço de agora no Market, já sem a taxa) menos o custo do token. É a média de muitas lutas — numa sessão curta a sorte pesa muito. ${r.L ? `Seu treinador: Nv ${fmt(r.L)}.` : ''}`));
   const lista = el('div', 'cand-list');
   const ord = bosses.slice().sort((a, z) => (z.liberado - a.liberado) || ((z.lucroLuta ?? -Infinity) - (a.lucroLuta ?? -Infinity)));
