@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.31 | 26/12/2026 | 💥 **AoE e Z-Move contam no Patrimônio** ("não está contando os AoE e o Z-Move que os pokémon têm"): cada um vale 10 fragmentos pelo preço de agora, e a tela mostra quanto. Na hora de vender, o limite pelas vendas da espécie também soma esse valor: antes podia anunciar barato um pokémon com AoE. |
 | 7.30 | 26/12/2026 | ⏱️ **Lucro por hora de cada fonte** (Análise → Lucro por hora): boss, casas, sniper e itens, nas 4 contas, em 7 dias. O boss conta só a hora lutando, porque tira a conta da hunt. |
 | 7.29 | 26/12/2026 | 💼 **Patrimônio refeito** ("medindo alguns preços muito barato, além de estar contando as stones como gema"): pedras, itens presos à conta, itens que o mercado não aceita e itens sem venda em 7 dias saem da soma e aparecem à parte. Pokémon vale o maior entre Coins e Gemas pela ficha dele (nota, IV, potência, nível); já vendido e nota abaixo de 3,5 não contam. Casas pelo preço de hoje. |
 | 7.28 | 26/12/2026 | 🩺 **Checagem automática das contas no topo do Painel**: vaga vazia com fila, drop parado, casa vazia ou sem ganhar XP, tokens fora do boss, hunt errada e jogo sem responder; tenta corrigir sozinho. 🌙 **Atualizações de madrugada** (4h–6h), para não reiniciar o app no meio do dia; só correção importante sai na hora. |

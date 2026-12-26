@@ -455,7 +455,7 @@ async function pkPatrimonio(root) {
   const cs = lista.flatMap((x) => (x.r?.casas?.lista || []).map((p) => ({ ...p, conta: x.r?.nick || x.nome })));
   card.append(el('h2', 'section', 'Pokémon mais valiosos'));
   const t1 = el('table', 'pk-tab'); const h1 = el('tr'); for (const t of ['Pokémon', 'Conta', 'Onde', 'Vale (líquido)', 'Preço por']) h1.append(el('th', null, t)); t1.append(h1);
-  for (const p of pks) { const r = el('tr'); r.append(el('td', null, `${p.shiny ? '✨ ' : ''}${p.nome} Nv ${Number(p.nv || 0).toLocaleString('pt-BR')}${p.nota != null ? ` · nota ${Number(p.nota).toFixed(2).replace('.', ',')}` : ''}`), el('td', null, p.conta), el('td', null, p.onde), el('td', null, g(p.g)), el('td', 'muted', p.como || 'sem preço')); t1.append(r); }
+  for (const p of pks) { const r = el('tr'); r.append(el('td', null, `${p.shiny ? '✨ ' : ''}${p.nome} Nv ${Number(p.nv || 0).toLocaleString('pt-BR')}${p.nota != null ? ` · nota ${Number(p.nota).toFixed(2).replace('.', ',')}` : ''}`), el('td', null, p.conta), el('td', null, p.onde), el('td', null, g(p.g)), el('td', 'muted', `${p.como || 'sem preço'}${p.aoe || p.z ? ` · inclui ${[p.aoe ? `AoE ${g(p.aoe)}` : '', p.z ? `Z-Move ${g(p.z)}` : ''].filter(Boolean).join(' e ')}` : ''}`)); t1.append(r); }
   card.append(t1);
   card.append(el('h2', 'section', 'Itens mais valiosos'));
   const t2 = el('table', 'pk-tab'); const h2 = el('tr'); for (const t of ['Item', 'Conta', 'Qtd', 'Preço unitário', 'Vale (líquido)']) h2.append(el('th', null, t)); t2.append(h2);
@@ -475,7 +475,7 @@ async function pkPatrimonio(root) {
   for (const o of Object.values(cont)) { const r = el('tr'); r.append(el('td', null, o.conta), el('td', null, o.rar), el('td', null, String(o.n)), el('td', null, g(o.g))); t3.append(r); }
   card.append(t3);
   const PC = lista.find((x) => x.r?.casas?.precos)?.r.casas.precos || {}, nC = { comum: 'Comum', incomum: 'Incomum', rara: 'Rara', mitica: 'Mítica', lendaria: 'Lendária' };
-  card.append(el('div', 'muted', `Tudo já sem a comissão. Cada pokémon vale o que pagar mais entre Coins e Gemas, pela nota, IV, potência e nível dele, com as vendas mais recentes; na vitrine, no máximo o preço anunciado. Itens pela média de 7 dias, ajustada pelo menor anúncio, e só até a quantidade que o mercado compra em 7 dias. Casas hoje: ${Object.entries(PC).filter(([, v]) => v > 0).map(([k, v]) => `${nC[k] || k} ${g(v)}`).join(', ') || 'sem preço'}. É uma estimativa: vender tudo de uma vez derrubaria os preços.`));
+  card.append(el('div', 'muted', `Tudo já sem a comissão. Cada pokémon vale o que pagar mais entre Coins e Gemas, pela nota, IV, potência e nível dele, com as vendas mais recentes, mais o AoE e o Z-Move que ele tem (10 fragmentos cada); na vitrine, no máximo o preço anunciado. Itens pela média de 7 dias, ajustada pelo menor anúncio, e só até a quantidade que o mercado compra em 7 dias. Casas hoje: ${Object.entries(PC).filter(([, v]) => v > 0).map(([k, v]) => `${nC[k] || k} ${g(v)}`).join(', ') || 'sem preço'}. É uma estimativa: vender tudo de uma vez derrubaria os preços.`));
 }
 
 async function pkRelBoss(root, c) {
