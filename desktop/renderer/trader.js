@@ -76,7 +76,7 @@ const PK_GRUPOS = [
   ['casasA', 'Casas', 'casasA', [['e:casas', 'Casas']]],
   ['boss', 'Boss', 'bossA', [['e:boss', 'Esta conta'], ['bossTodas', 'As 4 contas'], ['e:bossVendas', 'Vendas dos drops'], ['e:bossMerc', 'Preços do mercado']]],
   ['farm', 'Farm', 'farm', [['farm', 'Pokémon e hunts'], ['e:prey', 'Prey']]],
-  ['analise', 'Análise', 'analise', [['e:analise', 'Mercado'], ['especies', 'Espécies'], ['e:estudo', 'Estudo'], ['e:avaliar', 'Avaliar um pokémon'], ['e:investir', 'Investir'], ['patrimonio', 'Patrimônio']]],
+  ['analise', 'Análise', 'analise', [['e:analise', 'Mercado'], ['especies', 'Espécies'], ['e:estudo', 'Estudo'], ['e:avaliar', 'Avaliar um pokémon'], ['e:investir', 'Investir'], ['fontes', 'Lucro por hora'], ['patrimonio', 'Patrimônio']]],
   ['historico', 'Histórico', 'decisoes', [['decisoes', 'Decisões'], ['parecer', 'Parecer do dia'], ['e:inicio', 'Registro completo']]],
   ['controle', 'Ajustes', 'controle', [['controle', 'Conta e app'], ['e:config', 'Ajustes finos'], ['e:claude', 'Claude']]],
 ];
@@ -202,6 +202,7 @@ async function renderTrader(irTopo) {
   else if (tela === 'mercado') await pkMercado(corpo, s, c);
   else if (tela === 'bossTodas') await pkBossTodas(corpo);
   else if (tela === 'patrimonio') await pkPatrimonio(corpo);
+  else if (tela === 'fontes') await pkFontes(corpo);
   else if (tela === 'especies') await pkEstudoEsp(corpo, c);
   else if (tela === 'farm') await pkFarmTela(corpo, s);
   else if (tela === 'controle') await pkControle(corpo, s, c);
@@ -406,6 +407,26 @@ async function pkBossTodas(root) {
   } else box.append(el('div', 'muted', 'Nenhuma luta anotada ainda.'));
   const semCusto = boas.reduce((t, x) => t + (x.r.conta.semCusto || 0), 0);
   box.append(el('p', 'tip', `Lucro = o que os drops que saíram valem hoje, sem a comissão − o que os tokens usados custaram de verdade.${semCusto > 0 ? ` Fora da conta: ${g(semCusto)} de vendas em dias sem luta anotada — o custo daqueles tokens se perdeu, então não dá para dizer quanto foi lucro.` : ''}`));
+}
+
+// ⏱️ Lucro por hora de cada fonte, nas 4 contas (7.30)
+async function pkFontes(root) {
+  const card = el('div', 'card'); root.append(card);
+  card.append(el('h2', 'section first', 'Lucro por hora de cada fonte — últimos 7 dias'));
+  const box = el('div'); card.append(box); box.append(el('div', 'muted', 'lendo as contas…'));
+  const lista = await window.idle.invoke('poke:pkapp:lucroFontes', 7).catch(() => null); box.textContent = '';
+  const boas = (Array.isArray(lista) ? lista : []).filter((x) => x.r && !x.r.erro && x.r.total);
+  if (!boas.length) { box.append(el('div', 'muted', 'Nenhuma conta respondeu (abra as contas no PokeIdle).')); return; }
+  const h1 = (v) => (v == null || !isFinite(v) ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('pt-BR', { maximumFractionDigits: Math.abs(v) < 100 ? 1 : 0 })} 🔮`);
+  const F = [['boss', 'Boss (hora dentro do boss)', 'lutas'], ['casa', 'Casas', 'vendas'], ['sniper', 'Sniper de pokémon', 'vendas'], ['itens', 'Itens', 'vendas'], ['outros', 'Outras revendas', 'vendas']];
+  const cel = (x, un) => { const d = el('div'); if (!x || !x.n) { d.append(el('span', 'muted', '—')); return d; } d.append(el('b', pkCls(x.g) === 'bad' ? 'pk-ruim' : 'pk-bom', `${h1(x.porH)}/h`), el('div', 'muted', `${h1(x.dia)} por dia · ${x.n.toLocaleString('pt-BR')} ${un}`)); return d; };
+  const linhas = F.filter(([k]) => boas.some((x) => x.r[k]?.n)).map(([k, rot, un]) => pkLinha(rot, ...boas.map((x) => cel(x.r[k], un)), h1(boas.reduce((t, x) => t + (x.r[k]?.dia || 0), 0))));
+  const tot = pkLinha(el('b', null, 'Tudo, por hora do dia'), ...boas.map((x) => { const d = el('div'); d.append(el('b', x.r.total.g < 0 ? 'pk-ruim' : 'pk-bom', `${h1(x.r.total.porH)}/h`), el('div', 'muted', `${h1(x.r.total.dia)} por dia`)); return d; }), h1(boas.reduce((t, x) => t + (x.r.total.dia || 0), 0)));
+  const rola = el('div'); rola.style.overflowX = 'auto'; rola.append(pkTabela(['Fonte', ...boas.map((x) => x.r.nick || x.nome), 'As contas, por dia'], [...linhas, tot])); box.append(rola);
+  const cs = boas.filter((x) => x.r.casa?.porCasa != null && x.r.casa.n).map((x) => `${x.r.nick || x.nome} ${h1(x.r.casa.porCasa)}/h`);
+  if (cs.length) box.append(el('p', 'tip', `Cada casa rende: ${cs.join(' · ')}.`));
+  const curtas = boas.filter((x) => x.r.horas < 150).map((x) => `${x.r.nick || x.nome} (${Math.round(x.r.horas)} h)`);
+  box.append(el('p', 'tip', `Tudo sem a comissão e com as Coins pelo câmbio de hoje. Casas, sniper e itens: só o que já vendeu. Boss: o que os drops valem hoje menos o que os tokens custaram. O boss tira a conta da hunt, por isso a hora dele conta só o tempo lutando; casas, sniper e itens correm junto com a hunt. O XP ganho na hunt não entra.${curtas.length ? ` Histórico curto: ${curtas.join(', ')}.` : ''}`));
 }
 
 // 💼 Patrimônio de todas as contas (6.39): quanto daria em Gemas vendendo tudo, já sem a comissão

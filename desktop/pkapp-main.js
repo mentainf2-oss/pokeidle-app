@@ -294,6 +294,12 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
     for (const [id] of views) { const r = await ponte(id, 'patrimonio'); out.push({ id, nome: resumos.get(id)?.r?.nick || id, r }); }
     return out;
   });
+  // ⏱️ 7.30 lucro por hora de cada fonte, nas contas abertas
+  ipcMain.handle('poke:pkapp:lucroFontes', async (_e, dias) => {
+    const out = [];
+    for (const [id] of views) { const r = await ponte(id, 'lucroFontes', dias === 1 ? 1 : 7); out.push({ id, nome: resumos.get(id)?.r?.nick || id, r }); }
+    return out;
+  });
   ipcMain.handle('poke:pkapp:relBoss', async (_e, id, iniciar) => ponte(id, iniciar ? 'relatorioBoss' : 'relatorioBossUltimo'));
   ipcMain.handle('poke:pkapp:espelhoEvento', async (_e, id, aba, pkx, tipo, valor, confirmado) => ponte(id, 'painelEvento', aba, pkx, tipo, valor, !!confirmado));
   ipcMain.handle('poke:pkapp:espelhoCss', async (_e, id) => ponte(id, 'painelCss'));
