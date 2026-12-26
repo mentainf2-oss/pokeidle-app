@@ -221,6 +221,11 @@ window.__REGRAS_DO_JOGADOR = async function () {
     await regra('hunt: trocar de hunt confirma pelo jogo e não deixa a conta presa', async () => {
       const g = [M.huntReal, M.noCentro, M.ligado, M.emBoss, M.bossAuto, M.bossIndo, M.torre, M.torreFase, E.huntSlug]; try { Object.assign(M, { huntReal: 'nova', noCentro: false, ligado: true, emBoss: false, bossAuto: false, bossIndo: false, torre: null, torreFase: null }); const a = await R.irParaHunt('nova', 'Nova', 'velha'); M.emBoss = true; M.huntReal = 'velha'; const b = await R.irParaHunt('nova', 'Nova', 'velha'); return (a === true && b === false && !M.huntIndo) || `${a} ${b}`; } finally { [M.huntReal, M.noCentro, M.ligado, M.emBoss, M.bossAuto, M.bossIndo, M.torre, M.torreFase, E.huntSlug] = g; }
     });
+    await regra('hunt em dúvida vai a teste de 10 min; medida e bem melhor não; empate fica com a Prey (25/12)', () => {
+      const h = (slug, xpH, med, o = {}) => ({ slug, nome: slug, xpH, xpHMedido: med ? xpH : null, riscoPct: 0, ...o }), at = h('a', 100, true), d = (...t) => R.duvidasHunt({ atual: 'a', atualEst: at, top: [at, ...t] }, 40).map((x) => x.slug).join('');
+      const v = (...L) => R.vencedorTeste(L, 'a').slug, r = [d(h('b', 104, true)), d(h('c', 130, true)), d(h('e', 200, false)), d(h('f', 80, false)), d(h('g', 200, false, { riscoPct: 90 })), v({ slug: 'a', xp: 100 }, { slug: 'b', xp: 110 }), v({ slug: 'a', xp: 100 }, { slug: 'b', xp: 102 }), v({ slug: 'a', xp: 102 }, { slug: 'b', xp: 100, prey: true })].join();
+      return r === 'b,,e,,,b,a,b' || r;
+    });
     await regra('boss: junta 100 tokens antes de entrar; trocando de boss, segue com o que tem (25/12)', () => {
       const g = [CFG.bossTokensMin, M.bossSeguirEm, M.nick]; try { M.nick = 'Fernan'; CFG.bossTokensMin = 100; M.bossSeguirEm = 0; const a = R.tokensParaEntrar(); M.bossSeguirEm = Date.now(); const b = R.tokensParaEntrar(); return (a >= 100 && b < 20) || `${a} ${b}`; } finally { [CFG.bossTokensMin, M.bossSeguirEm, M.nick] = g; }
     });

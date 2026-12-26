@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.21 | 25/12/2026 | ⏱️ **Teste de hunt** ("nesses casos em que se tem duvida, resete o timer fique 10min na hunt e veja qual da mais"): hunt só estimada, ou medida a menos de 15% da atual, é medida por 10 min, uma seguida da outra, com a sessão do jogo zerada; fica na que deu mais. |
 | 7.20 | 25/12/2026 | 🗺️ Reabrir o app não conta mais como virada do dia, e a hunt da Prey só é trocada por 15%+ de ganho (a HRNF saiu do Archen por +4%). |
 | 7.19 | 25/12/2026 | 🗺️ **Troca de hunt não falha mais em combate**: insiste e, se o jogo recusar, passa pelo Centro antes de entrar na nova (a Fernan pediu 5 vezes e seguiu no Garchomp). |
 | 7.18 | 25/12/2026 | 💬 **Janela de negociação larga** ("por que a tela de negociacao esta quebrada assim"): a janela Amigos usava a altura da tela como largura e espremia a conversa. A aba Farm do Painel tenta de novo sozinha quando a conta ainda está carregando. |
