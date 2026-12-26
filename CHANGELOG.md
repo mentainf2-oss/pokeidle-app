@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.23 | 26/12/2026 | 🪟 **Vaga da vitrine não fica vazia com fila esperando** ("se nao tiverem e dinheiro sendo perdido"): um pokémon que não dá para anunciar não segura mais os outros, e nenhuma vaga fica guardada para casa que ainda vai terminar. |
 | 7.22 | 26/12/2026 | 🚷 **O app aprendeu a regra do mercado: só nota 3,5+ e Nv 50+** (shiny e P5 escapam): não tenta mais anunciar pokémon que o jogo recusa e não ocupa casa com eles. 🏠 **Velocidade das casas pela média de ~8 h**: depois do boss o app achava a casa ~10× mais lenta e escolhia nível de venda baixo. |
 | 7.21 | 25/12/2026 | ⏱️ **Teste de hunt** ("nesses casos em que se tem duvida, resete o timer fique 10min na hunt e veja qual da mais"): hunt só estimada, ou medida a menos de 15% da atual, é medida por 10 min, uma seguida da outra, com a sessão do jogo zerada; fica na que deu mais. |
 | 7.20 | 25/12/2026 | 🗺️ Reabrir o app não conta mais como virada do dia, e a hunt da Prey só é trocada por 15%+ de ganho (a HRNF saiu do Archen por +4%). |
