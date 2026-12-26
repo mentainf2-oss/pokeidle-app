@@ -3023,7 +3023,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 7.19 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 7.20 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -3052,7 +3052,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.19
+// @version      7.20
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -3082,7 +3082,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.19';
+  const VERSAO_APP = '7.20';
 
   /* ============================== CONFIG ============================== */
   const PADRAO = {
@@ -8970,7 +8970,7 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
   const escolherHunt = (r, limRisco, ganhoMin) => r.top.find((h) => h.slug && h.slug !== r.atual && h.riscoPct <= limRisco && (!r.atualEst || h.xpH >= r.atualEst.xpH * (1 + (h.lenta ? Math.max(0.3, ganhoMin) : ganhoMin))) && (r.atualEst || !h.lenta));
   async function cicloHunt() {
     // 7.13: virou o dia sazonal, ou voltou do boss: escolhe a hunt de novo na hora (antes ficava até 1 h na de antes)
-    const dT = M.diaTipo || ''; if (M._huntDia !== dT) { M._huntDia = dT; M.huntEm = 0; M.huntTrocaEm = 0; M.huntLivre = true; }
+    const dT = M.diaTipo || ''; if (M.diaTipo !== undefined && E.huntDia !== dT) { E.huntDia = dT; persistir(); M.huntEm = 0; M.huntTrocaEm = 0; M.huntLivre = true; }
     if (M.torre || M.torreFase || M.emBoss || M.bossAuto || M.bossIndo) { M.huntFora = true; return; }
     if (M.huntFora) { M.huntFora = false; M.huntEm = 0; M.huntTrocaEm = 0; M.huntLivre = true; }
     if (Date.now() - (M.huntEm || 0) < CFG.huntCadaMin * 60_000) return;
@@ -8982,7 +8982,8 @@ Responda SÓ com JSON numa linha: {"decisao":"SIM" ou "NAO","motivo":"até 12 pa
     if (!r || !r.pronto || r.semPokemon || !Array.isArray(r.top) || !r.top.length || !r.atualEst) { if ((M.huntSemRank = (M.huntSemRank || 0) + 1) <= 30) M.huntEm = Date.now() - (CFG.huntCadaMin - 1) * 60_000; if (r?.atualEst || !r?.top?.length || M.huntSemRank < 10) return; } else M.huntSemRank = 0;
     if (M.emBoss || M.bossAuto || M.bossIndo || M.torre || M.torreFase) return;
     const at = r.atualEst, limRisco = Math.max(CFG.huntRiscoMax, (at?.riscoPct || 0) + 5);
-    const pick = escolherHunt(r, limRisco, M.huntLivre ? 0.04 : CFG.huntGanhoMin);   // acabou de voltar ou virou o dia: trocar não custa nada, basta 4%
+    const pick = escolherHunt(r, limRisco, M.huntLivre && !at?.prey ? 0.04 : CFG.huntGanhoMin);   // 7.20: abrir o app não é virar o dia, e a hunt da Prey só sai por 15%+ (a HRNF largou o Archen por 4%)
+      // acabou de voltar ou virou o dia: trocar não custa nada, basta 4%
     M.huntLivre = false; if (!pick) return;
     const ganho = at ? pick.xpH / at.xpH - 1 : null;
     const md = (h) => (h?.xpHMedido > 0 ? ' medido' : ' estimado') + (h?.prey ? ` com a Prey${h.prey.medido ? '' : ` +${h.prey.pct}%`}` : '');   // 6.72: medido nesta conta (sessão do jogo) ou só a estimativa do /hunt
