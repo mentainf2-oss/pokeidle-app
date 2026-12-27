@@ -47,6 +47,7 @@
       "build/icon.png",
       "extensions.js",
       "diario.js",
+      "preco-hora.js",
       "seguranca.js",
       "overlay.html",
       "comercio.js",

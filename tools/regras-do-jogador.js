@@ -262,6 +262,11 @@ window.__REGRAS_DO_JOGADOR = async function () {
         const r = [env.length, c?.qtd, c?.itemId, d, v?.liquido < 100, k, z].join('|'); return r === '0|3|70000||true|pocao,fraco,boss|0' || r;
       } finally { [M.ws, E.real] = g; }
     });
+    await regra('preços de hora em hora: anota só item de boss em Gemas, e anúncio repetido conta uma vez (27/12)', () => {
+      const L = [], g = R.anotarPreco, a = (o) => g({ tipo: 'item', moeda: 'orb', itemId: 70015, preco: 600, id: 1, ...o }, L, 1e12);
+      a({}); a({ preco: 550 }); a({ id: 2, moeda: 'gold' }); a({ id: 3, itemId: 5 }); a({ id: 4, tipo: 'pokemon' });
+      return L.length === 1 && L[0].preco === 550 || JSON.stringify(L);
+    });
     await regra('boss: junta 100 tokens antes de entrar; trocando de boss, segue com o que tem (25/12)', () => {
       const g = [CFG.bossTokensMin, M.bossSeguirEm, M.nick]; try { M.nick = 'Fernan'; CFG.bossTokensMin = 100; M.bossSeguirEm = 0; const a = R.tokensParaEntrar(); M.bossSeguirEm = Date.now(); const b = R.tokensParaEntrar(); return (a >= 100 && b < 20) || `${a} ${b}`; } finally { [CFG.bossTokensMin, M.bossSeguirEm, M.nick] = g; }
     });

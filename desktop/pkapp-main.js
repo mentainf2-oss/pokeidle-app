@@ -8,6 +8,7 @@
 const LIBERADOS = new Set(['api.anthropic.com', 'briaoale.github.io']);
 const PAPEIS = ['tudo', 'boss', 'casas', 'mercado'];
 
+const precoHora = require('./preco-hora');
 module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, path, fs, accounts }) {
   const arq = () => path.join(app.getPath('userData'), 'pkapp.json');
   let cfg = { githubToken: '', papeis: {}, avisos: true, painelNoJogo: false, parecerAvisado: {} };
@@ -129,6 +130,16 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
     if (r.log.length) vistos.set(id, `${r.log[0].t}|${r.log[0].msg}`);
     if (ult === undefined) return;                       // primeira leitura: só marca onde parou
     for (const l of novos.reverse()) for (const [re, titulo] of AVISOS) if (re.test(l.msg)) { ctx.alert('pkapp', `${titulo} — ${r.nick || nomeDa(id)}`, l.msg.slice(0, 300), `${id}|${l.msg.slice(0, 60)}`); break; }
+  }
+
+  // 💹 7.37: preço dos itens de boss de hora em hora, com o que as contas viram (nada é perguntado ao jogo)
+  async function avisarPrecos() {
+    const h = Math.floor(Date.now() / 3600_000); if (cfg.precoHora === h) return;
+    const primeira = cfg.precoHora == null, R = [...resumos.values()].filter((x) => Date.now() - x.em < 5 * 60_000).map((x) => x.r).filter((r) => Array.isArray(r.precosVistos));
+    if (!R.length) return;                                                // nenhuma conta lida ainda: tenta no próximo minuto
+    cfg.precoHora = h; const x = precoHora.resumir(R, cfg.precoAntes || {}, Date.now());
+    cfg.precoAntes = x.guardar; salvar();
+    if (!primeira && cfg.avisos && ctx.alert && x.texto) ctx.alert('pkapp', x.titulo, x.texto, `precos|${h}`);
   }
 
   // parecer do dia: avisa uma vez por conta e por dia (PC, celular e Discord, pelos canais de Ajustes → Avisos)
@@ -317,6 +328,7 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
 
   async function tick() {
     for (const a of accounts()) { const r = await lerConta(a.id); if (r) { avisar(a.id, r); avisarParecer(a.id, r); await aplicarPainel(a.id, r); await manterLigado(a.id, r); try { await sincronizarLivro(a.id); } catch {} } }
+    try { await avisarPrecos(); } catch (err) { console.error('[pkapp] preços', err); }
     await avisarIrmas();
     await aplicarPapeis();
     try { await sincronizarBase(); } catch {}
