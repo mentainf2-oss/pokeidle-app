@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.38
+// @version      7.39
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.38';
+  const VERSAO_APP = '7.39';
   /* 👁️ 7.36 SÓ OBSERVA (27/12/2026: o jogo proibiu automação de fora; o jogador: "faça o app ficar analisando sem mexer em nada … e me avisando pelo celular").
    * Nada sai daqui para o jogo: `enviar` e `pedir` são a única saída e estão fechadas. As contas saem só do que o jogo já manda para a tela. */
   const OBSERVADOR = true;
@@ -411,7 +411,9 @@
     return { minimo: Math.min(comPerda, minimoDoLivro(cv, moeda, moeda === 'orb' && lv.moeda === 'orb' && gemaParada(a.pokemonId), !!(a.ficha?.shiny || lv.shiny), (Date.now() - desdeQuando(a)) / 3600_000)), nome: lv.nome, custo: lv.custo, moedaCusto: lv.moeda };
   }
   const enviar = (o) => {
-    if (OBSERVADOR) return false;
+    // 🗺️ 7.39: única exceção do "só observa" — curar no Centro e voltar para a MESMA hunt (o fasi deixou escrito no chat que automação de /hunt e troca de hunt são permitidas)
+    if (OBSERVADOR && !(o._volta === true && /^(centro\.curar|hunt\.select)$/.test(o.t || ''))) return false;
+    if (o._volta) { o = { ...o }; delete o._volta; }
     if (!M.ws || M.ws.readyState !== 1) return false;
     // 🗼 6.97: na Torre (ou a caminho dela), trocar de hunt/boss/área ENCERRA a subida e a entrada do dia se perde — só a própria Torre pode
     if ((M.torre || M.torreFase) && !o._torre && /^(hunt\.|boss\.|centro\.|casa\.entrar|safari\.|mistico\.|ginasio\.|torre\.|team\.|pokemon\.(evoluir|mega))/.test(o.t || '')) return false;
@@ -478,6 +480,7 @@
     if ('torre' in s) { const antes = !!M.torre; M.torre = s.torre && typeof s.torre === 'object' ? s.torre : null; if (M.torre && !antes) M.torreFase = null; }
     if (s.balls && typeof s.balls === 'object') M.bolas = { ...s.balls };   // 6.99: estoque de bolas (abastecimento)
     if (typeof s.noCentro === 'boolean') M.noCentro = s.noCentro;
+    if ('mistico' in s) M.emMistico = !!s.mistico; if (s.safari && 'dentro' in s.safari) M.emSafari = !!s.safari.dentro; if (s.casa && 'dentro' in s.casa) M.emCasa = !!s.casa.dentro;
     if (s.diaSazonal !== undefined) M.diaTipo = s.diaSazonal?.tipo ? String(s.diaSazonal.tipo).toUpperCase() : null;
     if (s.loja && typeof s.loja === 'object' && 'vip' in s.loja) M.vip = !!s.loja.vip;
     if (typeof s.xp === 'number') M.xpTreinador = s.xp;
@@ -667,7 +670,25 @@
     M.saude = { em: ag, itens: L.map((x) => ({ ...x, desde: (D[x.k] ||= ag) })) };
     for (const x of L) if (ag - D[x.k] >= 60_000) avisoRaro('obs' + x.k, `🔔 ${x.txt}`, 180, x.nivel);
   }
+  /* 🗺️ 7.39 (o jogador, 27/12: "coloca para voltar a hunt automaticamente"): quando os tokens acabam, o jogo desliga o Repetir boss e deixa a conta
+   * parada no Centro; o "Voltar à hunt" dele só age depois de derrota ou queda do servidor. Sem token: volta em 30 s. Com token, ou se foi você que
+   * parou o boss, espera 2 min, para não atrapalhar quem está escolhendo algo. Entre as lutas (Repetir boss ligado) nunca age. */
+  function deveVoltar(s, ag = Date.now()) {
+    if (!s.nick || !s.slug || !s.noCentro || s.emBoss || s.bossAuto || s.torre || s.fora || !s.desde) return false;
+    return ag - s.desde >= (s.tokens > 0 || s.tokens == null ? 120_000 : 30_000);
+  }
+  async function vigiarVolta() {
+    const V = (M._volta ||= { desde: 0, n: 0, em: 0 }), ag = Date.now();
+    const parado = M.noCentro && !M.emBoss && !M.bossAuto && !M.torre && !M.torreFase && !M.emMistico && !M.emSafari && !M.emCasa;
+    if (!parado) { if (V.n && !M.noCentro && !M.emBoss) log(`🔔 ${M.tokens > 0 ? 'estava parada no Centro' : 'os Boss Tokens acabaram'}: voltei para a hunt${minhaHunt()?.nome ? ` ${minhaHunt().nome}` : ''}`, 'ok'); V.desde = 0; V.n = 0; return false; }
+    V.desde ||= ag;
+    if (V.indo || ag - V.em < 20_000 || !deveVoltar({ nick: M.nick, slug: E.huntSlug, noCentro: M.noCentro, emBoss: M.emBoss, bossAuto: M.bossAuto, torre: M.torre || M.torreFase, fora: false, desde: V.desde, tokens: M.tokens }, ag)) return false;
+    if (V.n >= 3) { avisoRaro('voltaFalhou', '🔔 parada no Centro e não consegui voltar à hunt: abra o Mapa e escolha a hunt', 60, 'erro'); return false; }
+    V.indo = true; V.em = ag;
+    try { if (!enviar({ t: 'centro.curar', _volta: true })) return false; V.n++; await dormir(1500); if (M.noCentro && !M.emBoss && !M.bossAuto) enviar({ t: 'hunt.select', slug: E.huntSlug, _volta: true }); return true; } finally { V.indo = false; }
+  }
   if (OBSERVADOR) {
+    setInterval(() => { vigiarVolta().catch((err) => console.warn('[PKApp] volta', err)); }, 5000);
     setInterval(() => { try { vigiarObs(); } catch (err) { console.warn('[PKApp] observador', err); } }, 60_000);
     // 🔕 27/12 "retire o spam de notificações que fica na tela de boss token": some só com os cartões do Radar no canto; o Radar continua comprando
     try { new MutationObserver((mu) => { for (const m of mu) for (const n of m.addedNodes) if (n.nodeType === 1 && n.parentElement?.id === 'notif-canto' && /radar/i.test(n.textContent + ' ' + n.className)) n.style.display = 'none'; else if (n.id === 'notif-canto') for (const f of n.children) if (/radar/i.test(f.textContent + ' ' + f.className)) f.style.display = 'none'; }).observe(document, { childList: true, subtree: true }); } catch {}
@@ -7863,7 +7884,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ venderDropsObs: () => venderDropsBoss(), anotarPreco, receber, precosVistos: PRECOS_VISTOS, avisosObs, anotarNegocio, enviarObs: () => enviar({ t: 'hunt.select' }), disjuntor, gastoPago, tokenPodeEnviar, aplicarEstado, mercadoEmUso, pontosSacrificio, regraBate, ctxDaRegra, aoCompra, valorTm, tetoDaEspecie, somarFontes, lucroFontes, motivoItemFora, precoDeVenda, valorPokemon, patrimonio, saudeFiltrar, vendavelNoFim, provaVenda, limparPendentes, esperaDoAviso, recentes, provaGemas, proximoDaFila, aceitaMercado, mediaCasa, duvidasHunt, vencedorTeste, irParaHunt, escolherHunt, evTokenGemas, preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ deveVoltar, vigiarVolta, enviarTeste: enviar, venderDropsObs: () => venderDropsBoss(), anotarPreco, receber, precosVistos: PRECOS_VISTOS, avisosObs, anotarNegocio, enviarObs: () => enviar({ t: 'hunt.select' }), disjuntor, gastoPago, tokenPodeEnviar, aplicarEstado, mercadoEmUso, pontosSacrificio, regraBate, ctxDaRegra, aoCompra, valorTm, tetoDaEspecie, somarFontes, lucroFontes, motivoItemFora, precoDeVenda, valorPokemon, patrimonio, saudeFiltrar, vendavelNoFim, provaVenda, limparPendentes, esperaDoAviso, recentes, provaGemas, proximoDaFila, aceitaMercado, mediaCasa, duvidasHunt, vencedorTeste, irParaHunt, escolherHunt, evTokenGemas, preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));

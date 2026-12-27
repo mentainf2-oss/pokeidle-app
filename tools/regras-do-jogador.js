@@ -271,6 +271,11 @@ window.__REGRAS_DO_JOGADOR = async function () {
       const L = R.precosVistos, n = L.length; R.receber(JSON.stringify({ t: 'mercado.radar', achados: [{ id: 'teste-r', tipo: 'item', itemId: 70014, moeda: 'orb', preco: 119, qtd: 1 }], mais: 0 }));
       const ok = L.length === n + 1 && L[L.length - 1].preco === 119; if (ok) L.pop(); return ok || `ficou com ${L.length - n}`;
     });
+    await regra('tokens acabaram: volta à hunt em 30 s; nunca entre lutas, na Torre ou logo que você para (27/12)', () => {
+      const b = { nick: 'x', slug: 'torterra', noCentro: true, emBoss: false, bossAuto: false, torre: null, fora: false, desde: 1000, tokens: 0 }, d = (o, t) => R.deveVoltar({ ...b, ...o }, 1000 + t);
+      const r = [d({}, 31e3), d({}, 10e3), d({ bossAuto: true }, 9e5), d({ torre: {} }, 9e5), d({ tokens: 50 }, 60e3), d({ tokens: 50 }, 121e3), d({ noCentro: false }, 9e5)].map(Number).join('');
+      return r === '1000010' || r;
+    });
     await regra('boss: junta 100 tokens antes de entrar; trocando de boss, segue com o que tem (25/12)', () => {
       const g = [CFG.bossTokensMin, M.bossSeguirEm, M.nick]; try { M.nick = 'Fernan'; CFG.bossTokensMin = 100; M.bossSeguirEm = 0; const a = R.tokensParaEntrar(); M.bossSeguirEm = Date.now(); const b = R.tokensParaEntrar(); return (a >= 100 && b < 20) || `${a} ${b}`; } finally { [CFG.bossTokensMin, M.bossSeguirEm, M.nick] = g; }
     });

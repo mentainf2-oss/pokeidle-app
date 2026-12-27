@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.39 | 27/12/2026 | 🗺️ **Volta à hunt sozinha quando os tokens acabam** ("dá para colocar para voltar a hunt automaticamente"): o jogo desliga o Repetir boss e deixa a conta parada no Centro. O app cura e volta para a mesma hunt em 30 s, e avisa no celular. É a única coisa que ele manda ao jogo; compra, venda e boss seguem bloqueados. |
 | 7.38 | 27/12/2026 | 💹 **Conserto do aviso de preços**: o das 15h não chegou porque o app descartava a mensagem do Radar. Agora ele lê, avisa 6 min depois de abrir e de hora em hora, e diz quando não viu nenhum anúncio. 🔕 **Fim do aviso falso de anúncio** de item de boss: o app tentava, bloqueado, e avisava no celular. |
 | 7.37 | 27/12/2026 | 💹 **Preço dos itens de boss a cada hora no celular** ("a cada hora me notifique quanto está valendo cada item"): MEGA Stone, MEGA Shiny, Z-Move, AoE e Boss Token, com a mudança desde a hora anterior e até quanto pagar no token. O app não consulta o jogo: usa os anúncios que o Radar do jogo mostra nas contas. |
 | 7.36 | 27/12/2026 | 👁️ **O app só observa**: o jogo proibiu automação de fora, então nada mais sai do app para o jogo (nem compra, nem venda, nem consulta). O lucro do boss, das compras e das vendas continua sozinho, pelos avisos que o jogo já manda; os preços são os da última vez que você abriu o mercado. 🔔 **Avisos no Painel e no celular**: poção, revive ou bola acabando, pokémon errado em campo, 100 tokens juntos, pokémon da casa no nível, mensagem de comprador e venda. 🔕 Cartões do Radar no canto da tela somem. |
