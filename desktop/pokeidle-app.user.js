@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.44
+// @version      7.45
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.44';
+  const VERSAO_APP = '7.45';
   /* 👁️ 7.36 SÓ OBSERVA (27/12/2026: o jogo proibiu automação de fora; o jogador: "faça o app ficar analisando sem mexer em nada … e me avisando pelo celular").
    * Nada sai daqui para o jogo: `enviar` e `pedir` são a única saída e estão fechadas. As contas saem só do que o jogo já manda para a tela. */
   const OBSERVADOR = true;

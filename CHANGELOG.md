@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.45 | 27/12/2026 | ⬆️ **Base do Idleterino 0.4.4** (era 0.3.98): lives escondidas e telas do jogo gastam bem menos processador, conta presa no 0% baixa os arquivos do jogo de novo e a aceleração de vídeo volta sozinha se o app a desligou. |
 | 7.44 | 27/12/2026 | 🪟 **Janelas do jogo inteiras de novo** ("muitas estão ficando quebradas"): o jogo diminui a tela sozinho quando falta altura, mas dentro do app ele achava que havia zoom e desistia. Agora ele ajusta. Também somem os recados repetidos (sorteio perdido do Radar, Centro e Arena entre as lutas) que tapavam a parte de baixo. |
 | 7.43 | 27/12/2026 | 🧾 **Comissão descontada uma vez só**: o aviso de venda do jogo já traz o valor sem os 15%, e o app tirava de novo. As vendas já anotadas são corrigidas sozinhas, e duas vendas parciais do mesmo anúncio agora contam as duas. |
 | 7.42 | 27/12/2026 | 💰 **Lucro real no aviso da hora** ("o que foi realmente comprado e feito em boss no dia, e o que já foi vendido e o que falta para vender"): por conta, tokens comprados e usados com o custo de cada um, itens vendidos já sem a comissão e o que ainda falta vender. |

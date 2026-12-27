@@ -46,6 +46,48 @@ contextBridge.executeInMainWorld({
         }
       }, 1000);
     } catch {}
+    // 🪶 REGRAS DE ESTILO PESADAS DO JOGO (25/12/2026, medido na conta principal do dono): três regras com :has() terminadas em
+    // etiqueta solta (span, img, b, svg) faziam o navegador reconferir ~2.000 elementos a cada desenho trocado. Aqui a condição
+    // vira uma classe com o mesmo peso, conferida 1 vez por segundo (e na hora ao digitar na busca): o visual é o mesmo.
+    try {
+      const TROCAS = [['body:has(> .tbu)', 'body.idt-tbu'], ['.eco-pk-busca-caixa:has(.eco-pk-busca:not(:placeholder-shown))', '.idt-busca.idt-busca.idt-busca'], ['.trr-esc-op.sel:not(:has(.trr-esc-pk))', '.trr-esc-op.sel:not(.idt-trr)']];
+      const por = (e, c, on) => { if (e && e.classList.contains(c) !== !!on) e.classList.toggle(c, !!on); };
+      const buscas = document.getElementsByClassName('eco-pk-busca'), torres = document.getElementsByClassName('trr-esc-op');
+      const conferir = () => {
+        if (!document.body) return;
+        por(document.body, 'idt-tbu', [...document.body.children].some((x) => x.classList.contains('tbu')));
+        for (const b of buscas) por(b.closest('.eco-pk-busca-caixa'), 'idt-busca', !!b.value);
+        for (const t of torres) por(t, 'idt-trr', !!t.getElementsByClassName('trr-esc-pk').length);
+      };
+      const feitas = new WeakSet();
+      const andar = (regras) => { for (const r of regras) { if (r.selectorText && r.selectorText.includes(':has(')) { let s = r.selectorText; for (const [a, b] of TROCAS) s = s.split(a).join(b); if (s !== r.selectorText) r.selectorText = s; } if (r.cssRules && r.cssRules.length) andar(r.cssRules); } };
+      const folhas = () => { for (const f of document.styleSheets) { if (feitas.has(f)) continue; try { const r = f.cssRules; if (!r) continue; feitas.add(f); conferir(); andar(r); } catch { feitas.add(f); } } };
+      document.addEventListener('input', (e) => { if (e.target && e.target.classList && e.target.classList.contains('eco-pk-busca')) conferir(); }, true);
+      window.addEventListener('load', folhas); setInterval(() => { if (document.hidden) return; folhas(); conferir(); }, 1000);
+    } catch {}
+    // 🪶 BONEQUINHOS NO MESMO RELÓGIO (25/12/2026, medido na conta principal do dono): cada pokémon animado da tela tinha o próprio
+    // relógio de 220 ms, começado em instantes diferentes, e a página inteira era refeita ~44 vezes por segundo. Agora os relógios
+    // de 220 ms batem juntos: a mesma velocidade de animação, com uma pintura por batida. Os outros intervalos não mudam.
+    try {
+      const criar = window.setInterval.bind(window), pararI = window.clearInterval.bind(window), pararT = window.clearTimeout.bind(window);
+      const juntos = new Map(); let prox = 1500000000, bate = 0;
+      const bater = () => { for (const [id, f] of [...juntos]) { if (!juntos.has(id)) continue; try { f(); } catch (e) { setTimeout(() => { throw e; }); } } };
+      const soltar = (id) => { if (!juntos.delete(id)) return false; if (!juntos.size && bate) { pararI(bate); bate = 0; } return true; };
+      window.setInterval = (f, ms, ...r) => { if (typeof f !== 'function' || Number(ms) !== 220) return criar(f, ms, ...r); const id = ++prox; juntos.set(id, r.length ? () => f(...r) : f); if (!bate) bate = criar(bater, 220); return id; };
+      window.clearInterval = (id) => { if (!soltar(id)) pararI(id); };
+      window.clearTimeout = (id) => { if (!soltar(id)) pararT(id); };
+    } catch {}
+    // 🪶 QUADROS DO JOGO (25/12/2026): o jogo pedia um quadro na taxa do monitor (240 por segundo num monitor de 240 Hz). Agora
+    // são até 60 no modo Cena e até 30 nos outros. Fora da tela nada muda: o navegador já não entrega quadro.
+    try {
+      const nativo = window.requestAnimationFrame.bind(window), fila = new Map(); let n = 0, armado = false, ultimo = 0;
+      const emCena = () => { try { return !document.documentElement.classList.contains('modo-ultra') && localStorage.getItem('cfg-economia') !== '1' && localStorage.getItem('cfg-otimizado') !== '1'; } catch { return true; } };
+      let passo = 1000 / 60; const medir = () => { passo = 1000 / (emCena() ? 60 : 30); }; setInterval(medir, 2000);
+      const roda = (t) => { armado = false; ultimo = performance.now(); const l = [...fila.values()]; fila.clear(); for (const f of l) { try { f(t); } catch (e) { setTimeout(() => { throw e; }); } } };
+      const armar = () => { if (armado) return; armado = true; const falta = passo - (performance.now() - ultimo); if (falta > 1) setTimeout(() => nativo(roda), falta); else nativo(roda); };
+      window.requestAnimationFrame = (f) => { const id = ++n; fila.set(id, f); armar(); return id; };
+      window.cancelAnimationFrame = (id) => { fila.delete(id); };
+    } catch {}
     const Native = window.WebSocket;
     const keep = {};
     const canais = {};
@@ -3043,7 +3085,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 7.44 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 7.45 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -3072,7 +3114,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.44
+// @version      7.45
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -3102,7 +3144,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.44';
+  const VERSAO_APP = '7.45';
   /* 👁️ 7.36 SÓ OBSERVA (27/12/2026: o jogo proibiu automação de fora; o jogador: "faça o app ficar analisando sem mexer em nada … e me avisando pelo celular").
    * Nada sai daqui para o jogo: `enviar` e `pedir` são a única saída e estão fechadas. As contas saem só do que o jogo já manda para a tela. */
   const OBSERVADOR = true;

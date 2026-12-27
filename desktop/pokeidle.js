@@ -360,6 +360,7 @@ module.exports = function createPokeIdle(ctx) {
     v.webContents.on('did-navigate', (_e, url, code) => trilha('abriu', url, code));
     v.webContents.on('did-fail-load', (_e, code, desc, url, main) => { if (main) trilha('falhou', url, `${code} ${desc}`); });
     v.webContents.setAudioMuted(!!a.muted);
+    v.webContents.on('console-message', (e) => { if (e.level === 'error' && !/Content Security Policy/.test(e.message || '') && !(info.get(a.id) || {}).logged) erroPagina.set(a.id, String(e.message || '').replace(/[\w-]{24,}/g, '…').replace(/\s+/g, ' ').slice(0, 160)); });
     v.webContents.on('did-finish-load', () => { applyZoom(a.id); applyMode(a.id); setTimeout(() => readOne(a.id), 4000); setTimeout(() => mandarPainelCfg(a.id), 2000); });
     // Ctrl + rodinha do mouse dentro do jogo também muda o zoom (e fica salvo na conta).
     v.webContents.on('zoom-changed', (_e, dir) => { setZoom(a.id, (account(a.id) || {}).zoom + (dir === 'in' ? 0.1 : -0.1)); send('status', snapshot()); });
@@ -451,7 +452,7 @@ module.exports = function createPokeIdle(ctx) {
         if (!stuckSince.has(id)) stuckSince.set(id, Date.now());
         // 150 s (eram 60; o próprio jogo espera até 120 s pela entrada) e no máximo 1 vez a cada 5 min: com o servidor do jogo lento (o 0% demorando), recarregar no meio
         // da conexão atrapalhava em vez de ajudar.
-        else if (Date.now() - stuckSince.get(id) > 150 * 1000 && Date.now() - (lastReopen.get(id) || 0) > 5 * 60 * 1000) { stuckSince.delete(id); reopen(id, 'login preso'); }
+        else if (Date.now() - stuckSince.get(id) > 150 * 1000 && Date.now() - (lastReopen.get(id) || 0) > 5 * 60 * 1000) { stuckSince.delete(id); limparArquivosDoJogo(id).then((limpou) => { if (!(info.get(id) || {}).logged) reopen(id, 'login preso' + (limpou ? ' (arquivos do jogo baixados de novo)' : '') + (erroPagina.get(id) ? ' · erro: ' + erroPagina.get(id) : '')); }); }
         setTimeout(() => readOne(id), 15 * 1000); // confere de novo logo
       } else stuckSince.delete(id);
       // Diário: horas logadas, histórico do dia e vigia (conta parada, caiu, shiny).
@@ -512,6 +513,14 @@ module.exports = function createPokeIdle(ctx) {
     if (agora - (ultimaTravada.get(id) || 0) < TRAVOU_INTERVALO_MS) return false;
     ultimaTravada.set(id, agora);
     return true;
+  }
+  // Um arquivo do jogo guardado estragado (o PC ou o app caiu no meio) prende a conta no 0% por dias: reabrir lê o mesmo arquivo.
+  // Apaga só o cache desta conta, no máximo 1 vez a cada 30 min. Login, opções e o que o jogo salvou ficam.
+  const limpouEm = new Map(), erroPagina = new Map();
+  async function limparArquivosDoJogo(id) {
+    if (Date.now() - (limpouEm.get(id) || 0) < 30 * 60 * 1000) return false;
+    limpouEm.set(id, Date.now());
+    try { const ses = session.fromPartition(partitionOf(id)); await ses.clearCache(); await ses.clearCodeCaches({}); return true; } catch { return false; }
   }
   function reopen(id, motivo) {
     const a = account(id);
@@ -934,6 +943,7 @@ module.exports = function createPokeIdle(ctx) {
     const v = views.get(id); const a = account(id);
     if (!v || !a) return snapshot();
     if (v.webContents.isDestroyed() || v.webContents.isCrashed() || travadas.has(id)) reopen(id, 'recarregar');
+    else if (info.get(id) && !info.get(id).logged && info.get(id).temSessao) { limpouEm.delete(id); limparArquivosDoJogo(id).then(() => { if (views.get(id) === v) reopen(id, 'recarregar (arquivos do jogo baixados de novo)'); }); }
     else v.webContents.loadURL(urlOf(a));
     return snapshot();
   });

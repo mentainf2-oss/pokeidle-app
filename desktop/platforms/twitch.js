@@ -1347,7 +1347,7 @@ function startWatcher(slug) {
     width: 480, height: 270, x: 0, y: 0, show: false, title: `Twitch — ${slug}${ROTULO}`, autoHideMenuBar: true,
     type: 'toolbar', skipTaskbar: true, focusable: false, opacity: 0,
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
-    webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false },
+    webPreferences: { partition: PARTITION, backgroundThrottling: false, spellcheck: false, preload: path.join(__dirname, 'live-leve.js') },
   });
   win.webContents.setAudioMuted(true);
   const wcId = win.webContents.id;

@@ -41,10 +41,18 @@ function logApp(msg) {
 const videoArq = () => path.join(app.getPath('userData'), 'video-seguro.json');
 let videoSeguro = null;
 try { videoSeguro = JSON.parse(fs.readFileSync(videoArq(), 'utf8')); } catch {}
+// Sem a placa de vídeo o processador desenha tudo. Se foi o app que desligou, tenta de novo ao abrir:
+// depois de 1 dia, e se cair outra vez, 4, 16 e 30 dias. Desligada pela pessoa em Ajustes: não mexe.
+function horaDeReligar(v, agora) { return !!(v && v.ligado && v.em > 0 && !/pela pessoa/.test(v.motivo || '') && agora - v.em >= Math.min(30, 4 ** (v.tentativas || 0)) * 86400000); }
+if (horaDeReligar(videoSeguro, Date.now())) {
+  videoSeguro = { ...videoSeguro, ligado: false, tentativas: (videoSeguro.tentativas || 0) + 1 };
+  try { fs.writeFileSync(videoArq(), JSON.stringify(videoSeguro)); } catch {}
+  logApp(`aceleração de vídeo: tentando de novo (tentativa ${videoSeguro.tentativas})`);
+}
 if (videoSeguro && videoSeguro.ligado) app.disableHardwareAcceleration();
 function ligarVideoSeguro(motivo) {
   if (videoSeguro && videoSeguro.ligado) return false; // já está no modo seguro: não fica reabrindo
-  videoSeguro = { ligado: true, motivo, em: Date.now() };
+  videoSeguro = { ligado: true, motivo, em: Date.now(), tentativas: (videoSeguro && videoSeguro.tentativas) || 0 };
   try { fs.writeFileSync(videoArq(), JSON.stringify(videoSeguro)); } catch {}
   logApp(`MODO SEGURO DE VÍDEO ligado: ${motivo}. Reabrindo o app.`);
   app.relaunch();
@@ -522,6 +530,8 @@ ipcMain.handle('app:state', () => appState());
 ipcMain.handle('app:platform', (_e, ns, on) => { if (PLATS.includes(ns)) setPlatform(ns, on); return appState(); });
 ipcMain.handle('app:contas', (_e, plat, n) => { if (PLATS.includes(plat)) setContas(plat, n); return appState(); });
 ipcMain.handle('app:autostart', (_e, on) => { try { setOpenAtLogin(!!on); } catch {} return appState(); });
+// 🪶 Live oculta leve (platforms/live-leve.js): a página pergunta, ao carregar, se alguém está vendo esta janela.
+ipcMain.on('live:oculta', (e) => { let o = false; try { const w = BrowserWindow.fromWebContents(e.sender); o = !!w && (!w.isVisible() || w.getOpacity() === 0); } catch {} e.returnValue = o; });
 // 🖥️ Modo seguro de vídeo: ver/religar a aceleração (reabre o app) e abrir a pasta do registro.
 ipcMain.handle('app:video', (_e, o) => {
   if (o && o.religar) { try { fs.unlinkSync(videoArq()); } catch {} logApp('aceleração de vídeo religada pela pessoa'); app.relaunch(); app.exit(0); return null; }

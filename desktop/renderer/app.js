@@ -833,7 +833,7 @@ async function renderSettings() {
   }
   { const bts = el('div'); bts.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap';
     bts.append(button('Procurar atualização', null, procurarAtualizacao), button('Sair do app', null, () => call('app:quit')));
-    box.append(rowOpt('Versão', `PokeIdle App ${a.version} · base Idleterino 0.3.98`, bts)); }
+    box.append(rowOpt('Versão', `PokeIdle App ${a.version} · base Idleterino 0.4.4`, bts)); }
   // 🖥️ TAMANHO DA JANELA (28/11/2026): como o app abre e o tamanho agora, pelos tamanhos que cabem no seu monitor.
   {
     const jn = await call('app:janela').catch(() => null);
