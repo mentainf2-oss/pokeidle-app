@@ -139,7 +139,9 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
     if (!R.length) return;                                                // nenhuma conta lida ainda: tenta no próximo minuto
     cfg.precoHoraV = h; const x = precoHora.resumir(R, cfg.precoAntes || {}, Date.now());
     cfg.precoAntes = x.guardar; salvar();
-    if (cfg.avisos && ctx.alert) ctx.alert('pkapp', x.titulo, x.texto, `precos|${h}`);
+    const l = precoHora.lucros([...resumos.values()].filter((y) => Date.now() - y.em < 5 * 60_000).map((y) => y.r), cfg.lucroAntes, new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10));
+    cfg.lucroAntes = l.guardar; salvar();
+    if (cfg.avisos && ctx.alert) ctx.alert('pkapp', l.titulo || x.titulo, l.titulo ? `${l.texto}\n\n${x.titulo}\n${x.texto}` : x.texto, `precos|${h}`);
   }
 
   // parecer do dia: avisa uma vez por conta e por dia (PC, celular e Discord, pelos canais de Ajustes → Avisos)

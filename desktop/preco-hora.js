@@ -27,4 +27,16 @@ function resumir(contas, antes, agora) {
   const viu = Object.keys(guardar).length > 0;
   return { titulo: 'Preços dos itens de boss', texto: viu ? linhas.join('\n') : 'Nenhum anúncio novo apareceu no Radar ainda. Confira se o Radar da HrnFarm está ligado.', guardar, rende };
 }
-module.exports = { resumir, valorDe };
+// 💰 lucro de hoje de cada conta (o mesmo número do Painel) e quanto entrou desde o aviso anterior
+const sinal = (v) => `${v < 0 ? '−' : '+'}${Math.abs(Math.round(v)).toLocaleString('pt-BR')}`;
+function lucros(contas, antes, dia) {
+  const base = antes && antes.dia === dia ? antes.v || {} : {}, novoDia = !!(antes && antes.dia && antes.dia !== dia), v = {}, linhas = []; let total = 0, na = 0, comparou = false;
+  for (const r of contas) {
+    const x = r.hoje && r.hoje.lucroG; if (typeof x !== 'number' || !r.nick) continue;
+    v[r.nick] = x; total += x; const d = base[r.nick] != null ? x - base[r.nick] : novoDia ? x : null; if (d != null) { na += d; comparou = true; }
+    linhas.push(`${r.nick}: ${sinal(x)} 🔮${d == null ? '' : ` (${sinal(d)} na hora)`}`);
+  }
+  if (!linhas.length) return { titulo: null, texto: '', guardar: antes || null };
+  return { titulo: `Lucro hoje: ${sinal(total)} 🔮${comparou ? ` (${sinal(na)} na hora)` : ''}`, texto: linhas.join('\n'), guardar: { dia, v: { ...base, ...v } } };
+}
+module.exports = { resumir, valorDe, lucros };
