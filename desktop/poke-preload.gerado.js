@@ -12,7 +12,22 @@
 //  · sugestão de hunt: o tempo de abate com as fórmulas do jogo (stats, golpes, efetividade da hunt, AoE,
 //    bicicleta), acertado pela vida real dos selvagens e pelo placar que a conta já fez em cada hunt;
 //  · PvP: a tabela ranqueada e a equipe pública dos primeiros (uma consulta a cada poucos segundos).
-const { contextBridge } = require('electron');
+const { contextBridge, webFrame } = require('electron');
+
+// 🪟 7.44 (o jogador, 27/12: "arrume as abas do jogo, muitas estão ficando quebradas"): com pouca altura o jogo diminui a tela sozinho
+// (escala-ui.js), mas antes compara outerWidth com innerWidth para saber se a pessoa usa zoom. Aqui a conta é só um pedaço da janela do app:
+// ele achava que havia zoom e desistia, e as janelas saíam cortadas. A largura "de fora" passa a ser a da própria conta × o zoom de verdade.
+try {
+  contextBridge.executeInMainWorld({
+    func: (zoomReal) => {
+      if (!/(^|\.)pokeidle\.io$/.test(location.hostname)) return;
+      const d = Object.getOwnPropertyDescriptor(window, 'innerWidth') || Object.getOwnPropertyDescriptor(Window.prototype, 'innerWidth');
+      const dentro = d && d.get ? () => d.get.call(window) : () => document.documentElement.clientWidth;
+      Object.defineProperty(window, 'outerWidth', { configurable: true, get: () => { let z = 1; try { z = Number(zoomReal()) || 1; } catch {} return Math.round(dentro() * z); } });
+    },
+    args: [() => webFrame.getZoomFactor()],
+  });
+} catch (e) { console.error('[Idleterino] escala da tela:', e); }
 
 contextBridge.executeInMainWorld({
   func: () => {
@@ -3028,7 +3043,7 @@ contextBridge.executeInMainWorld({
 });
 
 
-// ===================== PokeIdle App 7.43 (gerado por tools/montar-preload.js — não edite aqui) =====================
+// ===================== PokeIdle App 7.44 (gerado por tools/montar-preload.js — não edite aqui) =====================
 ;(() => {
   const { contextBridge: pontePk, ipcRenderer: ipcPk } = require('electron');
   // o que o script pede ao app: rede só para os sites liberados (API do Claude e precificador) e avisos
@@ -3057,7 +3072,7 @@ contextBridge.executeInMainWorld({
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.43
+// @version      7.44
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -3087,7 +3102,7 @@ contextBridge.executeInMainWorld({
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.43';
+  const VERSAO_APP = '7.44';
   /* 👁️ 7.36 SÓ OBSERVA (27/12/2026: o jogo proibiu automação de fora; o jogador: "faça o app ficar analisando sem mexer em nada … e me avisando pelo celular").
    * Nada sai daqui para o jogo: `enviar` e `pedir` são a única saída e estão fechadas. As contas saem só do que o jogo já manda para a tela. */
   const OBSERVADOR = true;
@@ -3767,6 +3782,12 @@ contextBridge.executeInMainWorld({
     setInterval(() => { try { vigiarObs(); } catch (err) { console.warn('[PKApp] observador', err); } }, 60_000);
     // 🔕 27/12 "retire o spam de notificações que fica na tela de boss token": some só com os cartões do Radar no canto; o Radar continua comprando
     try { new MutationObserver((mu) => { for (const m of mu) for (const n of m.addedNodes) if (n.nodeType === 1 && n.parentElement?.id === 'notif-canto' && /radar/i.test(n.textContent + ' ' + n.className)) n.style.display = 'none'; else if (n.id === 'notif-canto') for (const f of n.children) if (/radar/i.test(f.textContent + ' ' + f.className)) f.style.display = 'none'; }).observe(document, { childList: true, subtree: true }); } catch {}
+  }
+  /* 🔇 7.44: recados que se repetem o dia inteiro (sorteio perdido do Radar; Centro/Arena entre as lutas do Repetir boss) tapavam a parte de baixo das janelas */
+  const recadoRepetido = (txt, bossAuto) => /levou este an[uú]ncio|sorteio da libera/i.test(txt) || (!!bossAuto && /^(bem.vindo ao centro pokemon|arena de )/i.test(String(txt).trim()));
+  if (OBSERVADOR) {
+    const ligar = () => { const t = document.getElementById('toast'); if (!t) return setTimeout(ligar, 3000); const ver = () => { const v = recadoRepetido(t.textContent || '', M.bossAuto) ? 'hidden' : ''; if (t.style.visibility !== v) t.style.visibility = v; }; try { new MutationObserver(ver).observe(t, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] }); ver(); } catch {} };
+    setTimeout(ligar, 3000);
   }
   function aoEvento(e) {
     if (!e?.k) return;
@@ -10970,7 +10991,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ corrigirVendasObs, bossRealHoje, deveVoltar, vigiarVolta, enviarTeste: enviar, venderDropsObs: () => venderDropsBoss(), anotarPreco, receber, precosVistos: PRECOS_VISTOS, avisosObs, anotarNegocio, enviarObs: () => enviar({ t: 'hunt.select' }), disjuntor, gastoPago, tokenPodeEnviar, aplicarEstado, mercadoEmUso, pontosSacrificio, regraBate, ctxDaRegra, aoCompra, valorTm, tetoDaEspecie, somarFontes, lucroFontes, motivoItemFora, precoDeVenda, valorPokemon, patrimonio, saudeFiltrar, vendavelNoFim, provaVenda, limparPendentes, esperaDoAviso, recentes, provaGemas, proximoDaFila, aceitaMercado, mediaCasa, duvidasHunt, vencedorTeste, irParaHunt, escolherHunt, evTokenGemas, preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ recadoRepetido, corrigirVendasObs, bossRealHoje, deveVoltar, vigiarVolta, enviarTeste: enviar, venderDropsObs: () => venderDropsBoss(), anotarPreco, receber, precosVistos: PRECOS_VISTOS, avisosObs, anotarNegocio, enviarObs: () => enviar({ t: 'hunt.select' }), disjuntor, gastoPago, tokenPodeEnviar, aplicarEstado, mercadoEmUso, pontosSacrificio, regraBate, ctxDaRegra, aoCompra, valorTm, tetoDaEspecie, somarFontes, lucroFontes, motivoItemFora, precoDeVenda, valorPokemon, patrimonio, saudeFiltrar, vendavelNoFim, provaVenda, limparPendentes, esperaDoAviso, recentes, provaGemas, proximoDaFila, aceitaMercado, mediaCasa, duvidasHunt, vencedorTeste, irParaHunt, escolherHunt, evTokenGemas, preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));

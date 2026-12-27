@@ -262,6 +262,7 @@ window.__REGRAS_DO_JOGADOR = async function () {
         const r = [env.length, c?.qtd, c?.itemId, d, v?.liquido === 100 && v.bruto > 100, k, z].join('|'); return r === '0|3|70000||true|pocao,fraco,boss|0' || r;
       } finally { [M.ws, E.real] = g; }
     });
+    await regra('recados repetidos somem, os outros ficam (27/12)', () => { const f = R.recadoRepetido, r = [f('Outro jogador levou este anúncio no sorteio da liberação.', false), f('Bem-vindo ao Centro Pokemon! Precisa de alguma coisa?', true), f('Bem-vindo ao Centro Pokemon!', false), f('Arena de Rayquaza!', true), f('Você não tem Gemas suficientes', true)].join(); return r === 'true,true,false,true,false' || r; });
     await regra('venda: a comissão sai uma vez só, venda parcial repetida conta, e as antigas são corrigidas uma vez (27/12)', () => {
       const g = E.real; try {
         E.real = { em: Date.now(), vendas: [], compras: [] };

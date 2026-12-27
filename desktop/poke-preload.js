@@ -12,7 +12,22 @@
 //  · sugestão de hunt: o tempo de abate com as fórmulas do jogo (stats, golpes, efetividade da hunt, AoE,
 //    bicicleta), acertado pela vida real dos selvagens e pelo placar que a conta já fez em cada hunt;
 //  · PvP: a tabela ranqueada e a equipe pública dos primeiros (uma consulta a cada poucos segundos).
-const { contextBridge } = require('electron');
+const { contextBridge, webFrame } = require('electron');
+
+// 🪟 7.44 (o jogador, 27/12: "arrume as abas do jogo, muitas estão ficando quebradas"): com pouca altura o jogo diminui a tela sozinho
+// (escala-ui.js), mas antes compara outerWidth com innerWidth para saber se a pessoa usa zoom. Aqui a conta é só um pedaço da janela do app:
+// ele achava que havia zoom e desistia, e as janelas saíam cortadas. A largura "de fora" passa a ser a da própria conta × o zoom de verdade.
+try {
+  contextBridge.executeInMainWorld({
+    func: (zoomReal) => {
+      if (!/(^|\.)pokeidle\.io$/.test(location.hostname)) return;
+      const d = Object.getOwnPropertyDescriptor(window, 'innerWidth') || Object.getOwnPropertyDescriptor(Window.prototype, 'innerWidth');
+      const dentro = d && d.get ? () => d.get.call(window) : () => document.documentElement.clientWidth;
+      Object.defineProperty(window, 'outerWidth', { configurable: true, get: () => { let z = 1; try { z = Number(zoomReal()) || 1; } catch {} return Math.round(dentro() * z); } });
+    },
+    args: [() => webFrame.getZoomFactor()],
+  });
+} catch (e) { console.error('[Idleterino] escala da tela:', e); }
 
 contextBridge.executeInMainWorld({
   func: () => {
