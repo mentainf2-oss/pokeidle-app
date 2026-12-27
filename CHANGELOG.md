@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.35 | 27/12/2026 | ⚡ **Trava do Boss Token conta só o que foi comprado** ("pode mudar a trava"): nas alts, os 2.000 🔮 em 10 min somavam também tokens esperando liberar ou em sorteio, e as compras paravam 30 min sem ter gasto isso. O limite é o mesmo e é conferido de novo na hora de enviar cada compra, junto com a reserva. O "gasto hoje" também deixa de contar token perdido no sorteio. |
 | 7.34 | 27/12/2026 | 🎒 **Mochila certa**: quando um item acabava (vendido, anunciado ou usado), o app seguia contando com ele, avisava "drop na mochila sem anunciar" e somava no Patrimônio. 🛒 **Mercado parado enquanto você mexe**: com o mercado aberto, a lista trocava sozinha por causa das leituras do app; agora elas esperam. 🖥️ Se a tela do jogo cair, a conta volta em 3 s (eram 20 s) e o motivo fica no histórico dela. |
 | 7.33 | 26/12/2026 | 🦴 **Ordem de compra para o sacrifício** (Lista de compras → "Guardar para o sacrifício"): compra em Coins pelo preço **por ponto**, para na quantidade de pontos pedida (1.000 = 14 dias de +20% XP) e guarda os pokémon sem vender nem pôr em casa. O altar continua com você. Corrige também a tabela de pontos: o jogo dobrou (nota 3,5 = 20, 4,0 = 50) e o app usava a antiga. |
 | 7.32 | 26/12/2026 | 🧮 **Calculadora Boss com o prêmio do dia**: mostrava sempre a mesma lista de drops por boss, mas o prêmio troca às 18:00 (hoje o Rayquaza dá Mega e a tela dizia Tickets). O robô do boss já usava o certo. |
