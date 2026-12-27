@@ -25,7 +25,18 @@ function resumir(contas, antes, agora) {
     linhas.push(`Token rende ${n(rende)} 🔮 no ${b.nome.replace(/^./, (x) => x.toUpperCase())}: pague até ${Math.max(0, Math.floor(rende - 1))} 🔮`);
   }
   const viu = Object.keys(guardar).length > 0;
-  return { titulo: 'Preços dos itens de boss', texto: viu ? linhas.join('\n') : 'Nenhum anúncio novo apareceu no Radar ainda. Confira se o Radar da HrnFarm está ligado.', guardar, rende };
+  return { titulo: 'Preços dos itens de boss', texto: viu ? linhas.join('\n') : 'Nenhum anúncio novo apareceu no Radar ainda. Confira se o Radar da HrnFarm está ligado.', guardar, rende, val: Object.fromEntries(Object.entries(guardar).map(([k, y]) => [k, y.v])) };
+}
+// 📦 o que cada conta tem na mochila para vender; o valor já sai sem a comissão de 15%
+function paraVender(contas, val) {
+  const linhas = []; let total = 0;
+  for (const r of contas) {
+    const M = r.mochilaBoss; if (!M || !r.nick) continue; const p = []; let soma = 0, sem = false;
+    for (const [id, nome] of ITENS) { const q = id === 70000 ? 0 : Number(M[id]) || 0; if (!q) continue; p.push(`${q} ${nome}`); if (val && val[id] > 0) soma += q * val[id] * (1 - COMISSAO); else sem = true; }
+    total += soma; linhas.push(`${r.nick}: ${p.length ? `${p.join(', ')}${soma ? ` ≈ ${Math.round(soma).toLocaleString('pt-BR')} 🔮` : ''}${sem ? ' (falta preço)' : ''}` : 'nada'}`);
+  }
+  if (total) linhas.push(`Total: ≈ ${Math.round(total).toLocaleString('pt-BR')} 🔮`);
+  return linhas.join('\n') || 'ainda não li as mochilas';
 }
 // 💰 lucro de hoje de cada conta (o mesmo número do Painel) e quanto entrou desde o aviso anterior
 const sinal = (v) => `${v < 0 ? '−' : '+'}${Math.abs(Math.round(v)).toLocaleString('pt-BR')}`;
@@ -39,4 +50,4 @@ function lucros(contas, antes, dia) {
   if (!linhas.length) return { titulo: null, texto: '', guardar: antes || null };
   return { titulo: `Lucro hoje: ${sinal(total)} 🔮${comparou ? ` (${sinal(na)} na hora)` : ''}`, texto: linhas.join('\n'), guardar: { dia, v: { ...base, ...v } } };
 }
-module.exports = { resumir, valorDe, lucros };
+module.exports = { resumir, valorDe, lucros, paraVender };

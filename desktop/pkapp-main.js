@@ -119,7 +119,7 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
 
   // avisos: só o que importa, sem repetir
   const AVISOS = [
-    [/^🔔/, 'Atenção'], [/^📩/, 'Mensagem de jogador'], [/^💰 vendido/, 'Vendido'], [/Mega Shiny|Shiny Stone Fragment/, 'Drop raro'], [/^⚡ disjuntor/, 'Disjuntor'],
+    [/^🔔/, 'Atenção'], [/^📩/, 'Mensagem de jogador'], [/^💰 vendido/, 'Vendido'], [/^⚡ disjuntor/, 'Disjuntor'],
     [/^🧠 Claude vetou/, 'Claude vetou uma compra'], [/^👑 série encerrada|^👑 rotação virou/, 'Boss'],
   ];
   function avisar(id, r) {
@@ -141,7 +141,8 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
     cfg.precoAntes = x.guardar; salvar();
     const l = precoHora.lucros([...resumos.values()].filter((y) => Date.now() - y.em < 5 * 60_000).map((y) => y.r), cfg.lucroAntes, new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10));
     cfg.lucroAntes = l.guardar; salvar();
-    if (cfg.avisos && ctx.alert) ctx.alert('pkapp', l.titulo || x.titulo, l.titulo ? `${l.texto}\n\n${x.titulo}\n${x.texto}` : x.texto, `precos|${h}`);
+    const v = precoHora.paraVender(R, x.val);                             // 📦 7.41: no lugar de um aviso por drop
+    if (cfg.avisos && ctx.alert) ctx.alert('pkapp', l.titulo || x.titulo, [l.texto, `📦 Para vender (na mochila)\n${v}`, `${x.titulo}\n${x.texto}`].filter(Boolean).join('\n\n'), `precos|${h}`);
   }
 
   // parecer do dia: avisa uma vez por conta e por dia (PC, celular e Discord, pelos canais de Ajustes → Avisos)

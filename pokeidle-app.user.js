@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.40
+// @version      7.41
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.40';
+  const VERSAO_APP = '7.41';
   /* 👁️ 7.36 SÓ OBSERVA (27/12/2026: o jogo proibiu automação de fora; o jogador: "faça o app ficar analisando sem mexer em nada … e me avisando pelo celular").
    * Nada sai daqui para o jogo: `enviar` e `pedir` são a única saída e estão fechadas. As contas saem só do que o jogo já manda para a tela. */
   const OBSERVADOR = true;
@@ -7806,7 +7806,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
         hoje: (() => { try { const r = compilarParecer(hoje(), true); return { lucroG: r.lucroG, caixaG: r.caixaG, partes: r.partes, vendas: r.mov.pokemon.nV + r.mov.item.nV, compras: r.mov.pokemon.nC + r.mov.item.nC, revendas: r.revendas, prejuizos: r.prejuizos, decisoes: r.decisoes, erros: r.porCat.erro || 0, parados: r.parados }; } catch { return null; } })(),
         parecer: (() => { const r = (E.relatorios || []).find((x) => !x.parcial); return r ? { dia: r.dia, em: r.em, lucroG: r.lucroG, linhas: r.linhas, ajustes: r.ajustes || [], atrasado: !!r.atrasado } : null; })(),
         decisoes: DEC.slice(0, 60), painelOculto: !!ler('pkapp.painelOculto', false),
-        ligadoSalvo: ler('pkapp.ligado', null), observador: OBSERVADOR, precosVistos: PRECOS_VISTOS,
+        ligadoSalvo: ler('pkapp.ligado', null), observador: OBSERVADOR, precosVistos: PRECOS_VISTOS, mochilaBoss: M.itens && Object.keys(M.itens).length ? Object.fromEntries(DROPS_BOSS().map((id) => [id, Number(M.itens[id]) || 0])) : null,
         bossHoje: (() => { try { const b = bossDoDia(), par = REGIOES[CFG.bossRegiao] ?? 2; return { nome: b.key, premio: b.premio, drops: DROPS_DO_PREMIO(b.premio, par) }; } catch { return null; } })(),
         nivel: M.nivel || null, meta: CFG.metaNivel || null, metaDias: (() => { const f = faltaMeta(), x = M.xpHoraBatalha; return f > 0 && x > 0 ? Math.max(1, Math.round(f / x / 24)) : null; })(),
         hunt: (() => { try { return minhaHunt()?.nome || null; } catch { return null; } })(), bossNome: (() => { const k = M.bossAutoKey || M.bossKeySerie || M.bossKeyAtual; return k ? k.replace(/^./, (x) => x.toUpperCase()) : null; })(),
