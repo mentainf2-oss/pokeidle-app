@@ -259,8 +259,18 @@ window.__REGRAS_DO_JOGADOR = async function () {
         M.ws = { readyState: 1, send: (x) => env.push(x) }; E.real = { em: Date.now(), vendas: [], compras: [] };
         const c = R.anotarNegocio({ id: 'q1', total: 21, moeda: 'orb', descricao: '3× Boss Token' }, 'compra'), d = R.anotarNegocio({ id: 'q1', total: 21, moeda: 'orb', descricao: '3× Boss Token' }, 'compra'), v = R.anotarNegocio({ id: 'q2', valor: 100, moeda: 'orb', descricao: '1× Zzz' }, 'venda');
         const k = R.avisosObs({ pocao: 10, revive: 500, bola: 9000, revives5: 12, tokens: 120, noBoss: false, casas: [], vagas: 0 }).map((x) => x.k).join(), z = R.avisosObs({ pocao: null, revive: 90, bola: 900, revives5: 0, tokens: 120, noBoss: true, casas: [], vagas: 0 }).length;
-        const r = [env.length, c?.qtd, c?.itemId, d, v?.liquido < 100, k, z].join('|'); return r === '0|3|70000||true|pocao,fraco,boss|0' || r;
+        const r = [env.length, c?.qtd, c?.itemId, d, v?.liquido === 100 && v.bruto > 100, k, z].join('|'); return r === '0|3|70000||true|pocao,fraco,boss|0' || r;
       } finally { [M.ws, E.real] = g; }
+    });
+    await regra('venda: a comissão sai uma vez só, venda parcial repetida conta, e as antigas são corrigidas uma vez (27/12)', () => {
+      const g = E.real; try {
+        E.real = { em: Date.now(), vendas: [], compras: [] };
+        const ev = { id: 'p1', itemId: 70015, tipo: 'item', valor: 420, moeda: 'orb', descricao: '5× Zzz' }, a = R.anotarNegocio(ev, 'venda'); a.em -= 60_000; const b = R.anotarNegocio(ev, 'venda'), c = R.anotarNegocio(ev, 'venda');
+        const em = Date.now(), dia = new Date(em - 3 * 3600_000).toISOString().slice(0, 10), R0 = { vendas: [{ id: 'obs-9-venda', em, itemId: 70015, qtd: 5, moeda: 'orb', bruto: 420, liquido: 357 }] };
+        const L = { ids: { 'vobs-9-venda': em }, dias: { [dia]: { vendas: { 70015: { qtd: 5, liqG: 357 } } } }, vendasLog: [{ em, id: 70015, qtd: 5, bruto: 420, moeda: 'orb', liqG: 357 }] };
+        const n = [R.corrigirVendasObs(R0, L), R.corrigirVendasObs(R0, L)], r = [a.liquido, a.bruto, !!b, c, E.real.vendas.length, n, R0.vendas[0].liquido, Math.round(L.dias[dia].vendas[70015].liqG), Math.round(L.vendasLog[0].liqG)].join('|');
+        return r === '420|494|true||2|1,0|420|420|420' || r;
+      } finally { E.real = g; }
     });
     await regra('preços de hora em hora: anota só item de boss em Gemas, e anúncio repetido conta uma vez (27/12)', () => {
       const L = [], g = R.anotarPreco, a = (o) => g({ tipo: 'item', moeda: 'orb', itemId: 70015, preco: 600, id: 1, ...o }, L, 1e12);
