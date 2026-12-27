@@ -122,10 +122,12 @@ contextBridge.executeInMainWorld({
       const r = /"t"\s*:\s*"(market\.(?:listar|especies|itens))"/.exec(txt);
       return r ? PEDIDO_ABA[r[1]] : null;
     };
+    // 👁️ 7.36: o app só observa — nenhuma consulta dele sai para o jogo (o que o JOGO manda segue normal, pelo próprio send)
+    const enviarObs = () => false;
     function enviarDoApp(txt) {
-      if (!sock || sock.readyState !== 1) return false;
+      return false;
       enviandoDoApp = true;
-      try { sock.send(txt); } finally { enviandoDoApp = false; }
+      try { enviarObs(txt); } finally { enviandoDoApp = false; }
       return true;
     }
     const donoMk = new WeakMap(); // evento -> 'app' | 'jogo' | null (decidido UMA vez por resposta)
@@ -1191,7 +1193,7 @@ contextBridge.executeInMainWorld({
       if (c && Date.now() - c.em < 45 * 60000) return c.v;
       if (!sock || sock.readyState !== 1) return null;
       const antes = shinyHist && shinyHist.em;
-      sock.send(JSON.stringify({ t: 'market.historicoGlobal', pagina: 0, seq: SEQ_SHINY, tipo: 'pokemon', busca: nome, moeda, soShiny: true, ordem: 'recentes' }));
+      enviarObs(JSON.stringify({ t: 'market.historicoGlobal', pagina: 0, seq: SEQ_SHINY, tipo: 'pokemon', busca: nome, moeda, soShiny: true, ordem: 'recentes' }));
       for (let i = 0; i < 15 && (shinyHist && shinyHist.em) === antes; i++) await espera(400);
       if (!shinyHist || shinyHist.em === antes) return null;
       const linhas = (shinyHist.m.linhas || []).filter((x) => x && x.ficha && x.ficha.shiny && String(x.ficha.nome || '').toLowerCase() === nome.toLowerCase() && (!x.moeda || x.moeda === moeda))
@@ -2429,7 +2431,7 @@ contextBridge.executeInMainWorld({
       const k = nick.toLowerCase();
       pvp.avulsoPedido = k; pvp.avulso = null;
       nossos.perfis.set(k, Date.now());
-      sock.send(JSON.stringify({ t: 'ranking.perfil', nick }));
+      enviarObs(JSON.stringify({ t: 'ranking.perfil', nick }));
       for (let i = 0; i < 16 && !(pvp.avulso && pvp.avulso.nick.toLowerCase() === k); i++) await espera(500);
       setTimeout(() => { if (pvp.avulsoPedido === k) pvp.avulsoPedido = null; nossos.perfis.delete(k); }, 15000);
       const a = pvp.avulso;
@@ -2447,7 +2449,7 @@ contextBridge.executeInMainWorld({
       try {
         const antes = topx.linhasEm;
         nossos.ranking = Date.now();
-        sock.send(JSON.stringify({ t: 'ranking.pedir', aba: 'nivel' }));
+        enviarObs(JSON.stringify({ t: 'ranking.pedir', aba: 'nivel' }));
         for (let i = 0; i < 20 && topx.linhasEm === antes; i++) await espera(500);
         nossos.ranking = 0;
         if (topx.linhasEm === antes || !topx.linhas || !topx.linhas.length) { topx.erro = 'O ranking do jogo não respondeu. Tente de novo em instantes.'; return; }
@@ -2459,7 +2461,7 @@ contextBridge.executeInMainWorld({
           const k = l.nick.toLowerCase();
           const t0 = Date.now();
           nossos.perfisXp.set(k, t0);
-          sock.send(JSON.stringify({ t: 'ranking.perfil', nick: l.nick }));
+          enviarObs(JSON.stringify({ t: 'ranking.perfil', nick: l.nick }));
           for (let i = 0; i < 32 && !(topx.perfis[k] && topx.perfis[k].em >= t0); i++) await espera(250);
           if (topx.perfis[k] && topx.perfis[k].em >= t0) lidos[k] = topx.perfis[k];
           topx.feitos++;
@@ -2496,7 +2498,7 @@ contextBridge.executeInMainWorld({
       try {
         const antes = pvp.tabelaEm;
         nossos.tabela = Date.now();
-        sock.send(JSON.stringify({ t: 'pvp.tabela', pagina: 1 }));
+        enviarObs(JSON.stringify({ t: 'pvp.tabela', pagina: 1 }));
         for (let i = 0; i < 40 && pvp.tabelaEm === antes; i++) await espera(500);
         if (pvp.tabelaEm === antes) { pvp.erro = 'a tabela não respondeu'; return { ok: false, motivo: pvp.erro }; }
         const nicks = (pvp.tabela || []).slice(0, Math.max(1, Math.min(100, n))).map((l) => l[1]).filter(Boolean);
@@ -2507,7 +2509,7 @@ contextBridge.executeInMainWorld({
           const k = String(nick).toLowerCase();
           nossos.perfis.set(k, Date.now());
           const t0 = Date.now();
-          sock.send(JSON.stringify({ t: 'ranking.perfil', nick }));
+          enviarObs(JSON.stringify({ t: 'ranking.perfil', nick }));
           for (let i = 0; i < 16 && !(pvp.perfis[nick] && pvp.perfis[nick].em >= t0); i++) await espera(500);
           if (pvp.perfis[nick] && pvp.perfis[nick].em >= t0) novos[nick] = pvp.perfis[nick];
           pvp.feitos++;
@@ -2543,7 +2545,7 @@ contextBridge.executeInMainWorld({
       // Sem o time ativo ainda (a aba PvP do jogo não foi aberta): pede a mesma leitura que a aba faz (no máx. 1×/5 min).
       if ((!pvp.meuTime || !pvp.meuTime.ids) && sock && sock.readyState === 1 && Date.now() - (pvp.pediuInfo || 0) > 5 * 60 * 1000) {
         pvp.pediuInfo = Date.now();
-        try { sock.send(JSON.stringify({ t: 'pvp.info', semLadder: 1 })); } catch {}
+        try { enviarObs(JSON.stringify({ t: 'pvp.info', semLadder: 1 })); } catch {}
       }
       let passivas = null; try { passivas = await tabelaPassivas(); } catch {}
       return { passivas, meuTime: pvp.meuTime || null, euPvp: jogo.eu.pvp ? JSON.parse(JSON.stringify(jogo.eu.pvp)) : null, nivel: Number(jogo.eu.level) || 0, at: pvp.at, coletando: pvp.coletando, feitos: pvp.feitos, total: pvp.total, erro: pvp.erro, linhas, perfis: pvp.perfis, info, meus, tabelaTipos: jogo.tabelaTipos, eu, nick: jogo.eu.nick || null, euKeys: jogo.keys.slice(0, 80) };
@@ -2955,7 +2957,7 @@ contextBridge.executeInMainWorld({
           if (!PEDIDOS[t] || !sock || sock.readyState !== 1) return false;
           const msg = { t };
           if (t !== 'market.meus') { msg.pagina = Math.max(0, Math.min(4, pagina | 0)); msg.seq = SEQ; }
-          sock.send(JSON.stringify(msg));
+          enviarObs(JSON.stringify(msg));
           return true;
         },
         ler() { return JSON.parse(JSON.stringify(keep)); },

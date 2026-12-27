@@ -92,7 +92,7 @@ const pkTelaAtual = () => { const g = pkGrupoDe(pkTab) || PK_GRUPOS[0]; return g
 let pkPedirAberto = false;
 // o que a conta está fazendo agora, numa frase curta
 function pkFazendo(r) {
-  if (!r) return 'carregando…'; if (!r.ligado) return 'app parado';
+  if (!r) return 'carregando…'; if (!r.ligado && !r.observador) return 'app parado';
   if (r.torre) return r.torre.andar ? `Torre · andar ${r.torre.andar}${r.torre.alvo ? ` de ${r.torre.alvo}` : ''}` : 'indo para a Torre';
   if (r.emBoss || r.bossAuto) return r.bossNome ? `no boss · ${r.bossNome}` : 'no boss'; return r.hunt ? `caçando · ${r.hunt}` : 'caçando';
 }
@@ -102,7 +102,7 @@ let pkSaudeAberta = false;
 function pkSaude(contas) {
   const C = contas.filter((x) => x.r && x.r.saude); if (!C.length) return null;
   const linhas = [], infos = []; for (const x of C) for (const i of x.r.saude.itens || []) (i.nivel === 'erro' ? linhas : infos).push({ x, i });
-  for (const x of contas) if (x.r && !x.r.ligado) linhas.push({ x, i: { txt: 'O app está parado nesta conta' } });
+  for (const x of contas) if (x.r && !x.r.ligado && !x.r.observador) linhas.push({ x, i: { txt: 'O app está parado nesta conta' } });
   const b = el('section', 'pk-saude' + (linhas.length ? ' ruim' : '')); b.setAttribute('aria-label', 'Checagem das contas');
   const ha = (d) => { const m = Math.round((Date.now() - d) / 60000); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 2880 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} dias`; };
   const topo = el('div', 'pk-saude-t'); topo.append(el('i', 'pk-ponto ' + (linhas.length ? 'mal' : 'ok')), el('b', null, linhas.length ? `${linhas.length} ${linhas.length === 1 ? 'problema' : 'problemas'} agora` : `Tudo certo ${C.length > 1 ? `nas ${C.length} contas` : 'na conta'}`), el('small', null, `conferido ${ha(Math.min(...C.map((x) => x.r.saude.em)))}`));
@@ -155,7 +155,7 @@ async function renderTrader(irTopo) {
     num('Revendas hoje', String(h.revendas || 0), h.prejuizos ? `${h.prejuizos} com prejuízo` : 'nenhuma com prejuízo', ''),
   );
   const bts = el('div', 'pk-acoes');
-  bts.append(pkSwitch(r.ligado, r.ligado ? 'App ligado' : 'App parado', () => ctl('ligar', !r.ligado, `${pkNome(c)}: ${!r.ligado ? 'ligado' : 'parado'}`)));
+  if (r.observador) bts.append(el('span', 'tip', '👁️ Só observando: o app não manda nada ao jogo')); else bts.append(pkSwitch(r.ligado, r.ligado ? 'App ligado' : 'App parado', () => ctl('ligar', !r.ligado, `${pkNome(c)}: ${!r.ligado ? 'ligado' : 'parado'}`)));
   const modo = pkSwitch(!r.simulacao, r.simulacao ? 'Simulação (não gasta)' : 'Modo real', () => {
     if (r.simulacao && !confirm(`Modo real em ${pkNome(c)}: o app passa a comprar e vender de verdade, com os limites de Coins e Gemas da conta. Continuar?`)) { renderTrader(); return; }
     ctl('simulacao', !r.simulacao, `${pkNome(c)}: ${r.simulacao ? 'modo real' : 'simulação'}`);

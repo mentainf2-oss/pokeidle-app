@@ -118,7 +118,7 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
 
   // avisos: só o que importa, sem repetir
   const AVISOS = [
-    [/^💰 vendido/, 'Vendido'], [/Mega Shiny|Shiny Stone Fragment/, 'Drop raro'], [/^⚡ disjuntor/, 'Disjuntor'],
+    [/^🔔/, 'Atenção'], [/^📩/, 'Mensagem de jogador'], [/^💰 vendido/, 'Vendido'], [/Mega Shiny|Shiny Stone Fragment/, 'Drop raro'], [/^⚡ disjuntor/, 'Disjuntor'],
     [/^🧠 Claude vetou/, 'Claude vetou uma compra'], [/^👑 série encerrada|^👑 rotação virou/, 'Boss'],
   ];
   function avisar(id, r) {
@@ -153,7 +153,7 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
     cfg.ligados = cfg.ligados || {};
     if (Date.now() - inicioApp < 3 * 60_000) return;                    // dá tempo de a conta religar sozinha
     if (r.ligadoSalvo === false) { if (cfg.ligados[id]) { cfg.ligados[id] = false; salvar(); } return; }   // você parou: fica parado
-    if (cfg.ligados[id] && !r.ligado && !religados.has(id)) {
+    if (!r.observador && cfg.ligados[id] && !r.ligado && !religados.has(id)) {
       religados.add(id);
       await ponte(id, 'controle', 'ligar', true);
       if (ctx.alert && cfg.avisos) ctx.alert('pkapp', `Religado — ${r.nick || nomeDa(id)}`, 'O app estava ligado antes de reiniciar e voltou a trabalhar com os mesmos ajustes.', `${id}|religado|${inicioApp}`);

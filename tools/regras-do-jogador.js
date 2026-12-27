@@ -254,6 +254,14 @@ window.__REGRAS_DO_JOGADOR = async function () {
         return r.join() === 'false,true,true,false,5100,true,false,true,true,true,false' || r.join();
       } finally { [E.gastosRecentes, E.disjuntorAte, E.gemasHoje, M.gemas, CFG.disjuntorToken, CFG.reservaGemasToken] = g; }
     });
+    await regra('só observa: nada é enviado ao jogo, anota compra e venda pelo aviso e avisa o que importa (27/12)', () => {
+      const g = [M.ws, E.real], env = []; try {
+        M.ws = { readyState: 1, send: (x) => env.push(x) }; E.real = { em: Date.now(), vendas: [], compras: [] };
+        const c = R.anotarNegocio({ id: 'q1', total: 21, moeda: 'orb', descricao: '3× Boss Token' }, 'compra'), d = R.anotarNegocio({ id: 'q1', total: 21, moeda: 'orb', descricao: '3× Boss Token' }, 'compra'), v = R.anotarNegocio({ id: 'q2', valor: 100, moeda: 'orb', descricao: '1× Zzz' }, 'venda');
+        const k = R.avisosObs({ pocao: 10, revive: 500, bola: 9000, revives5: 12, tokens: 120, noBoss: false, casas: [], vagas: 0 }).map((x) => x.k).join(), z = R.avisosObs({ pocao: null, revive: 90, bola: 900, revives5: 0, tokens: 120, noBoss: true, casas: [], vagas: 0 }).length;
+        const r = [env.length, c?.qtd, c?.itemId, d, v?.liquido < 100, k, z].join('|'); return r === '0|3|70000||true|pocao,fraco,boss|0' || r;
+      } finally { [M.ws, E.real] = g; }
+    });
     await regra('boss: junta 100 tokens antes de entrar; trocando de boss, segue com o que tem (25/12)', () => {
       const g = [CFG.bossTokensMin, M.bossSeguirEm, M.nick]; try { M.nick = 'Fernan'; CFG.bossTokensMin = 100; M.bossSeguirEm = 0; const a = R.tokensParaEntrar(); M.bossSeguirEm = Date.now(); const b = R.tokensParaEntrar(); return (a >= 100 && b < 20) || `${a} ${b}`; } finally { [CFG.bossTokensMin, M.bossSeguirEm, M.nick] = g; }
     });
