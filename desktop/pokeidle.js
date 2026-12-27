@@ -365,7 +365,15 @@ module.exports = function createPokeIdle(ctx) {
     v.webContents.on('zoom-changed', (_e, dir) => { setZoom(a.id, (account(a.id) || {}).zoom + (dir === 'in' ? 0.1 : -0.1)); send('status', snapshot()); });
     // Caiu ou não carregou: tenta de novo sozinho (a conta precisa ficar conectada).
     const retry = () => setTimeout(() => { if (views.get(a.id) === v && !v.webContents.isDestroyed() && !emLogin(a.id)) v.webContents.loadURL(urlOf(a)); }, 20 * 1000);
-    v.webContents.on('render-process-gone', retry);
+    // 7.34 (26/12: a HRNF ficou preta 3 vezes em 20 min, uns 25 s cada): guarda o motivo no histórico da conta e volta em 3 s; se cair de novo em 5 min, espera os 20 s.
+    let caiuEm = 0;
+    v.webContents.on('render-process-gone', (_e, d) => {
+      if (views.get(a.id) !== v) return;   // foi o próprio app que fechou para reabrir
+      const ag = Date.now(), seguida = ag - caiuEm < 5 * 60 * 1000; caiuEm = ag;
+      const L = optLog.get(a.id) || []; L.unshift({ t: ag, mb: null, motivo: `a tela do jogo caiu (${(d && d.reason) || '?'})` }); optLog.set(a.id, L.slice(0, 5));
+      if (seguida) return retry();
+      setTimeout(() => { if (views.get(a.id) === v && !v.webContents.isDestroyed() && !emLogin(a.id)) v.webContents.loadURL(urlOf(a)); }, 3000);
+    });
     v.webContents.on('did-fail-load', (_e, code, _d, _u, main) => { if (main && code !== -3) retry(); });
     // Página travada (congelou): se em 15 s não voltar a responder, abre a conta de novo num processo
     // novo — o mesmo que fechar e abrir o app, sem perder o login.
