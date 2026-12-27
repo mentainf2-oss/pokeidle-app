@@ -25,6 +25,6 @@ function resumir(contas, antes, agora) {
     linhas.push(`Token rende ${n(rende)} 🔮 no ${b.nome.replace(/^./, (x) => x.toUpperCase())}: pague até ${Math.max(0, Math.floor(rende - 1))} 🔮`);
   }
   const viu = Object.keys(guardar).length > 0;
-  return { titulo: 'Preços dos itens de boss', texto: viu ? linhas.join('\n') : '', guardar, rende };
+  return { titulo: 'Preços dos itens de boss', texto: viu ? linhas.join('\n') : 'Nenhum anúncio novo apareceu no Radar ainda. Confira se o Radar da HrnFarm está ligado.', guardar, rende };
 }
 module.exports = { resumir, valorDe };

@@ -267,6 +267,10 @@ window.__REGRAS_DO_JOGADOR = async function () {
       a({}); a({ preco: 550 }); a({ id: 2, moeda: 'gold' }); a({ id: 3, itemId: 5 }); a({ id: 4, tipo: 'pokemon' });
       return L.length === 1 && L[0].preco === 550 || JSON.stringify(L);
     });
+    await regra('preços: a mensagem do Radar chega inteira até a lista (27/12: o filtro de mensagens descartava)', () => {
+      const L = R.precosVistos, n = L.length; R.receber(JSON.stringify({ t: 'mercado.radar', achados: [{ id: 'teste-r', tipo: 'item', itemId: 70014, moeda: 'orb', preco: 119, qtd: 1 }], mais: 0 }));
+      const ok = L.length === n + 1 && L[L.length - 1].preco === 119; if (ok) L.pop(); return ok || `ficou com ${L.length - n}`;
+    });
     await regra('boss: junta 100 tokens antes de entrar; trocando de boss, segue com o que tem (25/12)', () => {
       const g = [CFG.bossTokensMin, M.bossSeguirEm, M.nick]; try { M.nick = 'Fernan'; CFG.bossTokensMin = 100; M.bossSeguirEm = 0; const a = R.tokensParaEntrar(); M.bossSeguirEm = Date.now(); const b = R.tokensParaEntrar(); return (a >= 100 && b < 20) || `${a} ${b}`; } finally { [CFG.bossTokensMin, M.bossSeguirEm, M.nick] = g; }
     });

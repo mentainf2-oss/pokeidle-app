@@ -134,12 +134,12 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
 
   // 💹 7.37: preço dos itens de boss de hora em hora, com o que as contas viram (nada é perguntado ao jogo)
   async function avisarPrecos() {
-    const h = Math.floor(Date.now() / 3600_000); if (cfg.precoHora === h) return;
-    const primeira = cfg.precoHora == null, R = [...resumos.values()].filter((x) => Date.now() - x.em < 5 * 60_000).map((x) => x.r).filter((r) => Array.isArray(r.precosVistos));
+    const h = Math.floor(Date.now() / 3600_000); if (cfg.precoHoraV === h || Date.now() - inicioApp < 6 * 60_000) return;   // 6 min depois de abrir: dá tempo de ver anúncios
+    const R = [...resumos.values()].filter((x) => Date.now() - x.em < 5 * 60_000).map((x) => x.r).filter((r) => Array.isArray(r.precosVistos));
     if (!R.length) return;                                                // nenhuma conta lida ainda: tenta no próximo minuto
-    cfg.precoHora = h; const x = precoHora.resumir(R, cfg.precoAntes || {}, Date.now());
+    cfg.precoHoraV = h; const x = precoHora.resumir(R, cfg.precoAntes || {}, Date.now());
     cfg.precoAntes = x.guardar; salvar();
-    if (!primeira && cfg.avisos && ctx.alert && x.texto) ctx.alert('pkapp', x.titulo, x.texto, `precos|${h}`);
+    if (cfg.avisos && ctx.alert) ctx.alert('pkapp', x.titulo, x.texto, `precos|${h}`);
   }
 
   // parecer do dia: avisa uma vez por conta e por dia (PC, celular e Discord, pelos canais de Ajustes → Avisos)
