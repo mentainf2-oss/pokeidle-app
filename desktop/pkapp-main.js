@@ -139,10 +139,10 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
     if (!R.length) return;                                                // nenhuma conta lida ainda: tenta no próximo minuto
     cfg.precoHoraV = h; const x = precoHora.resumir(R, cfg.precoAntes || {}, Date.now());
     cfg.precoAntes = x.guardar; salvar();
-    const l = precoHora.lucros([...resumos.values()].filter((y) => Date.now() - y.em < 5 * 60_000).map((y) => y.r), cfg.lucroAntes, new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10));
-    cfg.lucroAntes = l.guardar; salvar();
+    const l = precoHora.lucros([...resumos.values()].filter((y) => Date.now() - y.em < 5 * 60_000).map((y) => y.r), cfg.lucroRealAntes, new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10), x.val);
+    cfg.lucroRealAntes = l.guardar; salvar();
     const v = precoHora.paraVender(R, x.val);                             // 📦 7.41: no lugar de um aviso por drop
-    if (cfg.avisos && ctx.alert) ctx.alert('pkapp', l.titulo || x.titulo, [l.texto, `📦 Para vender (na mochila)\n${v}`, `${x.titulo}\n${x.texto}`].filter(Boolean).join('\n\n'), `precos|${h}`);
+    if (cfg.avisos && ctx.alert) ctx.alert('pkapp', l.titulo || x.titulo, [l.texto, `📦 Na mochila, sem anunciar\n${v}`, `${x.titulo}\n${x.texto}`].filter(Boolean).join('\n\n'), `precos|${h}`);
   }
 
   // parecer do dia: avisa uma vez por conta e por dia (PC, celular e Discord, pelos canais de Ajustes → Avisos)

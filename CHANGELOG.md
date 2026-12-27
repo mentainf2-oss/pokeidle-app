@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.42 | 27/12/2026 | 💰 **Lucro real no aviso da hora** ("o que foi realmente comprado e feito em boss no dia, e o que já foi vendido e o que falta para vender"): por conta, tokens comprados e usados com o custo de cada um, itens vendidos já sem a comissão e o que ainda falta vender. |
 | 7.41 | 27/12/2026 | 📦 **Um aviso por hora em vez de um por drop** ("apenas me avise a cada hora quanto em cada conta tem para vender"): o resumo da hora mostra os itens de boss na mochila de cada conta e quanto valem, já sem a comissão. |
 | 7.40 | 27/12/2026 | 💰 **Lucro das 4 contas de hora em hora no celular**: o total de hoje, cada conta e quanto entrou na última hora, no mesmo aviso dos preços dos itens de boss. |
 | 7.39 | 27/12/2026 | 🗺️ **Volta à hunt sozinha quando os tokens acabam** ("dá para colocar para voltar a hunt automaticamente"): o jogo desliga o Repetir boss e deixa a conta parada no Centro. O app cura e volta para a mesma hunt em 30 s, e avisa no celular. É a única coisa que ele manda ao jogo; compra, venda e boss seguem bloqueados. |

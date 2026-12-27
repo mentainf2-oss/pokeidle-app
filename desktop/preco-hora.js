@@ -38,16 +38,25 @@ function paraVender(contas, val) {
   if (total) linhas.push(`Total: ≈ ${Math.round(total).toLocaleString('pt-BR')} 🔮`);
   return linhas.join('\n') || 'ainda não li as mochilas';
 }
-// 💰 lucro de hoje de cada conta (o mesmo número do Painel) e quanto entrou desde o aviso anterior
-const sinal = (v) => `${v < 0 ? '−' : '+'}${Math.abs(Math.round(v)).toLocaleString('pt-BR')}`;
-function lucros(contas, antes, dia) {
-  const base = antes && antes.dia === dia ? antes.v || {} : {}, novoDia = !!(antes && antes.dia && antes.dia !== dia), v = {}, linhas = []; let total = 0, na = 0, comparou = false;
+// 💰 lucro real de hoje: vendido + o que falta vender (preço da hora, sem a comissão) − o custo dos tokens usados. Token guardado não é gasto nem lucro.
+const sinal = (v) => `${v < 0 ? '−' : '+'}${Math.abs(Math.round(v)).toLocaleString('pt-BR')}`, i0 = (v) => Math.round(v).toLocaleString('pt-BR');
+function lucros(contas, antes, dia, val) {
+  const base = antes && antes.dia === dia ? antes.v || {} : {}, novoDia = !!(antes && antes.dia && antes.dia !== dia), v = {}, blocos = []; let total = 0, na = 0, comparou = false, rec = 0, fal = 0;
   for (const r of contas) {
-    const x = r.hoje && r.hoje.lucroG; if (typeof x !== 'number' || !r.nick) continue;
-    v[r.nick] = x; total += x; const d = base[r.nick] != null ? x - base[r.nick] : novoDia ? x : null; if (d != null) { na += d; comparou = true; }
-    linhas.push(`${r.nick}: ${sinal(x)} 🔮${d == null ? '' : ` (${sinal(d)} na hora)`}`);
+    if (!r.nick) continue; const b = r.bossReal, p = (r.hoje && r.hoje.partes) || {}, outras = (Number(p.revendas) || 0) + (Number(p.itens) || 0);
+    if (!b && !outras) { v[r.nick] = 0; blocos.push(`${r.nick}: sem boss hoje`); continue; }
+    let falta = 0, nf = 0, semPreco = false; for (const [id, q] of Object.entries((b && b.falta) || {})) { nf += q; if (val && val[id] > 0) falta += q * val[id] * (1 - COMISSAO); else semPreco = true; }
+    const x = (b ? b.recebeu + falta - b.custo : 0) + outras; v[r.nick] = x; total += x; rec += b ? b.recebeu : 0; fal += falta;
+    const d = base[r.nick] != null ? x - base[r.nick] : novoDia ? x : null; if (d != null) { na += d; comparou = true; }
+    const L = [`${r.nick}: ${sinal(x)} 🔮${d == null ? '' : ` (${sinal(d)} na hora)`}`];
+    if (b) {
+      L.push(`· comprou ${i0(b.comprou)} tokens (${i0(b.gastou)} 🔮), lutou ${i0(b.lutas)} (${i0(b.custo)} 🔮)`);
+      L.push(`· vendeu ${i0(b.vendeu)} (${i0(b.recebeu)} 🔮), falta vender ${i0(nf)}${nf ? ` (≈ ${i0(falta)} 🔮${semPreco ? ', falta preço' : ''})` : ''}`);
+    }
+    if (Math.round(outras)) L.push(`· pokémon e outros itens: ${sinal(outras)} 🔮`);
+    blocos.push(L.join('\n'));
   }
-  if (!linhas.length) return { titulo: null, texto: '', guardar: antes || null };
-  return { titulo: `Lucro hoje: ${sinal(total)} 🔮${comparou ? ` (${sinal(na)} na hora)` : ''}`, texto: linhas.join('\n'), guardar: { dia, v: { ...base, ...v } } };
+  if (!blocos.length) return { titulo: null, texto: '', guardar: antes || null };
+  return { titulo: `Lucro real hoje: ${sinal(total)} 🔮${comparou ? ` (${sinal(na)} na hora)` : ''}`, texto: `Já vendido: ${i0(rec)} 🔮 · falta vender: ≈ ${i0(fal)} 🔮\n\n${blocos.join('\n')}`, guardar: { dia, v: { ...base, ...v } } };
 }
 module.exports = { resumir, valorDe, lucros, paraVender };
