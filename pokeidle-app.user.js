@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.45
+// @version      7.46
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.45';
+  const VERSAO_APP = '7.46';
   /* 👁️ 7.36 SÓ OBSERVA (27/12/2026: o jogo proibiu automação de fora; o jogador: "faça o app ficar analisando sem mexer em nada … e me avisando pelo celular").
    * Nada sai daqui para o jogo: `enviar` e `pedir` são a única saída e estão fechadas. As contas saem só do que o jogo já manda para a tela. */
   const OBSERVADOR = true;
@@ -955,7 +955,7 @@
       if (Math.min(...L.map((l) => l.em || Date.now())) < lim) { completo = true; break; }
     }
     const res = linhas.filter((l) => (l.em || 0) >= lim && l.tipo !== 'deposito' && l.tipo !== 'saque' && l.tipo !== 'diamante');
-    res.completo = ok && completo; res.maisAntigo = linhas.length ? menorDe(linhas, (l) => l.em || Date.now()) : null;
+    res.ok = ok; res.completo = ok && completo; res.maisAntigo = linhas.length ? menorDe(linhas, (l) => l.em || Date.now()) : null;
     return res;
   }
   /* 👑 RELATÓRIO DO BOSS PELO HISTÓRICO COMPLETO (5.74, pedido do jogador): lê TODAS as páginas do histórico de compras e de
@@ -1054,6 +1054,8 @@
     const comprando = CFG.mod.compras || CFG.mod.sniperIt || CFG.mod.sniperPk || CFG.tokenAutoCompra;
     if (!forcar && Date.now() - (E.real?.em || 0) < (comprando ? 10 : 30) * 60_000) return;
     const [vendas, compras] = [await lerHistoricoProprio('market.historico'), await lerHistoricoProprio('market.historicoCompras')];
+    // 7.46: sem resposta do jogo a lista vinha vazia e apagava as compras do dia: o painel passava a supor o token pelo menor anúncio e o lucro dobrava
+    if (!vendas.ok || !compras.ok) { E.real = { ...(E.real || { vendas: [], compras: [] }), em: Date.now() - 5 * 60_000 }; log('💰 lucro real: o jogo não respondeu o histórico — mantive o que já tinha', 'info'); return; }
     const norm = (l, lado) => ({ id: l.id, em: l.em, desc: l.descricao, vendedor: l.vendedor ?? null, comprador: l.comprador ?? null, pokemonId: l.pokemonId ?? l.ficha?.id ?? null, itemId: l.itemId ?? null, qtd: Number(String(l.descricao || '').match(/^(\d+)×/)?.[1]) || l.qtd || 1, tipo: (l.pokemonId != null || l.ficha) ? 'pokemon' : l.itemId != null ? 'item' : (l.tipo === 'pokemon' ? 'pokemon' : 'item'), transacao: l.tipo, moeda: l.moeda, bruto: l.bruto ?? l.preco ?? 0, liquido: lado === 'venda' ? l.liquido ?? liquidoVenda(l.bruto ?? l.preco ?? 0, l.moeda, (l.pokemonId != null || l.ficha) ? 'pokemon' : 'item') : null });
     E.real = { em: Date.now(), vendas: vendas.map((l) => norm(l, 'venda')), compras: compras.map((l) => norm(l, 'compra')) };
     persistir();
@@ -4446,11 +4448,23 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
     if (tokenIlimitadoAtivo()) { const T = E.tokIlim; T.lutas++; T.custo += cT; for (const x of drops || []) if (x.itemId && DROPS_BOSS().includes(Number(x.itemId))) T.drops[x.itemId] = (T.drops[x.itemId] || 0) + (x.qtd || 1); }
     for (const x of drops || []) if (x.itemId && DROPS_BOSS().includes(Number(x.itemId))) d.drops[x.itemId] = (d.drops[x.itemId] || 0) + (x.qtd || 1);
   }
+  /* 🧾 7.46 (o jogador, 27/12: "está certo esse lucro de 16k no app?"): não estava. O painel avaliava TODOS os drops do dia pelo preço de agora,
+   * até os que já tinham sido vendidos por menos. Vendido entra pelo que rendeu de verdade; só o que falta vender entra pelo preço de agora.
+   * Venda acima dos drops do dia (sobra de ontem) não conta, para não somar duas vezes. */
+  function valorRealDrops(d, preco = precoGemaItem) {
+    let recebido = 0, falta = 0;
+    for (const [id, n0] of Object.entries(d?.drops || {})) {
+      const n = Number(n0) || 0, v = d.vendas?.[id], q = Number(v?.qtd) || 0;
+      if (q > 0) recebido += (Number(v.liqG) || 0) * Math.min(1, n / q);
+      if (n > q) falta += (n - q) * (preco(Number(id)) || 0) * (1 - COMISSAO);
+    }
+    return { recebido, falta, total: recebido + falta };
+  }
   function resumoLivroBoss(dias = 14) {
     const L = livroBoss(), out = [];
     for (const k of Object.keys(L.dias).sort().reverse().slice(0, dias)) {
       const d = L.dias[k], vend = Object.values(d.vendas).reduce((t, v) => t + v.liqG, 0), qv = Object.values(d.vendas).reduce((t, v) => t + v.qtd, 0);
-      const ganhos = Object.entries(d.drops).reduce((t, [id, n]) => t + n * (precoGemaItem(id) || 0) * (1 - COMISSAO), 0), qg = Object.values(d.drops).reduce((t, n) => t + n, 0);
+      const ganhos = valorRealDrops(d).total, qg = Object.values(d.drops).reduce((t, n) => t + n, 0);
       out.push({ dia: k, lutas: d.lutas, tokComprados: d.tokComprados, precoMedioCompra: d.tokComprados ? d.tokGastoG / d.tokComprados : null, custoUsados: d.custoUsadosG, dropsGanhos: qg, dropsValor: ganhos, vendidos: qv, recebido: vend, lucroRealizado: vend - d.custoUsadosG, lucroDosDrops: ganhos - d.custoUsadosG, drops: d.drops, vendas: d.vendas });
     }
     const est = estoqueBoss(L); return { dias: out, estoque: { qtd: est.qtd, medio: est.medio, proximo: est.proximo } };
@@ -4528,7 +4542,14 @@ Responda SÓ com JSON numa linha: {"resposta": "texto para enviar", "preco": num
      * já sem a comissão − os tokens das lutas de hoje. Recebido e estoque continuam aparecendo, só como informação. */
     const precoCons = (id) => { const v = [M.resumo[id]?.minOrb, M.recentesOrb?.[id], M.medias[id]?.orb?.media].map(Number).filter((x) => x > 0); return v.length ? Math.min(...v) : 0; };
     let valorDrops = 0; for (const [id, q] of Object.entries(bd.drops || {})) if (ids.includes(Number(id))) valorDrops += q * precoCons(Number(id)) * (1 - COMISSAO);
-    return { ...bd, horas, porHora: bd.lutas / horas, seg: mediana(bd.durs) || null, vitPct: bd.vit / bd.lutas, dropados, vendidos, recebido, pendente, valorDrops, custoTk, custo, lucro: valorDrops - custo };
+    const base = { ...bd, horas, porHora: bd.lutas / horas, seg: mediana(bd.durs) || null, vitPct: bd.vit / bd.lutas, dropados, vendidos, recebido, pendente, valorDrops, custoTk, custo, lucro: valorDrops - custo };
+    // 7.46: com o dia anotado no livro, vale ele: custo real de cada token usado e o que os drops renderam de verdade
+    const ld = E.bossLivro?.dias?.[bd.dia];
+    if (ld && ld.lutas >= bd.lutas * 0.9 && ld.custoUsadosG > 0) {
+      const vr = valorRealDrops(ld), V = Object.values(ld.vendas || {});
+      return { ...base, vendidos: V.reduce((t, v) => t + v.qtd, 0), recebido: V.reduce((t, v) => t + v.liqG, 0), valorDrops: vr.total, custoTk: ld.custoUsadosG / ld.lutas, custo: ld.custoUsadosG, lucro: vr.total - ld.custoUsadosG };
+    }
+    return base;
   }
   // vale comprar token a X 🔮? lucro por token em cada prêmio, com o preço dos drops de agora e o de 7 dias, e a sua taxa de vitória
   function estudoToken() {
@@ -6880,7 +6901,7 @@ html:not(.mobile) [data-modal="amigos"] .dm-composer{position:sticky;bottom:0}}`
         + (H.length ? `<table><tr><th>Dia</th><th class="num">Andar</th><th>Como acabou</th><th class="num">Tempo</th><th class="num">XP</th><th class="num">XP por hora</th></tr>${H.map((x) => `<tr><td>${x.dia.slice(8, 10)}/${x.dia.slice(5, 7)}</td><td class="num">${fmt(x.andarMax)} de ${fmt(x.alvo)}</td><td>${esc(pq[x.motivo] || x.motivo)}</td><td class="num">${x.min != null ? `${x.min} min` : '—'}</td><td class="num">${x.xp ? curto(x.xp) : '—'}</td><td class="num">${x.xp && x.min ? curto(x.xp / x.min * 60) : '—'}</td></tr>`).join('')}</table>` : ''); }
     const L = lv.dias.filter((d) => d.lutas > 0).slice(0, 10);
     $('#b-dias').innerHTML = (L.length ? `<table><tr><th>Dia</th><th class="num">Lutas</th><th class="num">Tokens custaram</th><th class="num">Drops valem</th><th class="num">Lucro</th></tr>${L.map((d) => `<tr><td>${d.dia.slice(8, 10)}/${d.dia.slice(5, 7)}</td><td class="num">${fmt(d.lutas)}</td><td class="num">${g(d.custoUsados)}</td><td class="num">${g(d.dropsValor)}</td><td class="num">${sg(d.lucroDosDrops)}</td></tr>`).join('')}</table>` : '<span class="mudo">Nenhuma luta anotada ainda.</span>')
-      + `<p class="mudo" style="margin:4px 0 0">Lucro = o que os drops do dia valem hoje, sem a comissão − o que os tokens usados custaram.${C.semCusto > 0 ? ` Fora da conta: ${g(C.semCusto)} de vendas em dias sem luta anotada (o custo daqueles tokens se perdeu, então não dá para dizer o lucro).` : ''}</p>`;
+      + `<p class="mudo" style="margin:4px 0 0">Lucro = o que os drops do dia renderam (os que faltam vender, pelo preço de agora), sem a comissão − o que os tokens usados custaram.${C.semCusto > 0 ? ` Fora da conta: ${g(C.semCusto)} de vendas em dias sem luta anotada (o custo daqueles tokens se perdeu, então não dá para dizer o lucro).` : ''}</p>`;
   }
   function montarBoss() {
     // 6.96: o que importa primeiro (situação, lucro, próximos dias, drops); ajustes e contas detalhadas ficam recolhidos
@@ -7359,7 +7380,7 @@ $('#b-evmin').value = CFG.tokenLucroMinGemas ?? 0.5; $('#b-evmin').onchange = (e
       const B = E.boss;
       { const r = resultadoBossDia(); $('#b-dia').innerHTML = r ? `<div class="kv" style="margin:0"><span>Lutas hoje</span><b>${fmt(r.lutas)} · ${Math.round(r.vitPct * 100)}% vitórias</b><span>Ritmo</span><b>~${Math.round(r.porHora)} lutas/h${r.seg ? ` · ${r.seg} s por luta` : ''}</b>
           <span>Drops</span><b>${Object.entries(r.drops).map(([id, n]) => `${esc((E.nomesItens[id] || id).toString().replace(' Stone Fragment', '').replace(' TM Disk Piece', ' TM'))} ×${n}`).join(' · ') || '—'}</b>
-          <span>Recebido (drops vendidos)</span><b class="bom">${fmt(Math.round(r.recebido))} 🔮 <span class="mudo">(${r.vendidos} vendidos)</span></b><span>Drops de hoje valem</span><b>~${fmt(Math.round(r.valorDrops))} 🔮 <span class="mudo">(pelo menor preço de agora/6 h/7 dias, sem a comissão)</span></b><span>Estoque de drops (todos os dias)</span><b class="mudo">~${fmt(Math.round(r.pendente))} 🔮 — não entra no lucro do dia</b>
+          <span>Recebido (drops vendidos)</span><b class="bom">${fmt(Math.round(r.recebido))} 🔮 <span class="mudo">(${r.vendidos} vendidos)</span></b><span>Drops de hoje valem</span><b>~${fmt(Math.round(r.valorDrops))} 🔮 <span class="mudo">(vendidos pelo que renderam, o resto pelo preço de agora, sem a comissão)</span></b><span>Estoque de drops (todos os dias)</span><b class="mudo">~${fmt(Math.round(r.pendente))} 🔮 — não entra no lucro do dia</b>
           <span>Tokens usados</span><b>${fmt(r.lutas)} × ${r.custoTk.toFixed(2)} 🔮 = ${fmt(Math.round(r.custo))} 🔮</b><span>Lucro do dia</span><b class="${r.lucro >= 0 ? 'bom' : 'ruim'}">~${fmt(Math.round(r.lucro))} 🔮${cambioImplicito()?.taxa ? ` (~${curto(r.lucro * cambioImplicito().taxa)})` : ''}</b></div>
           <p class="mudo" style="margin:4px 0 0">Cada drop é anunciado logo (até ${CFG.bossAnunciosPorItem} anúncios por item), pelo menor preço listado agora${CFG.bossDropPisoMedia ? `, nunca abaixo de ${Math.round(CFG.bossDropPisoMedia * 100)}% da média de 7 dias` : ''}.</p>` : '<span class="mudo">Nenhuma luta hoje ainda.</span>';
         try {   // 📒 6.09 livro do boss
@@ -7920,7 +7941,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
     papeis: () => Object.keys(PAPEIS),
   };
   try { Object.defineProperty(PAGINA, '__PKAPP_PONTE', { value: ponteDesktop, configurable: true }); } catch {}
-  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ recadoRepetido, corrigirVendasObs, bossRealHoje, deveVoltar, vigiarVolta, enviarTeste: enviar, venderDropsObs: () => venderDropsBoss(), anotarPreco, receber, precosVistos: PRECOS_VISTOS, avisosObs, anotarNegocio, enviarObs: () => enviar({ t: 'hunt.select' }), disjuntor, gastoPago, tokenPodeEnviar, aplicarEstado, mercadoEmUso, pontosSacrificio, regraBate, ctxDaRegra, aoCompra, valorTm, tetoDaEspecie, somarFontes, lucroFontes, motivoItemFora, precoDeVenda, valorPokemon, patrimonio, saudeFiltrar, vendavelNoFim, provaVenda, limparPendentes, esperaDoAviso, recentes, provaGemas, proximoDaFila, aceitaMercado, mediaCasa, duvidasHunt, vencedorTeste, irParaHunt, escolherHunt, evTokenGemas, preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
+  try { Object.defineProperty(PAGINA, '__PKAPP', { value: { M, E, CFG, FAT, CAT, sincronizarCasas, aprenderXpShare, cicloXpShare, recuperarFila, bossDaConta, LIVRO, cicloEvolucao, aprenderEvoluir, PRC_: PRC, aprenderRevendas, vagasPk, precoMercado, preEvoBoa, gemaParada, pisoGemaParada, compraDeIrma, prazoGemas, comprarBaratoParaUpar, resumoLivroBoss, livroBossDoHistorico, registrarLutaBoss, reconstruirLivroBoss, negociadorLocal, conferenteLocal, estrategiaLocal, novoPedido, valorDoChat, ritmo, estudoCasas, quadroBoss, lucroDaRotacao, precoMercado, precoGemas, curvaNivel, rankingEspecies, cambioImplicito, preyHoje, valorBonusH, PRC, precoPrecificador, vagasPk, ehOutland, validarRegraClaude, revendaItem, tetoDoJogador, _receber: receber, _comprar: comprar, _encher: encherComColecao, _shiny: comprarParaUpar, melhorNivelShiny, estudar, resumoEstudo, _conc: menorConcorrentePk, estudoToken, resultadoBossDia, exportarCfg, importarCfg, compilarParecer, fecharDia, aprender, DEC, bossDaConta, cicloHunt, abrirVagaParaShiny, instalarFiltroPopups, novoPedido, interpretarLocal, cicloPedidos, ir: (k) => { abaAtual = k; pintar(); }, tetoTokenGemas, evTokenGemas, fonteGemaItem, mercadoBoss, leituraMercadoBoss, pisoDropBoss, estudoDiaRay, seguraDropDiaRay, tendenciaDe, tendenciaDrop, bossDoDia, travadas, TRAV, estudoDiaRay, atualizarBase, tudoDesde, limparLeituras: () => { for (const k of Object.keys(_lido)) delete _lido[k]; }, anuncioDoApp, reajustarAnuncios, giroTotal, cicloFada, _regras: () => ({ recadoRepetido, corrigirVendasObs, bossRealHoje, valorRealDrops, resultadoBossDia, conferirLucroReal, deveVoltar, vigiarVolta, enviarTeste: enviar, venderDropsObs: () => venderDropsBoss(), anotarPreco, receber, precosVistos: PRECOS_VISTOS, avisosObs, anotarNegocio, enviarObs: () => enviar({ t: 'hunt.select' }), disjuntor, gastoPago, tokenPodeEnviar, aplicarEstado, mercadoEmUso, pontosSacrificio, regraBate, ctxDaRegra, aoCompra, valorTm, tetoDaEspecie, somarFontes, lucroFontes, motivoItemFora, precoDeVenda, valorPokemon, patrimonio, saudeFiltrar, vendavelNoFim, provaVenda, limparPendentes, esperaDoAviso, recentes, provaGemas, proximoDaFila, aceitaMercado, mediaCasa, duvidasHunt, vencedorTeste, irParaHunt, escolherHunt, evTokenGemas, preyDist, tokensParaEntrar, pacoteLancar, perdaDaVaga, planoColecao, cadeiaEvo, liberarLilli, shinyDoPvp, candidatosXpShare, decidirPrey, planoXpShare, bossDoDia, aplicarEstado, lucroGarantido, shinyCasaPode, comprarParaUpar, linhasCaras, acaoEvoluir, contaChave, deFarm, cicloCasas, entrarNoBoss, taxaVitoria, migrar700, comprar, vigiarTokenIlimitado, tokenIlimitadoAtivo, planoAbast, cicloAbastecer, medirAbast, compararFada, novidadeFada, varrerFadas, melhorTorre, trocarNaTorre, cicloTorre, eventoTorre, alvoTorre, escolhaTorre, nivelAndarTorre, aplicarEstado, enviar, contaBoss, situacaoBoss, vigiaBoss, resumoLivroBoss, migracoesApp, pisoDropBoss, seguraDropDiaRay, tendenciaDrop, venderDropsBoss, reajustarAnuncios, liqPrevisto, precoPrevistoDrop, lucroDaLuta, casasUsaveis, valeUpar, desdeQuando, soltarDisjuntor, medianaReal, revendasDoApp, conferirAnuncio, perdaGiroTotal, minimoDoLivro, tetoDoJogador, tetoTokenGemas, pisoCompradoBarato, precoParaLiquido, emGiro, alvoDoPokemon, alvoDaCasa, alvoRapidoAnuncio, liquidoMinimo, minimoDoLivro, precoAncora, dropAuto, faltaGemasToken, tetoToken, encherQualquer, vitrineApertada, fatorRapidoAgora, fatorGemasAgora, liquidoVenda, COMISSAO }), sorteios: () => ({ ev: E.sorteios || [], raw: E.sorteiosRaw || [] }), versao: VERSAO_APP }, configurable: true }); } catch {}
   abrirDB().then(() => { atualizarBase(); setTimeout(() => PRC.carregar(), 20_000); });   // depois que o jogo carregou
   setInterval(() => { const i = PRC.info(); if (!i.carregando && (!i.baixadoEm || Date.now() - i.baixadoEm > 6 * 3600_000)) PRC.carregar(); }, 15 * 60_000);
   const iniciar = () => (document.body && document.head ? criarApp() : setTimeout(iniciar, 300));

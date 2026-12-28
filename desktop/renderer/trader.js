@@ -406,7 +406,7 @@ async function pkBossTodas(root) {
     box.append(t2);
   } else box.append(el('div', 'muted', 'Nenhuma luta anotada ainda.'));
   const semCusto = boas.reduce((t, x) => t + (x.r.conta.semCusto || 0), 0);
-  box.append(el('p', 'tip', `Lucro = o que os drops que saíram valem hoje, sem a comissão − o que os tokens usados custaram de verdade.${semCusto > 0 ? ` Fora da conta: ${g(semCusto)} de vendas em dias sem luta anotada — o custo daqueles tokens se perdeu, então não dá para dizer quanto foi lucro.` : ''}`));
+  box.append(el('p', 'tip', `Lucro = o que os drops renderam de verdade (os que faltam vender, pelo preço de agora), sem a comissão − o que os tokens usados custaram de verdade.${semCusto > 0 ? ` Fora da conta: ${g(semCusto)} de vendas em dias sem luta anotada — o custo daqueles tokens se perdeu, então não dá para dizer quanto foi lucro.` : ''}`));
 }
 
 // ⏱️ Lucro por hora de cada fonte, nas 4 contas (7.30)

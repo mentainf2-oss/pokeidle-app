@@ -293,6 +293,15 @@ window.__REGRAS_DO_JOGADOR = async function () {
         const b = R.bossRealHoje(ag); return JSON.stringify([b.comprou, b.gastou, b.custo, b.vendeu, b.recebeu, b.falta]) === '[150,1200,800,3,1145,{"70014":2}]' || JSON.stringify(b);
       } finally { E.bossLivro = g; }
     });
+    await regra('painel: o vendido entra pelo que rendeu e só o resto pelo preço de agora; sobra de ontem não soma (27/12)', () => {
+      const v = R.valorRealDrops({ drops: { 1: 3, 2: 2 }, vendas: { 1: { qtd: 1, liqG: 80 }, 2: { qtd: 4, liqG: 1000 } } }, () => 200);
+      const g = [E.bossLivro, E.bossDia], _ = 0; let t; try {
+        E.bossDia = { dia: E.dia, lutas: 100, vit: 100, drops: { 70014: 1 }, durs: [], inicio: 0, fim: 1 };
+        E.bossLivro = { v: 3, ids: {}, lotes: [], dias: { [E.dia]: { lutas: 100, custoUsadosG: 850, drops: { 70014: 1 }, vendas: { 70014: { qtd: 1, liqG: 900 } } } } };
+        t = R.resultadoBossDia();
+      } finally { [E.bossLivro, E.bossDia] = g; }
+      return (Math.round(v.recebido) === 580 && Math.round(v.falta) === 340 && Math.round(t.lucro) === 50 && t.custoTk === 8.5) || JSON.stringify([v, t && [t.lucro, t.custoTk]]);
+    });
     await regra('boss: junta 100 tokens antes de entrar; trocando de boss, segue com o que tem (25/12)', () => {
       const g = [CFG.bossTokensMin, M.bossSeguirEm, M.nick]; try { M.nick = 'Fernan'; CFG.bossTokensMin = 100; M.bossSeguirEm = 0; const a = R.tokensParaEntrar(); M.bossSeguirEm = Date.now(); const b = R.tokensParaEntrar(); return (a >= 100 && b < 20) || `${a} ${b}`; } finally { [CFG.bossTokensMin, M.bossSeguirEm, M.nick] = g; }
     });
