@@ -72,13 +72,13 @@ let pkConta = (() => { try { return localStorage.getItem('pkConta') || null; } c
  * junta; embaixo de cada grupo, as telas dele. [grupo, nome, ícone, [[tela, nome]]] — "e:" = tela da conta (espelho). */
 const PK_GRUPOS = [
   ['hoje', 'Resumo', 'hoje', [['hoje', 'Resumo']]],
-  ['loja', 'Loja', 'mercado', [['mercado', 'Estoque e vendas'], ['e:opPk', 'Lucro com pokémon'], ['e:opIt', 'Lucro com itens'], ['e:compras', 'Lista de compras'], ['e:sniperPk', 'Sniper de pokémon'], ['e:sniperIt', 'Sniper de itens']]],
-  ['casasA', 'Casas', 'casasA', [['e:casas', 'Casas']]],
+  ['loja', 'Loja', 'mercado', [['mercado', 'Estoque e vendas'], ['e:opPk', 'Lucro com pokémon'], ['e:opIt', 'Lucro com itens']]],
+  ['casasA', 'Casas', 'casasA', [['paraVender', 'Para vender'], ['e:casas', 'Esta conta']]],
   ['boss', 'Boss', 'bossA', [['e:boss', 'Esta conta'], ['bossTodas', 'As 4 contas'], ['e:bossVendas', 'Vendas dos drops'], ['e:bossMerc', 'Preços do mercado']]],
   ['farm', 'Farm', 'farm', [['farm', 'Pokémon e hunts'], ['e:prey', 'Prey']]],
   ['analise', 'Análise', 'analise', [['e:analise', 'Mercado'], ['especies', 'Espécies'], ['e:estudo', 'Estudo'], ['e:avaliar', 'Avaliar um pokémon'], ['e:investir', 'Investir'], ['fontes', 'Lucro por hora'], ['patrimonio', 'Patrimônio']]],
   ['historico', 'Histórico', 'decisoes', [['decisoes', 'Decisões'], ['parecer', 'Parecer do dia'], ['e:inicio', 'Registro completo']]],
-  ['controle', 'Ajustes', 'controle', [['controle', 'Conta e app'], ['e:config', 'Ajustes finos'], ['e:claude', 'Claude']]],
+  ['controle', 'Ajustes', 'controle', [['controle', 'Conta e app'], ['e:config', 'Ajustes finos']]],
 ];
 const pkGrupoDe = (t) => PK_GRUPOS.find(([g, , , S]) => g === t || S.some(([k]) => k === t || k === `e:${t}`));
 const pkSubs = (() => { try { return JSON.parse(localStorage.getItem('pkSubs') || '{}'); } catch { return {}; } })();
@@ -200,6 +200,7 @@ async function renderTrader(irTopo) {
   else if (tela === 'parecer') await pkParecer(corpo, s, c);
   else if (tela === 'decisoes') await pkDecisoes(corpo, s, c);
   else if (tela === 'mercado') await pkMercado(corpo, s, c);
+  else if (tela === 'paraVender') await pkParaVender(corpo);
   else if (tela === 'bossTodas') await pkBossTodas(corpo);
   else if (tela === 'patrimonio') await pkPatrimonio(corpo);
   else if (tela === 'fontes') await pkFontes(corpo);
@@ -407,6 +408,38 @@ async function pkBossTodas(root) {
   } else box.append(el('div', 'muted', 'Nenhuma luta anotada ainda.'));
   const semCusto = boas.reduce((t, x) => t + (x.r.conta.semCusto || 0), 0);
   box.append(el('p', 'tip', `Lucro = o que os drops renderam de verdade (os que faltam vender, pelo preço de agora), sem a comissão − o que os tokens usados custaram de verdade.${semCusto > 0 ? ` Fora da conta: ${g(semCusto)} de vendas em dias sem luta anotada — o custo daqueles tokens se perdeu, então não dá para dizer quanto foi lucro.` : ''}`));
+}
+
+/* 🏠 7.48 Para vender (o jogador, 28/12: "faça uma aba de análise das casas, que vá analisando o preço de cada coisa para eu colocar vender"):
+ * o que está nas casas das contas, por quanto anunciar e se vale esperar subir. Só mostra: quem anuncia é a pessoa. */
+async function pkParaVender(root) {
+  const card = el('div', 'card'); root.append(card); card.append(el('h2', 'section first', 'O que vender nas 4 contas'));
+  const box = el('div'); card.append(box); box.append(el('div', 'muted', 'calculando os preços…'));
+  const lista = await window.idle.invoke('poke:pkapp:paraVender').catch(() => null); box.textContent = '';
+  const boas = (Array.isArray(lista) ? lista : []).filter((x) => x.r && !x.r.erro && Array.isArray(x.r.casas));
+  if (!boas.length) { box.append(el('div', 'muted', 'Nenhuma conta respondeu (abra as contas no PokeIdle).')); return; }
+  if (boas.some((x) => !x.r.pronto)) box.append(el('p', 'tip', 'As vendas do mercado ainda estão carregando: os preços aparecem em alguns minutos.'));
+  const nv = (v) => `Nv ${Math.round(v || 0).toLocaleString('pt-BR')}`, g = (v) => `${Math.round(v).toLocaleString('pt-BR')} 🔮`, nota = (v) => (v == null ? '' : ` · nota ${Number(v).toFixed(2).replace('.', ',')}`), hs = (h) => (h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} dias`);
+  const preco = (p) => { const d = el('span'); if (!p || !(p.coins || p.gemas)) { d.append(el('span', 'muted', 'poucas vendas')); return d; } const L = []; if (p.coins) L.push(['gold', `${pkFmt(p.coins)} Coins`]); if (p.gemas) L.push(['orb', g(p.gemas)]); L.sort((a) => (a[0] === p.melhor ? -1 : 1)); L.forEach(([k, t], i) => d.append(i ? ' ou ' : '', el(i ? 'span' : 'b', i ? 'muted' : null, t))); const nV = p.melhor === 'orb' ? p.nG : p.nC; if (nV) d.append(el('div', 'muted', `${nV} vendas parecidas`)); return d; };
+  const cop = (p) => { const v = p.melhor === 'orb' ? p.gemas : p.coins || p.gemas; const b = button('Copiar preço', 'ghost', () => { navigator.clipboard.writeText(String(v)).then(() => toast(`Copiado: ${Number(v).toLocaleString('pt-BR')} ${p.melhor === 'orb' || !p.coins ? 'Gemas' : 'Coins'}`), () => toast('Não consegui copiar.')); }); return b; };
+  const tabela = (cab, linhas) => { const t = el('table', 'pk-tab'), c = el('tr'); for (const x of cab) c.append(el('th', null, x)); t.append(c); for (const l of linhas) { const tr = el('tr'); for (const x of l) { const td = el('td'); td.append(x == null ? '—' : x); tr.append(td); } t.append(tr); } return t; };
+  const nomeP = (x) => { const d = el('span'); d.append(el('b', null, `${x.shiny ? '✨ ' : ''}${x.nome}`), el('div', 'muted', `${nv(x.nv)}${nota(x.nota)}${x.seu ? ' · seu' : ''}`)); return d; };
+  const casas = boas.flatMap((x) => x.r.casas.map((c) => ({ conta: x.r.nick || x.nome, ...c }))), vender = casas.filter((c) => c.plano?.acao === 'vender').sort((a, z) => (z.agora?.liq || 0) - (a.agora?.liq || 0)), espera = casas.filter((c) => c.plano?.acao === 'esperar').sort((a, z) => (a.plano.horas || 0) - (z.plano.horas || 0)), resto = casas.filter((c) => !['vender', 'esperar'].includes(c.plano?.acao));
+  const kp = el('div', 'pk-kpis'), kpi = (rot, val, sub, cls) => { const b = el('div', 'pk-kpi'); b.append(el('span', null, rot), el('b', cls || null, val), el('small', null, sub)); return b; }, soma = (L, f) => L.reduce((t, x) => t + (f(x) || 0), 0), vaz = soma(boas, (x) => x.r.vazias);
+  kp.append(kpi('Vender agora', String(vender.length), vender.length ? `~${pkFmt(soma(vender, (c) => c.agora.liq))} Coins líquidos` : 'nada pronto', vender.length ? 'ok' : null), kpi('Vale esperar', String(espera.length), espera.length ? `o próximo em ~${hs(espera[0].plano.horas || 0)}` : 'nenhum subindo'), kpi('Casas vazias', String(vaz), vaz ? 'veja abaixo quem colocar' : 'todas ocupadas', vaz ? 'bad' : null)); box.append(kp);
+  const evo = (c) => (c.fim && c.nv >= c.nvEvo ? el('div', 'pk-bom', `evolua para ${c.fim} antes`) : '');
+  box.append(el('h3', 'section', 'Vender agora'));
+  box.append(vender.length ? tabela(['Conta', 'Casa', 'Pokémon', 'Anuncie por', 'Você recebe', ''], vender.map((c) => { const p = nomeP(c); p.append(evo(c)); return [c.conta, `#${c.casa}`, p, preco(c.agora), `~${pkFmt(c.agora.liq)} Coins`, cop(c.agora)]; })) : el('div', 'muted', 'Nenhum pokémon das casas rende mais vendido já.'));
+  box.append(el('h3', 'section', 'Vale esperar subir'));
+  box.append(espera.length ? tabela(['Conta', 'Casa', 'Pokémon', 'Vale agora', 'Espere até', 'Anuncie então por', 'Falta'], espera.map((c) => [c.conta, `#${c.casa}`, nomeP(c), preco(c.agora), `${nv(c.plano.nv)}${c.fim ? ` (${c.fim})` : ''}`, preco(c.plano), hs(c.plano.horas || 0)])) : el('div', 'muted', 'Nenhum.'));
+  if (resto.length) { box.append(el('h3', 'section', 'Sem preço para sugerir')); box.append(tabela(['Conta', 'Casa', 'Pokémon', 'Por quê'], resto.map((c) => [c.conta, `#${c.casa}`, nomeP(c), c.acao === 'notaBaixa' ? 'nota abaixo de 3,5 mesmo evoluído: o mercado não aceita' : 'poucas vendas parecidas nos últimos 14 dias']))); }
+  const prox = boas.flatMap((x) => (x.r.proximos || []).slice(0, 5).map((p) => ({ conta: x.r.nick || x.nome, ...p })));
+  if (prox.length) { box.append(el('h3', 'section', 'Quem colocar nas casas')); box.append(tabela(['Conta', 'Pokémon', 'Vira', 'Venda no', 'Por', 'Tempo de casa'], prox.map((p) => [p.conta, nomeP(p), p.fim || '—', nv(p.L), p.moeda === 'orb' ? g(p.preco) : `${pkFmt(p.preco)} Coins`, hs(p.horas)]))); }
+  const naC = boas.flatMap((x) => (x.r.naConta || []).map((p) => ({ conta: x.r.nick || x.nome, ...p }))).sort((a, z) => z.liq - a.liq).slice(0, 20);
+  if (naC.length) { box.append(el('h3', 'section', 'Fora das casas e já vendável (Nv 300+)')); box.append(tabela(['Conta', 'Pokémon', 'Anuncie por', ''], naC.map((p) => [p.conta, nomeP(p), preco(p), cop(p)]))); }
+  const an = boas.flatMap((x) => (x.r.anuncios || []).map((p) => ({ conta: x.r.nick || x.nome, ...p }))).filter((p) => p.pct != null && (p.pct >= 15 || p.pct <= -15)).sort((a, z) => z.pct - a.pct);
+  if (an.length) { box.append(el('h3', 'section', 'Anúncios fora do preço')); box.append(tabela(['Conta', 'Pokémon', 'Está por', 'Preço das vendas', 'Diferença'], an.map((p) => { const f = (v) => (p.moeda === 'orb' ? g(v) : `${pkFmt(v)} Coins`); return [p.conta, nomeP(p), f(p.preco), f(p.ref), el('b', p.pct > 0 ? 'pk-ruim' : 'pk-bom', `${p.pct > 0 ? '+' : ''}${p.pct}%`)]; }))); }
+  box.append(el('p', 'tip', 'Preços pelas vendas reais parecidas (espécie, nível, nota e IV) dos últimos 14 dias. "Vale esperar" quando subir rende pelo menos 10% a mais em até 7 dias. "Seu" = pokémon que você marcou ou comprou. O app só mostra: quem anuncia é você.'));
 }
 
 // ⏱️ Lucro por hora de cada fonte, nas 4 contas (7.30)

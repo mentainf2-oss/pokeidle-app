@@ -179,14 +179,22 @@ contextBridge.executeInMainWorld({
       const r = /"t"\s*:\s*"(market\.(?:listar|especies|itens))"/.exec(txt);
       return r ? PEDIDO_ABA[r[1]] : null;
     };
-    // 👁️ 7.36: o app só observa — nenhuma consulta dele sai para o jogo (o que o JOGO manda segue normal, pelo próprio send)
-    const enviarObs = () => false;
-    function enviarDoApp(txt) {
-      return false;
-      enviandoDoApp = true;
-      try { enviarObs(txt); } finally { enviandoDoApp = false; }
+    // 📖 7.48 (Termos do jogo, revisão de 28/12/2026, seção 5): consultar é permitido; jogar, clicar, negociar ou mandar comandos, não.
+    // Só estas leituras saem, uma a cada 1,5 s e no máximo 20 por minuto. O que o JOGO manda segue normal, pelo próprio send.
+    const SO_LEITURA = /^(market\.(historicoGlobal|historico|historicoCompras|itens|medias|item|listar|especies|meus)|ranking\.(perfil|pedir)|pvp\.(tabela|info))$/;
+    const idasObs = []; let ultObs = 0, filaObs = 0;
+    function enviarObs(txt, doApp = false) {
+      let t = ''; try { t = String(JSON.parse(txt).t || ''); } catch {}
+      if (!SO_LEITURA.test(t) || !sock || sock.readyState !== 1 || filaObs >= 8) return false;
+      const ag = Date.now(); while (idasObs.length && ag - idasObs[0] > 60_000) idasObs.shift();
+      let em = Math.max(ag, ultObs + 1500); if (idasObs.length >= 20) em = Math.max(em, idasObs[idasObs.length - 20] + 60_000);
+      if (em - ag > 15_000) return false;
+      ultObs = em; idasObs.push(em); filaObs++;
+      const ir = () => { filaObs--; if (!sock || sock.readyState !== 1) return; const antes = enviandoDoApp; enviandoDoApp = doApp; try { sock.send(txt); } finally { enviandoDoApp = antes; } };
+      if (em <= ag) ir(); else setTimeout(ir, em - ag);
       return true;
     }
+    const enviarDoApp = (txt) => enviarObs(txt, true);
     const donoMk = new WeakMap(); // evento -> 'app' | 'jogo' | null (decidido UMA vez por resposta)
     function donoDaResposta(ev) {
       if (donoMk.has(ev)) return donoMk.get(ev);

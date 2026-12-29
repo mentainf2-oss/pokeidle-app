@@ -1,6 +1,6 @@
 # PokeIdle App
 
-Userscript do Tampermonkey para o [PokeIdle](https://pokeidle.io): lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas para upar e revender, boss e tokens, Prey, análise de mercado e decisões com a API do Claude.
+Userscript do Tampermonkey para o [PokeIdle](https://pokeidle.io): análise do mercado (Coins e Gemas), o que vender das casas e por quanto, lucro do boss e das revendas, estudos e avisos. Só consulta e mostra: quem joga, compra e vende é a pessoa.
 
 ## App de PC (sem Tampermonkey)
 
@@ -10,16 +10,13 @@ A pasta [desktop/](desktop/) tem o app de PC: o PokeIdle App rodando em até 4 c
 
 1. Instale a extensão Tampermonkey no navegador.
 2. Abra [pokeidle-app.user.js (raw)](https://raw.githubusercontent.com/mentainf2-oss/pokeidle-app/main/pokeidle-app.user.js). O Tampermonkey mostra a tela de instalação: clique em **Instalar**.
-3. Abra o jogo em https://pokeidle.io/app. O painel aparece no canto da tela, em **simulação**: nada é comprado até você trocar para o modo real.
+3. Abra o jogo em https://pokeidle.io/app. O painel aparece no canto da tela.
 
 O Tampermonkey busca as versões novas sozinho neste mesmo endereço. Para buscar na hora: painel do Tampermonkey → **Procurar atualizações de scripts**.
 
 ## Segurança
 
-- A chave da API do Claude fica só no seu navegador; ela não está neste repositório.
-- Gastar Gemas exige ligar "Operar em Gemas" em Config. Há limites por compra, por dia (dia de Brasília), reserva mínima e um disjuntor que pausa as compras se o gasto disparar em 10 minutos.
-- Com a conferência ligada, o Claude revisa cada compra antes de ela ser enviada; se a API falhar, o app não compra.
-- Os Termos de Uso do jogo (revisão de 28/12/2026, seção 5) permitem ferramentas que só consultam dados; jogar, clicar ou negociar pela pessoa, só a automação do próprio jogo. Por isso o app só observa: lê o mercado a cada 10 min por uma conta e avisa, e não manda nenhum comando de jogo.
+- Os Termos de Uso do jogo (revisão de 28/12/2026, seção 5) permitem ferramentas que só consultam dados; jogar, clicar ou negociar pela pessoa, só a automação do próprio jogo. Por isso o app não tem mais código que compre, venda, negocie ou jogue. Ao servidor do jogo ele só pede leituras (mercado, histórico da própria conta e rankings), com intervalo e teto por minuto.
 
 ## Créditos
 

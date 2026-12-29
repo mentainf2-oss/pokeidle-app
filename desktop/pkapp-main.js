@@ -121,7 +121,8 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
   // avisos: só o que importa, sem repetir
   const AVISOS = [
     [/^🔔/, 'Atenção'], [/^📩/, 'Mensagem de jogador'], [/^💰 vendido/, 'Vendido'], [/^⚡ disjuntor/, 'Disjuntor'],
-    [/^🧠 Claude vetou/, 'Claude vetou uma compra'], [/^👑 série encerrada|^👑 rotação virou/, 'Boss'],
+    [/^🧠 Claude vetou/, 'Claude vetou uma compra'], [/^👑 série encerrada|^👑 rotação virou|^👑 Nv /, 'Boss'],
+    [/^🎯 .* chegou no Nv/, 'Meta de nível'], [/^🏠 passou a valer/, 'Casas'], [/^🧚 apareceu/, 'Fada melhor à venda'],
   ];
   function avisar(id, r) {
     if (!cfg.avisos || !ctx.alert || !Array.isArray(r.log)) return;
@@ -301,6 +302,12 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
   ipcMain.handle('poke:pkapp:bossTodas', async () => {
     const out = [];
     for (const [id] of views) { const r = await ponte(id, 'bossResumo'); out.push({ id, nome: resumos.get(id)?.r?.nick || id, r }); }
+    return out;
+  });
+  // 🏠 7.48 o que está nas casas e por quanto vender, em todas as contas
+  ipcMain.handle('poke:pkapp:paraVender', async () => {
+    const out = [];
+    for (const [id] of views) { const r = await ponte(id, 'analiseCasas'); out.push({ id, nome: resumos.get(id)?.r?.nick || id, r }); }
     return out;
   });
   // 💼 6.39 patrimônio de todas as contas (pedido do jogador: quanto tenho em Gemas se vender tudo)
