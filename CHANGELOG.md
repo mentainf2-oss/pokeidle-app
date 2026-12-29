@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.47 | 28/12/2026 | 📖 **Preços e vendas do mercado de volta, só consulta** ("por que parou de calcular, sendo que não influencia em nada no jogo"): os Termos de 28/12 permitem consultar. Uma conta lê o mercado a cada 10 min, nunca com ele aberto na tela, e a aba Preços do mercado não chama falta de dado de queda. 🧾 O aviso da hora usa a mesma conta de lucro do Painel. 🔔 O app não manda mais a conta de volta à hunt: avisa que ela parou no Centro. |
 | 7.46 | 28/12/2026 | 🧾 **Lucro de hoje no painel pelo valor real** ("está certo esse lucro de 16k no app?"): o que já foi vendido entra pelo que rendeu, e só o que falta vender entra pelo preço de agora. E quando o jogo não responde o histórico, o app mantém o que já tinha em vez de zerar as compras — era isso que fazia o lucro dobrar de repente. |
 | 7.45 | 27/12/2026 | ⬆️ **Base do Idleterino 0.4.4** (era 0.3.98): lives escondidas e telas do jogo gastam bem menos processador, conta presa no 0% baixa os arquivos do jogo de novo e a aceleração de vídeo volta sozinha se o app a desligou. |
 | 7.44 | 27/12/2026 | 🪟 **Janelas do jogo inteiras de novo** ("muitas estão ficando quebradas"): o jogo diminui a tela sozinho quando falta altura, mas dentro do app ele achava que havia zoom e desistia. Agora ele ajusta. Também somem os recados repetidos (sorteio perdido do Radar, Centro e Arena entre as lutas) que tapavam a parte de baixo. |

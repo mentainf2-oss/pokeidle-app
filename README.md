@@ -19,7 +19,7 @@ O Tampermonkey busca as versões novas sozinho neste mesmo endereço. Para busca
 - A chave da API do Claude fica só no seu navegador; ela não está neste repositório.
 - Gastar Gemas exige ligar "Operar em Gemas" em Config. Há limites por compra, por dia (dia de Brasília), reserva mínima e um disjuntor que pausa as compras se o gasto disparar em 10 minutos.
 - Com a conferência ligada, o Claude revisa cada compra antes de ela ser enviada; se a API falhar, o app não compra.
-- O jogo permite automações (Termos de Uso); manipulação de mercado não. O app compra e vende a preço de mercado, sem combinar preços.
+- Os Termos de Uso do jogo (revisão de 28/12/2026, seção 5) permitem ferramentas que só consultam dados; jogar, clicar ou negociar pela pessoa, só a automação do próprio jogo. Por isso o app só observa: lê o mercado a cada 10 min por uma conta e avisa, e não manda nenhum comando de jogo.
 
 ## Créditos
 

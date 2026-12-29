@@ -46,10 +46,11 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
   }
   async function sincronizarBase() {
     if (Date.now() - base.em < 2 * 60_000) return; base.em = Date.now();
-    const ligadas = accounts().filter((a) => { const x = resumos.get(a.id); return x && x.r && x.r.ligado && x.r.mod && x.r.mod.analise; });
+    const ligadas = accounts().filter((a) => { const x = resumos.get(a.id); return x && x.r && (x.r.ligado || x.r.observador) && x.r.mod && x.r.mod.analise; });
     if (!ligadas.length) return;
     const lider = ligadas.find((a) => a.id === base.lider) || ligadas[0];
-    if (lider.id !== base.lider) { base.lider = lider.id; base.enviado = {}; await ponte(lider.id, 'baseLiderar'); }
+    if (lider.id !== base.lider) { base.lider = lider.id; base.enviado = {}; }
+    await ponte(lider.id, 'baseLiderar');   // 7.47: renova a cada volta — só a líder consulta o mercado
     const p = await ponte(lider.id, 'baseExportar', Math.max(0, base.liderDesde - 3 * 3600_000));
     if (p) {
       for (const v of p.vendas || []) { base.vendas.set(v.k, v); if (v.em > base.liderDesde) base.liderDesde = v.em; }

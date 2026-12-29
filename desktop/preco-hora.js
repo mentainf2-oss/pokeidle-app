@@ -46,13 +46,15 @@ function lucros(contas, antes, dia, val) {
     if (!r.nick) continue; const b = r.bossReal, p = (r.hoje && r.hoje.partes) || {}, outras = (Number(p.revendas) || 0) + (Number(p.itens) || 0);
     if (!b && !outras) { v[r.nick] = 0; blocos.push(`${r.nick}: sem boss hoje`); continue; }
     let falta = 0, nf = 0, semPreco = false; for (const [id, q] of Object.entries((b && b.falta) || {})) { nf += q; if (val && val[id] > 0) falta += q * val[id] * (1 - COMISSAO); else semPreco = true; }
-    const x = (b ? b.recebeu + falta - b.custo : 0) + outras; v[r.nick] = x; total += x; rec += b ? b.recebeu : 0; fal += falta;
+    // 7.47: a mesma conta do Painel (as vendas de drops de outro dia ficam à parte: o custo delas não é de hoje)
+    const x = r.hoje && Number.isFinite(r.hoje.lucroG) ? r.hoje.lucroG : (b ? b.recebeu - (b.deAntes || 0) + falta - b.custo : 0) + outras; v[r.nick] = x; total += x; rec += b ? b.recebeu : 0; fal += falta;
     const d = base[r.nick] != null ? x - base[r.nick] : novoDia ? x : null; if (d != null) { na += d; comparou = true; }
     const L = [`${r.nick}: ${sinal(x)} 🔮${d == null ? '' : ` (${sinal(d)} na hora)`}`];
     if (b) {
       L.push(`· comprou ${i0(b.comprou)} tokens (${i0(b.gastou)} 🔮), lutou ${i0(b.lutas)} (${i0(b.custo)} 🔮)`);
       L.push(`· vendeu ${i0(b.vendeu)} (${i0(b.recebeu)} 🔮), falta vender ${i0(nf)}${nf ? ` (≈ ${i0(falta)} 🔮${semPreco ? ', falta preço' : ''})` : ''}`);
     }
+    if (b && Math.round(b.deAntes || 0)) L.push(`· vendeu também ${i0(b.deAntes)} 🔮 em drops de outros dias (fora do lucro de hoje)`);
     if (Math.round(outras)) L.push(`· pokémon e outros itens: ${sinal(outras)} 🔮`);
     blocos.push(L.join('\n'));
   }
