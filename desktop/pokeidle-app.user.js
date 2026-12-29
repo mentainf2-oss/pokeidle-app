@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.53
+// @version      7.54
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.53';
+  const VERSAO_APP = '7.54';
   /* 👁️ 7.36 SÓ OBSERVA (27/12/2026: o jogo proibiu automação de fora; o jogador: "faça o app ficar analisando sem mexer em nada … e me avisando pelo celular").
    * Nada sai daqui para o jogo: `enviar` e `pedir` são a única saída e estão fechadas. As contas saem só do que o jogo já manda para a tela. */
   const OBSERVADOR = true;
@@ -665,16 +665,17 @@
   /* 🔔 7.47: de 7.39 a 7.46 o app mandava a conta de volta para a hunt quando os tokens acabavam. Os Termos de 28/12/2026 deixam jogar pela pessoa só à
    * automação do próprio jogo: agora o app avisa que a conta parou no Centro. Sem token: avisa em 30 s. Com token (ou se foi você que parou), 2 min. */
   function deveVoltar(s, ag = Date.now()) {
-    if (!s.nick || !s.slug || !s.noCentro || s.emBoss || s.bossAuto || s.torre || s.fora || !s.desde) return false;
-    return ag - s.desde >= (s.tokens > 0 || s.tokens == null ? 120_000 : 30_000);
+    const semToken = s.tokens === 0;   // 7.54: Repetir boss ligado com zero token não é luta: na madrugada de 29/12 as 3 alts ficaram paradas assim, sem aviso
+    if (!s.nick || !s.noCentro || s.emBoss || (s.bossAuto && !semToken) || s.torre || s.fora || !s.desde) return false;
+    return ag - s.desde >= (semToken ? (s.bossAuto ? 60_000 : 30_000) : 120_000);
   }
   function vigiarParada(ag = Date.now()) {
     const V = (M._volta ||= { desde: 0, avisou: false });
-    const parado = M.noCentro && !M.emBoss && !M.bossAuto && !M.torre && !M.torreFase && !M.emMistico && !M.emSafari && !M.emCasa;
+    const semToken = M.tokens === 0, parado = M.noCentro && !M.emBoss && (!M.bossAuto || semToken) && !M.torre && !M.torreFase && !M.emMistico && !M.emSafari && !M.emCasa;
     if (!parado) { V.desde = 0; V.avisou = false; return false; }
     V.desde ||= ag;
-    if (V.avisou || !deveVoltar({ nick: M.nick, slug: E.huntSlug, noCentro: M.noCentro, emBoss: M.emBoss, bossAuto: M.bossAuto, torre: M.torre || M.torreFase, fora: false, desde: V.desde, tokens: M.tokens }, ag)) return false;
-    V.avisou = true; log(`🔔 parada no Centro${M.tokens > 0 ? '' : ': os Boss Tokens acabaram'} — abra a conta e escolha a hunt${minhaHunt()?.nome ? ` (a última foi ${minhaHunt().nome})` : ''}`, 'erro'); return true;
+    if ((V.avisou && ag - (V.em || 0) < 60 * 60_000) || !deveVoltar({ nick: M.nick, slug: E.huntSlug, noCentro: M.noCentro, emBoss: M.emBoss, bossAuto: M.bossAuto, torre: M.torre || M.torreFase, fora: false, desde: V.desde, tokens: M.tokens }, ag)) return false;
+    V.avisou = true; V.em = ag; log(`🔔 parada no Centro${M.tokens > 0 ? '' : ': os Boss Tokens acabaram'} — abra a conta e escolha a hunt${minhaHunt()?.nome ? ` (a última foi ${minhaHunt().nome})` : ''}`, 'erro'); return true;
   }
   if (OBSERVADOR) {
     setInterval(() => { try { vigiarParada(); } catch (err) { console.warn('[PKApp] parada', err); } }, 5000);

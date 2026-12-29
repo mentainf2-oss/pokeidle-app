@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.54 | 29/12/2026 | 🔔 **Avisa quando a conta para por falta de token mesmo com o Repetir boss ligado** (antes o app achava que ela ainda lutava) e repete o aviso a cada hora enquanto continuar parada. |
 | 7.53 | 29/12/2026 | 💹 **Lucro certo em todas as contas**: a conta que lê o mercado repassa os preços às outras. Antes os drops na mão de quem não lia podiam contar como zero e o lucro aparecia menor. ⏪ **Recuperação das últimas 24 h refeita**: o jogo não busca item pelo nome, então o app volta pelo histórico geral, uma vez, uma página a cada 7 s. |
 | 7.52 | 29/12/2026 | 🏠 **Para vender mais fiel**: pokémon comum segue as vendas reais em Coins (a estimativa em Gemas podia sair muito acima) e os shinies de nível alto que treinam nas casas aparecem só como referência. |
 | 7.51 | 29/12/2026 | ⏪ **Recupera as vendas das últimas 24 h** do Boss Token e dos drops, uma única vez, pelo histórico do jogo (uma página a cada ~6 s). Depois a coleta volta ao normal. |

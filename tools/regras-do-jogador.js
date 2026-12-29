@@ -104,8 +104,8 @@ window.__REGRAS_DO_JOGADOR = async function () {
     });
     await regra('tokens acabaram: volta à hunt em 30 s; nunca entre lutas, na Torre ou logo que você para (27/12)', () => {
       const b = { nick: 'x', slug: 'torterra', noCentro: true, emBoss: false, bossAuto: false, torre: null, fora: false, desde: 1000, tokens: 0 }, d = (o, t) => R.deveVoltar({ ...b, ...o }, 1000 + t);
-      const r = [d({}, 31e3), d({}, 10e3), d({ bossAuto: true }, 9e5), d({ torre: {} }, 9e5), d({ tokens: 50 }, 60e3), d({ tokens: 50 }, 121e3), d({ noCentro: false }, 9e5)].map(Number).join('');
-      return r === '1000010' || r;
+      const r = [d({}, 31e3), d({}, 10e3), d({ bossAuto: true }, 9e5), d({ torre: {} }, 9e5), d({ tokens: 50 }, 60e3), d({ tokens: 50 }, 121e3), d({ noCentro: false }, 9e5), d({ bossAuto: true, tokens: 50 }, 9e5), d({ bossAuto: true }, 61e3), d({ bossAuto: true }, 31e3), d({ slug: null }, 31e3)].map(Number).join('');
+      return r === '10100100101' || r;
     });
     await regra('lucro real: comprado, usado, vendido e o que falta vender saem do livro do dia (27/12)', () => {
       const g = E.bossLivro, ag = Date.parse('2026-12-27T20:00:00Z'); try {
