@@ -136,15 +136,18 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
 
   // 💹 7.37: preço dos itens de boss de hora em hora, com o que as contas viram (nada é perguntado ao jogo)
   async function avisarPrecos() {
-    const h = Math.floor(Date.now() / 3600_000); if (cfg.precoHoraV === h || Date.now() - inicioApp < 6 * 60_000) return;   // 6 min depois de abrir: dá tempo de ver anúncios
+    const h = Math.floor(Date.now() / 3600_000); if (Date.now() - inicioApp < 6 * 60_000) return;   // 6 min depois de abrir: dá tempo de ver anúncios
     const R = [...resumos.values()].filter((x) => Date.now() - x.em < 5 * 60_000).map((x) => x.r).filter((r) => Array.isArray(r.precosVistos));
+    // 7.49: o token passou a render menos de 9,5 ou mais de 11? Avisa na hora
+    if (R.length) { const a = precoHora.avisoTeto(precoHora.resumir(R, {}, Date.now()), cfg.zonaToken, Date.now()); if (JSON.stringify(a.S) !== JSON.stringify(cfg.zonaToken)) { cfg.zonaToken = a.S; salvar(); } if (a.aviso && cfg.avisos && ctx.alert) ctx.alert('pkapp', a.aviso.titulo, a.aviso.texto, `teto|${Date.now()}`); }
+    if (cfg.precoHoraV === h) return;
     if (!R.length) return;                                                // nenhuma conta lida ainda: tenta no próximo minuto
     cfg.precoHoraV = h; const x = precoHora.resumir(R, cfg.precoAntes || {}, Date.now());
     cfg.precoAntes = x.guardar; salvar();
     const l = precoHora.lucros([...resumos.values()].filter((y) => Date.now() - y.em < 5 * 60_000).map((y) => y.r), cfg.lucroRealAntes, new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10), x.val);
     cfg.lucroRealAntes = l.guardar; salvar();
     const v = precoHora.paraVender(R, x.val);                             // 📦 7.41: no lugar de um aviso por drop
-    if (cfg.avisos && ctx.alert) ctx.alert('pkapp', l.titulo || x.titulo, [l.texto, `📦 Na mochila, sem anunciar\n${v}`, `${x.titulo}\n${x.texto}`].filter(Boolean).join('\n\n'), `precos|${h}`);
+    if (cfg.avisos && ctx.alert) ctx.alert('pkapp', l.titulo || x.titulo, [x.texto, l.texto, v].filter(Boolean).join('\n'), `precos|${h}`);
   }
 
   // parecer do dia: avisa uma vez por conta e por dia (PC, celular e Discord, pelos canais de Ajustes → Avisos)
