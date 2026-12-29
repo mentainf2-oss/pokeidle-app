@@ -2,6 +2,7 @@
 
 | Versão | Data | O que mudou |
 | --- | --- | --- |
+| 7.51 | 29/12/2026 | ⏪ **Recupera as vendas das últimas 24 h** do Boss Token e dos drops, uma única vez, pelo histórico do jogo (uma página a cada ~6 s). Depois a coleta volta ao normal. |
 | 7.50 | 28/12/2026 | 🪙 **O alerta do Boss Token segue o preço que você paga**: avisa se o token render menos que ele + 0,5 (parar) ou mais que ele + 2 (aumentar). O app usa o preço das suas compras recentes, ou o que você escrever em Painel → Ajustes. |
 | 7.49 | 28/12/2026 | 🔔 **Aviso da hora curto** (lucro, até quanto pagar no token, drops do boss, lucro por conta e o que falta anunciar) e 🪙 **alerta do Boss Token só em dois casos**: rendeu menos de 9,5 🔮 (pare de comprar) ou mais de 11 🔮 (pode aumentar). |
 | 7.48 | 28/12/2026 | 🧹 **App dentro dos Termos de 28/12**: saiu do código tudo que comprava, vendia, negociava, evoluía ou trocava de hunt, boss, Prey e Torre; só saem leituras do mercado e dos rankings, com limite. O script ficou ~38% menor e a base de vendas ocupa menos memória. 📊 **Análise e avisos religados**: lucro pelo histórico do jogo, estudos, Top PvP e XP, preços, anúncio parado, meta de nível, casas. 🏠 **Casas → Para vender**: por quanto anunciar cada pokémon das casas nas 4 contas, se vale esperar subir, quem pôr na casa e anúncios fora do preço. |

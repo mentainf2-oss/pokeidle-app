@@ -57,6 +57,12 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
       for (const v of p.itens || []) base.itens.set(v.k, v);
       if ((p.vendas || []).length || (p.itens || []).length) base.sujo = true;
     }
+    const retro = await ponte(lider.id, 'retroExportar');                 // ⏪ 7.51: as 24 h recuperadas, uma vez
+    if (Array.isArray(retro) && retro.length) {
+      for (const v of retro) base.itens.set(v.k, v); base.sujo = true; let ok = true;
+      for (const a of ligadas) if (a.id !== lider.id) for (let i = 0; i < retro.length; i += 3000) { const r = await ponte(a.id, 'baseImportar', { vendas: [], itens: retro.slice(i, i + 3000) }, (resumos.get(lider.id) || {}).r?.nick || nomeDa(lider.id)); if (!r || !r.ok) ok = false; }
+      if (ok) await ponte(lider.id, 'retroEntregue');
+    }
     const nomeLider = (resumos.get(lider.id) || {}).r?.nick || nomeDa(lider.id);
     for (const a of ligadas) {
       if (a.id === lider.id) continue;
