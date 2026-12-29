@@ -138,8 +138,8 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
   async function avisarPrecos() {
     const h = Math.floor(Date.now() / 3600_000); if (Date.now() - inicioApp < 6 * 60_000) return;   // 6 min depois de abrir: dá tempo de ver anúncios
     const R = [...resumos.values()].filter((x) => Date.now() - x.em < 5 * 60_000).map((x) => x.r).filter((r) => Array.isArray(r.precosVistos));
-    // 7.49: o token passou a render menos de 9,5 ou mais de 11? Avisa na hora
-    if (R.length) { const a = precoHora.avisoTeto(precoHora.resumir(R, {}, Date.now()), cfg.zonaToken, Date.now()); if (JSON.stringify(a.S) !== JSON.stringify(cfg.zonaToken)) { cfg.zonaToken = a.S; salvar(); } if (a.aviso && cfg.avisos && ctx.alert) ctx.alert('pkapp', a.aviso.titulo, a.aviso.texto, `teto|${Date.now()}`); }
+    // 7.49: o token passou a render menos que o preço de compra + 0,5 ou mais que + 2? Avisa na hora
+    if (R.length) { const a = precoHora.avisoTeto(precoHora.resumir(R, {}, Date.now()), cfg.zonaToken, Date.now(), precoHora.precoDeCompra(R, cfg.precoTokenMeu)); if (JSON.stringify(a.S) !== JSON.stringify(cfg.zonaToken)) { cfg.zonaToken = a.S; salvar(); } if (a.aviso && cfg.avisos && ctx.alert) ctx.alert('pkapp', a.aviso.titulo, a.aviso.texto, `teto|${Date.now()}`); }
     if (cfg.precoHoraV === h) return;
     if (!R.length) return;                                                // nenhuma conta lida ainda: tenta no próximo minuto
     cfg.precoHoraV = h; const x = precoHora.resumir(R, cfg.precoAntes || {}, Date.now());
@@ -234,7 +234,7 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
     total.hoje = { lucroG: soma((r) => r.hoje && r.hoje.lucroG), caixaG: soma((r) => r.hoje && r.hoje.caixaG), vendas: soma((r) => r.hoje && r.hoje.vendas), compras: soma((r) => r.hoje && r.hoje.compras),
       revendas: soma((r) => r.hoje && r.hoje.revendas), prejuizos: soma((r) => r.hoje && r.hoje.prejuizos), decisoes: soma((r) => r.hoje && r.hoje.decisoes), erros: soma((r) => r.hoje && r.hoje.erros), apiUsd: soma((r) => r.api && r.api.usd) };
     total.base = { vendas: base.vendas.size, itens: base.itens.size, lider: base.lider ? ((resumos.get(base.lider) || {}).r?.nick || nomeDa(base.lider)) : null };
-    return { contas, total, sugestao: sugerir(), papeis: PAPEIS, temToken: !!cfg.githubToken, avisos: !!cfg.avisos, painelNoJogo: !!cfg.painelNoJogo };
+    return { contas, total, sugestao: sugerir(), papeis: PAPEIS, temToken: !!cfg.githubToken, avisos: !!cfg.avisos, precoTokenMeu: cfg.precoTokenMeu || null, precoTokenLido: precoHora.precoDeCompra(contas.map((c) => c.r).filter(Boolean), 0), painelNoJogo: !!cfg.painelNoJogo };
   }
 
   ipcMain.handle('poke:pkapp:estado', () => estado());
@@ -246,6 +246,7 @@ module.exports = function pkappMain({ ipcMain, views, config, send, ctx, app, pa
     const s = sugerir(); Object.assign(cfg.papeis, s.papeis); salvar(); await aplicarPapeis(); return estado();
   });
   ipcMain.handle('poke:pkapp:token', (_e, tok) => { cfg.githubToken = String(tok || '').trim().slice(0, 200); salvar(); return estado(); });
+  ipcMain.handle('poke:pkapp:precoToken', (_e, v) => { const x = Number(v); cfg.precoTokenMeu = x > 0 && x <= 100 ? x : null; salvar(); return estado(); });
   ipcMain.handle('poke:pkapp:avisos', (_e, on) => { cfg.avisos = !!on; salvar(); return estado(); });
   ipcMain.handle('poke:pkapp:painel', async (_e, on) => { cfg.painelNoJogo = false; salvar(); for (const [id, x] of resumos) await aplicarPainel(id, x.r); return estado(); });
   const CONTROLES = new Set(['ligar', 'simulacao', 'mod', 'fecharDia']);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.49
+// @version      7.50
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.49';
+  const VERSAO_APP = '7.50';
   /* 👁️ 7.36 SÓ OBSERVA (27/12/2026: o jogo proibiu automação de fora; o jogador: "faça o app ficar analisando sem mexer em nada … e me avisando pelo celular").
    * Nada sai daqui para o jogo: `enviar` e `pedir` são a única saída e estão fechadas. As contas saem só do que o jogo já manda para a tela. */
   const OBSERVADOR = true;
@@ -1999,6 +1999,11 @@
     return CFG.tokenAutoCompra && cb ? (CFG.tokenPrecoMaxGemas > 0 ? Math.min(auto, CFG.tokenPrecoMaxGemas) : auto) * cb || 1 : 0;   // 6.94: o teto em 🔮 vale também em Coins, pelo câmbio
   }
   // 📈 6.88: quanto os tokens custaram de verdade nos últimos 3 dias (em 🔮; Coins pelo câmbio) — é a base do piso de venda dos drops
+  // 7.50: o preço que a conta está pagando no token (o maior das compras em Gemas até 3 h antes da última, em 24 h) — base do alerta de parar/aumentar
+  function tokenPago(ag = Date.now()) {
+    const L = (E.real?.compras || []).filter((c) => c.tipo === 'item' && Number(c.itemId) === ITEM.TOKEN && c.moeda === 'orb' && Number(c.bruto) > 0 && ag - (c.em || 0) < 86400_000); if (!L.length) return null;
+    const em = Math.max(...L.map((c) => c.em)); return { em, preco: Math.max(...L.filter((c) => em - c.em <= 3 * 3600_000).map((c) => Math.round(Number(c.bruto) / (Number(c.qtd) || 1) * 10) / 10)) };
+  }
   function custoTokenRecente() {
     const ag = Date.now(), cb = cambioImplicito()?.taxa || 0; let q = 0, g = 0;
     for (const c of E.real?.compras || []) {
@@ -4991,7 +4996,7 @@ Inclua em mods só o que muda. "deixar na hunt" = boss:false; "fazer boss" = bos
         hoje: (() => { try { const r = compilarParecer(hoje(), true); return { lucroG: r.lucroG, caixaG: r.caixaG, partes: r.partes, vendas: r.mov.pokemon.nV + r.mov.item.nV, compras: r.mov.pokemon.nC + r.mov.item.nC, revendas: r.revendas, prejuizos: r.prejuizos, decisoes: r.decisoes, erros: r.porCat.erro || 0, parados: r.parados }; } catch { return null; } })(),
         parecer: (() => { const r = (E.relatorios || []).find((x) => !x.parcial); return r ? { dia: r.dia, em: r.em, lucroG: r.lucroG, linhas: r.linhas, ajustes: r.ajustes || [], atrasado: !!r.atrasado } : null; })(),
         decisoes: DEC.slice(0, 60), painelOculto: !!ler('pkapp.painelOculto', false),
-        ligadoSalvo: ler('pkapp.ligado', null), observador: OBSERVADOR, precosVistos: PRECOS_VISTOS, bossReal: bossRealHoje(), mochilaBoss: M.itens && Object.keys(M.itens).length ? Object.fromEntries(DROPS_BOSS().map((id) => [id, Number(M.itens[id]) || 0])) : null,
+        ligadoSalvo: ler('pkapp.ligado', null), observador: OBSERVADOR, tokenPago: tokenPago(), precosVistos: PRECOS_VISTOS, bossReal: bossRealHoje(), mochilaBoss: M.itens && Object.keys(M.itens).length ? Object.fromEntries(DROPS_BOSS().map((id) => [id, Number(M.itens[id]) || 0])) : null,
         bossHoje: (() => { try { const b = bossDoDia(), par = REGIOES[CFG.bossRegiao] ?? 2; return { nome: b.key, premio: b.premio, drops: DROPS_DO_PREMIO(b.premio, par) }; } catch { return null; } })(),
         nivel: M.nivel || null, meta: CFG.metaNivel || null, metaDias: (() => { const f = faltaMeta(), x = M.xpHoraBatalha; return f > 0 && x > 0 ? Math.max(1, Math.round(f / x / 24)) : null; })(),
         hunt: (() => { try { return minhaHunt()?.nome || null; } catch { return null; } })(), bossNome: (() => { const k = M.bossAutoKey || M.bossKeySerie || M.bossKeyAtual; return k ? k.replace(/^./, (x) => x.toUpperCase()) : null; })(),

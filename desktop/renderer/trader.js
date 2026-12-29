@@ -660,6 +660,10 @@ async function pkControle(root, s, c) {
     pkSwitch(s.avisos, 'Avisos de vendas, drops raros e parecer do dia', async (on) => { pkEstado = await window.idle.invoke('poke:pkapp:avisos', on); renderTrader(); }, 'PC, celular (ntfy) e Discord — canais em Ajustes → Avisos.'),
   );
   app.append(op);
+  const pt = el('input'); pt.type = 'text'; pt.inputMode = 'decimal'; pt.style.width = '90px'; pt.value = s.precoTokenMeu ? String(s.precoTokenMeu).replace('.', ',') : ''; pt.placeholder = 'auto';
+  pt.onchange = async () => { pkEstado = await window.idle.invoke('poke:pkapp:precoToken', Number(pt.value.replace(',', '.')) || 0); toast(pkEstado.precoTokenMeu ? `Alerta do token: abaixo de ${String(pkEstado.precoTokenMeu + 0.5).replace('.', ',')} ou acima de ${String(pkEstado.precoTokenMeu + 2).replace('.', ',')}` : 'Alerta do token pelo preço das suas compras'); renderTrader(); };
+  const lt = el('div', 'actions'); lt.append(el('span', null, 'Compro Boss Token a'), pt, el('span', 'muted', `🔮 ${s.precoTokenMeu ? '— apague para usar o preço das suas compras' : s.precoTokenLido ? `— usando ${String(s.precoTokenLido).replace('.', ',')}, das suas compras` : '— ainda não vi compra sua'}`)); app.append(lt);
+  app.append(el('p', 'sub', 'O alerta avisa quando o token rende menos que esse preço + 0,5 (parar) ou mais que ele + 2 (aumentar).'));
   app.append(el('p', 'sub', 'Atualização automática: confere a cada 15 min e instala quando o PC fica 2 min sem uso; depois de reiniciar, cada conta volta ligada como estava.'));
   const det = el('details', 'pk-det'); det.append(el('summary', null, 'Avançado: token do GitHub e o que o app já viu no jogo'));
   const inp = el('input'); inp.type = 'password'; inp.placeholder = s.temToken ? 'token salvo — cole outro para trocar' : 'github_pat_… (só se o repositório for privado)'; inp.style.width = '360px';

@@ -4,22 +4,30 @@ const COMISSAO = 0.15, HORA = 3600_000;
 const n = (v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 // valor = média dos 3 menores anúncios da última hora: um anúncio solto muito barato não engana sozinho
 function valorDe(precos) { const L = precos.slice().sort((a, z) => a - z).slice(0, 3); return L.length ? L.reduce((s, v) => s + v, 0) / L.length : null; }
-/* 🪙 7.49 (o jogador, 28/12: "deixe o alerta apenas se cair de 9.5 ou subir de 11, para eu parar de comprar ou aumentar"). O máximo a pagar é o maior
- * inteiro que ainda deixa 0,5 🔮 por token. O alerta sai uma vez ao cruzar a linha e só rearma 0,2 para dentro, senão repetiria em cima dela. */
-const BAIXO = 9.5, ALTO = 11;
+/* 🪙 7.50 (o jogador, 28/12: "alerta apenas se cair de 9.5 ou subir de 11", "faça o aviso ser referente ao preço que eu coloco para comprar, nessa lógica"):
+ * comprando a P, avisa quando o token rende menos de P + 0,5 (parar) ou mais de P + 2 (aumentar). O máximo a pagar é o maior inteiro que ainda deixa
+ * 0,5 🔮 por token. O alerta sai uma vez ao cruzar a linha e só rearma 0,2 para dentro. Trocou o preço de compra, a conta recomeça. */
 const tetoToken = (rende) => (rende > 0 ? Math.max(0, Math.floor(rende - 0.5 + 1e-9)) : null);
-function zonaToken(r, z) {
-  if (r < BAIXO || (z === 'baixo' && r < BAIXO + 0.2)) return 'baixo';
-  return r > ALTO || (z === 'alto' && r > ALTO - 0.2) ? 'alto' : 'meio';
+function zonaToken(r, z, preco) {
+  const baixo = preco + 0.5, alto = preco + 2;
+  if (r < baixo || (z === 'baixo' && r < baixo + 0.2)) return 'baixo';
+  return r > alto || (z === 'alto' && r > alto - 0.2) ? 'alto' : 'meio';
 }
-function avisoTeto(x, S, agora) {   // vale depois de 10 min do outro lado da linha, com preços da última hora
-  S = S || {}; if (x.rende == null || !x.fresco) return { S, aviso: null };
-  const at = S.zona || 'meio', z = zonaToken(x.rende, at);
-  if (z === at) return { S: { zona: at }, aviso: null };
-  if (S.novo !== z) return { S: { zona: at, novo: z, desde: agora }, aviso: null };
+// preço de compra: o que a pessoa escreveu no Painel; senão, o maior pago nas compras das últimas 3 h de compra (o jogo não informa o preço da ordem)
+function precoDeCompra(contas, fixo) {
+  if (fixo > 0) return fixo;
+  const L = contas.map((r) => r.tokenPago).filter((x) => x && x.preco > 0), ult = Math.max(0, ...L.map((x) => x.em));
+  return L.length ? Math.max(...L.filter((x) => ult - x.em <= 3 * HORA).map((x) => x.preco)) : null;
+}
+function avisoTeto(x, S, agora, preco) {   // vale depois de 10 min do outro lado da linha, com preços da última hora
+  S = S || {}; if (x.rende == null || !x.fresco || !(preco > 0)) return { S, aviso: null };
+  if (S.preco !== preco) S = { preco };
+  const at = S.zona || 'meio', z = zonaToken(x.rende, at, preco);
+  if (z === at) return { S: { preco, zona: at }, aviso: null };
+  if (S.novo !== z) return { S: { preco, zona: at, novo: z, desde: agora }, aviso: null };
   if (agora - S.desde < 10 * 60_000) return { S, aviso: null };
-  const t = tetoToken(x.rende), r = `O token rende ${n(x.rende)} 🔮`;
-  return { S: { zona: z }, aviso: z === 'baixo' ? { titulo: '🔴 Boss Token: pare de comprar a 9 🔮', texto: `${r}. Só compensa até ${t} 🔮.` } : z === 'alto' ? { titulo: `🟢 Boss Token: pode aumentar para ${t} 🔮`, texto: `${r}.` } : null };
+  const t = tetoToken(x.rende), r = `Rende ${n(x.rende)} 🔮 e você paga ${n(preco)}`;
+  return { S: { preco, zona: z }, aviso: z === 'baixo' ? { titulo: `🔴 Boss Token: pare de comprar a ${n(preco)} 🔮`, texto: `${r}. Só compensa até ${t}.` } : z === 'alto' ? { titulo: `🟢 Boss Token: pode aumentar para ${t} 🔮`, texto: `${r}.` } : null };
 }
 function resumir(contas, antes, agora) {
   const vistos = new Map();                                              // o mesmo anúncio visto por 2 contas conta uma vez, no preço mais novo
@@ -62,4 +70,4 @@ function lucros(contas, antes, dia, val) {
   if (!blocos.length) return { titulo: null, texto: '', guardar: { dia, v: { ...base, ...v } } };
   return { titulo: `Lucro hoje: ${sinal(total)} 🔮${comparou ? ` (${sinal(na)} na hora)` : ''}`, texto: blocos.join(' · '), guardar: { dia, v: { ...base, ...v } } };
 }
-module.exports = { resumir, tetoToken, avisoTeto, valorDe, lucros, paraVender };
+module.exports = { precoDeCompra, resumir, tetoToken, avisoTeto, valorDe, lucros, paraVender };
