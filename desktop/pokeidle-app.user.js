@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         PokeIdle App — Compras, Sniper, Casas, Boss e Claude
 // @namespace    local.pokeidle.app
-// @version      7.51
+// @version      7.52
 // @description  Aplicativo de mercado para o PokeIdle: lista de compras com faixas de preço, sniper de pokémon e de itens (Coins e Gemas), casas, boss/rotação e decisões automáticas pelo Claude.
 // @match        https://pokeidle.io/app*
 // @run-at       document-start
@@ -31,7 +31,7 @@
 
 (function () {
   'use strict';
-  const VERSAO_APP = '7.51';
+  const VERSAO_APP = '7.52';
   /* 👁️ 7.36 SÓ OBSERVA (27/12/2026: o jogo proibiu automação de fora; o jogador: "faça o app ficar analisando sem mexer em nada … e me avisando pelo celular").
    * Nada sai daqui para o jogo: `enviar` e `pedir` são a única saída e estão fechadas. As contas saem só do que o jogo já manda para a tela. */
   const OBSERVADOR = true;
@@ -945,6 +945,8 @@
       const alvo = fatores(nota, pot, iv).total, jt = recentes((indiceBase().porNome.get(nome) || []).filter((v) => v.nv >= L * 0.9 && v.nv <= L * 1.1), 10); if (jt.length >= 4) { const ps = jt.map((v) => v.preco).sort((x, y) => x - y), topo = ps[Math.floor((ps.length - 1) * 0.8)] * 1.05; o.coins = redondo(Math.min(topo, mediana(jt.map((v) => v.preco / fatores(v.nota, v.pot, v.iv).total)) * alvo)); o.nC = jt.length; } }
     const g = precoGemas(nome, L, !!f.shiny, pot, nota ?? null, iv, nome === f.nome && f.ivs && f.quality > 0 ? { ...f, level: L, tmAoe: false, tmElemental: null } : null, true);
     if (g?.preco > 0 && (g.prc || g.n >= 5 || f.shiny)) { o.gemas = Math.round(g.preco); o.nG = g.n || 0; }
+    // 7.52: pokémon comum com vendas reais em Coins manda; a estimativa em Gemas que passa do dobro disso (Krookodile: 299 🔮 contra 40M) sai
+    if (o.coins && o.gemas && !f.shiny && (!cb || o.gemas * cb > o.coins * 2)) { delete o.gemas; delete o.nG; }
     const lc = o.coins ? liquidoVenda(o.coins, 'gold', 'pokemon') : 0, lg = o.gemas && cb ? liquidoVenda(o.gemas, 'orb', 'pokemon') * cb : 0;
     o.liq = Math.max(lc, lg); o.melhor = o.liq > 0 ? (lg > lc ? 'orb' : 'gold') : null; return o;
   }
@@ -960,6 +962,7 @@
       const c = cadeiaEvo(nome), evolui = c.fim !== nome, nota = f.ivs ? (evolui ? notaFinal({ ...f, nome }) : f.nota) ?? f.nota ?? p.nota ?? null : f.nota ?? p.nota ?? null, xpH = p.xpHora || xpHoraCasa(p.pct || 25), base = { casa: cid, pct: p.pct || null, nome, fim: evolui ? c.fim : null, nvEvo: c.nv, nv, nota, pot: f.potencia ?? p.pot ?? 1, shiny: !!(f.shiny || p.shiny), seu: doJogador(p.pokemonId) };
       if (!aceitaMercado(nota, base.pot, base.shiny)) { casas.push({ ...base, acao: 'notaBaixa' }); continue; }
       const de = (L) => precosDe({ ...f, nome, shiny: base.shiny }, L >= c.nv ? c.fim : nome, L, nota), agora = de(nv), niveis = NVS_CASA.filter((L) => L > nv + 20).map(de);
+      if (base.shiny && nv > (CFG.nivelMaxCasa || 2000)) { casas.push({ ...base, agora, acao: 'treino' }); continue; }   // 7.52: shiny alto é seu, treinando — só mostra quanto vale
       casas.push({ ...base, agora, niveis: niveis.filter((n) => n.liq > 0), plano: planoDaCasa({ agora, niveis, xpAgora: xp || xpDoNivel(nv), xpH }) });
     }
     casas.sort((a, z) => a.casa - z.casa);
